@@ -936,6 +936,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       retryInfo={retryInfo}
       queuedMessages={queuedMessages}
       projectContext={projectContext}
+      hasActiveSession={Boolean(session && !session.transient)}
       inputHistory={inputHistory}
       onRecallQueue={handleRecallQueue}
       slashCommands={slashCommands}

@@ -81,6 +81,7 @@ interface Props {
   /** Session working directory — enables the @ file autocomplete menu */
   cwd?: string | null;
   projectContext?: { name: string; primaryRoot: string } | null;
+  hasActiveSession?: boolean;
 }
 
 export interface ChatInputHandle {
@@ -211,6 +212,7 @@ type BuiltinSlashCommand = {
   description: string;
   source: "builtin";
   availableWhileStreaming?: boolean;
+  requiresActiveSession?: boolean;
 };
 
 type SlashCommandPaletteItem = SlashCommandInfo | BuiltinSlashCommand;
@@ -224,7 +226,7 @@ const BUILTIN_SLASH_COMMANDS: BuiltinSlashCommand[] = [
   { name: "session", description: "chat.commandSession", source: "builtin", availableWhileStreaming: true },
   { name: "copy", description: "chat.commandCopy", source: "builtin", availableWhileStreaming: true },
   { name: "clone", description: "chat.commandClone", source: "builtin" },
-  { name: "handoff", description: "chat.commandHandoff", source: "builtin" },
+  { name: "handoff", description: "chat.commandHandoff", source: "builtin", requiresActiveSession: true },
 ];
 
 function getBuiltinSlashCommand(message: string): BuiltinSlashCommand | undefined {
@@ -235,6 +237,13 @@ function getBuiltinSlashCommand(message: string): BuiltinSlashCommand | undefine
 
 export function canRunBuiltinSlashCommandWhileStreaming(message: string): boolean {
   return getBuiltinSlashCommand(message)?.availableWhileStreaming === true;
+}
+
+export function isBuiltinSlashCommandAvailable(name: string, isStreaming: boolean, hasActiveSession: boolean): boolean {
+  const command = BUILTIN_SLASH_COMMANDS.find((candidate) => candidate.name === name);
+  return Boolean(command
+    && (!isStreaming || command.availableWhileStreaming)
+    && (!command.requiresActiveSession || hasActiveSession));
 }
 
 export function isExactSlashCommand(message: string, command: SlashCommandPaletteItem): boolean {
@@ -556,6 +565,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   draftKey,
   cwd,
   projectContext,
+  hasActiveSession = false,
   compact = false,
 }: Props, ref) {
   const { t } = useI18n();
@@ -955,9 +965,9 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
 
   const filteredSlashCommands = (() => {
     if (slashQuery === null) return [];
-    const builtinCommands = isStreaming
-      ? BUILTIN_SLASH_COMMANDS.filter((command) => command.availableWhileStreaming)
-      : BUILTIN_SLASH_COMMANDS;
+    const builtinCommands = BUILTIN_SLASH_COMMANDS.filter((command) => (
+      isBuiltinSlashCommandAvailable(command.name, isStreaming, hasActiveSession)
+    ));
     const commands = [...builtinCommands, ...(slashCommands ?? [])];
     return [...commands]
       .filter((command) => {
