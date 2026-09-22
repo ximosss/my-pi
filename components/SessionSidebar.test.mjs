@@ -122,8 +122,16 @@ test("does not expose disk-backed actions for transient sessions", () => {
   assert.match(sessionItemSource, /\{hovered && !session\.transient && \(/);
 });
 
+test("renders explicit Projects and Recents from session membership", () => {
+  assert.match(source, /fetch\("\/api\/projects"/);
+  assert.match(source, /family\.root\.projectId === project\.id/);
+  assert.match(source, /family\.root\.projectId === null/);
+  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), project\.primaryRoot, project\.id\)/);
+  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), selectedCwd, null\)/);
+});
+
 test("hides subagent rows and aggregates their state into the main session row", () => {
-  assert.match(source, /const sessionFamilies = listSessionFamilies\(filteredSessions\)/);
+  assert.match(source, /const allSessionFamilies = listSessionFamilies\(allSessions\)/);
   assert.match(source, /familySessions\.some\(\(session\) => session\.id === selectedSessionId\)/);
   assert.match(source, /familySessions\.some\(\(session\) => runningSessionIds\.has\(session\.id\)\)/);
   assert.doesNotMatch(source, /function SessionTreeItem/);

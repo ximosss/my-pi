@@ -6,7 +6,7 @@ import { listSessionFamilies } from "@/lib/session-family";
 import { loadExplorerOpen, saveExplorerOpen } from "@/lib/file-explorer-state";
 import { dispatchSessionRowContextMenu } from "@/lib/session-row-context-menu";
 import { skillExpansionToCommand } from "@/lib/slash-display";
-import { getProjectActivity, getRecentProjects, sessionsForProject } from "@/lib/project-groups";
+import { getProjectActivity, getRecentProjects } from "@/lib/project-groups";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
 import { formatRelativeTime } from "@/lib/i18n/format";
 import { useI18n } from "@/hooks/useI18n";
@@ -100,7 +100,7 @@ function ToolbarIconButton({
 interface Props {
   selectedSessionId: string | null;
   onSelectSession: (session: SessionInfo, isRestore?: boolean, entryId?: string, blockIndex?: number) => void;
-  onNewSession?: (sessionId: string, cwd: string) => void;
+  onNewSession?: (sessionId: string, cwd: string, projectId?: string | null) => void;
   initialSessionId?: string | null;
   skipInitialProjectSelection?: boolean;
   onInitialRestoreDone?: () => void;
@@ -149,6 +149,16 @@ interface WorktreeState {
 interface ProjectSelection {
   root: string;
   key: string;
+}
+
+interface SidebarProject {
+  id: string;
+  name: string;
+  primaryRoot: string;
+  additionalRoots: string[];
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 interface ValidatedProject {
@@ -383,6 +393,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   const [projectFilter, setProjectFilter] = useState("");
   const [wtFilter, setWtFilter] = useState("");
   const [customPathOpen, setCustomPathOpen] = useState(false);
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const [projects, setProjects] = useState<SidebarProject[]>([]);
+  const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(() => new Set());
+  const [recentsOpen, setRecentsOpen] = useState(true);
   const [customPathValue, setCustomPathValue] = useState(loadLastCustomCwd);
   const [customPathError, setCustomPathError] = useState<string | null>(null);
   const [customPathValidating, setCustomPathValidating] = useState(false);
@@ -405,7 +419,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   const [fileSearchOpen, setFileSearchOpen] = useState(false);
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   const [sessionSearchQuery, setSessionSearchQuery] = useState("");
-  const sessionSearchActive = sessionSearchOpen && Boolean(sessionSearchQuery.trim());
   const [changesCount, setChangesCount] = useState(0);
   const [changesCollapsed, setChangesCollapsed] = useState(true);
   const [explorerRefreshDone, setExplorerRefreshDone] = useState(false);
@@ -420,31 +433,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   const explorerRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileExplorerRef = useRef<FileExplorerHandle>(null);
 
-  // Virtualized session list: only the visible window of rows is mounted.
   const listScrollRef = useRef<HTMLDivElement>(null);
-  const [listViewportH, setListViewportH] = useState(0);
-  const [listScrollTop, setListScrollTop] = useState(0);
-  const [focusedSessionId, setFocusedSessionId] = useState<string | null>(null);
-  const listScrollRafRef = useRef<number | null>(null);
-  const handleListScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    const top = e.currentTarget.scrollTop;
-    if (listScrollRafRef.current != null) return;
-    listScrollRafRef.current = requestAnimationFrame(() => {
-      listScrollRafRef.current = null;
-      setListScrollTop(top);
-    });
-  }, []);
-  useLayoutEffect(() => {
-    const el = listScrollRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) setListViewportH(entry.contentRect.height);
-    });
-    ro.observe(el);
-    setListViewportH(el.clientHeight);
-    setListScrollTop(el.scrollTop);
-    return () => ro.disconnect();
-  }, [sessionSearchActive]);
 
   const loadSessions = useCallback(async (showLoading = false, force = false) => {
     const loadId = ++sessionLoadIdRef.current;
@@ -492,12 +481,26 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     }
   }, []);
 
+  const loadProjects = useCallback(async () => {
+    try {
+      const response = await fetch("/api/projects", { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json() as { projects?: SidebarProject[] };
+      const next = data.projects ?? [];
+      setProjects(next);
+      setExpandedProjectIds((current) => current.size > 0 ? current : new Set(next.map((project) => project.id)));
+    } catch (projectError) {
+      console.error("[my-pi] failed to load projects:", projectError);
+    }
+  }, []);
+
   const initialLoadDone = useRef(false);
   useEffect(() => {
     const isFirst = !initialLoadDone.current;
     initialLoadDone.current = true;
     loadSessions(isFirst, !isFirst);
-  }, [loadSessions, refreshKey]);
+    void loadProjects();
+  }, [loadProjects, loadSessions, refreshKey]);
 
   // Browser storage is unavailable during server rendering. Restore the panel
   // preference after hydration so a collapsed explorer stays collapsed on reload.
@@ -935,15 +938,72 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     onSelectSession(s, false, entryId, blockIndex);
   }, [onSelectSession]);
 
+  const makeTemporarySessionId = useCallback(() => (
+    typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
+  ), []);
+
   const handleNewSession = useCallback(() => {
     if (!selectedCwd) return;
     // Generate a temporary UUID client-side — no backend call needed.
     // Pi will be spawned lazily when the user sends the first message.
-    const tempId = typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
-    onNewSession?.(tempId, selectedCwd);
-  }, [selectedCwd, onNewSession]);
+    onNewSession?.(makeTemporarySessionId(), selectedCwd, null);
+  }, [makeTemporarySessionId, selectedCwd, onNewSession]);
+
+  const handleNewProjectSession = useCallback((project: SidebarProject) => {
+    setSelectedCwd(project.primaryRoot);
+    onNewSession?.(makeTemporarySessionId(), project.primaryRoot, project.id);
+  }, [makeTemporarySessionId, onNewSession]);
+
+  const createProjectFromFolder = useCallback(async (folder: string) => {
+    const fallbackName = folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || folder;
+    const enteredName = window.prompt("Project name", fallbackName);
+    if (enteredName === null) return;
+    const response = await fetch("/api/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: enteredName, primaryRoot: folder }),
+    });
+    const data = await response.json() as { project?: SidebarProject; error?: string };
+    if (!response.ok || !data.project) throw new Error(data.error ?? `HTTP ${response.status}`);
+    setProjects((current) => [...current, data.project!]);
+    setExpandedProjectIds((current) => new Set(current).add(data.project!.id));
+    setSelectedCwd(data.project.primaryRoot);
+    if (window.confirm("Associate existing chats from this folder with the new project?")) {
+      await fetch(`/api/projects/${encodeURIComponent(data.project.id)}/adopt-sessions`, { method: "POST" });
+      await loadSessions(false, true);
+    }
+  }, [loadSessions]);
+
+  const updateProject = useCallback(async (project: SidebarProject, changes: { name?: string; pinned?: boolean }) => {
+    const response = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(changes),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    await loadProjects();
+  }, [loadProjects]);
+
+  const showProjectMenu = useCallback(async (project: SidebarProject) => {
+    const action = window.prompt("Project action: rename, pin, or remove", project.pinned ? "unpin" : "rename")?.trim().toLowerCase();
+    if (!action) return;
+    if (action === "rename") {
+      const name = window.prompt("Project name", project.name);
+      if (name !== null) await updateProject(project, { name });
+      return;
+    }
+    if (action === "pin" || action === "unpin") {
+      await updateProject(project, { pinned: action === "pin" });
+      return;
+    }
+    if (action !== "remove") return;
+    if (!window.confirm(`Remove “${project.name}” from My pi? Files and chats will not be deleted.`)) return;
+    const response = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, { method: "DELETE" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    await Promise.all([loadProjects(), loadSessions(false, true)]);
+  }, [loadProjects, loadSessions, updateProject]);
 
   const recentProjects = getRecentProjects(allSessions);
   const showProjectFilter = recentProjects.length > 8;
@@ -971,9 +1031,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     [projectActivity, selectedProject],
   );
 
-  const filteredSessions = selectedProject
-    ? sessionsForProject(allSessions, selectedProject.key)
-    : allSessions;
   const showWorktreeSwitcher = Boolean(
     worktreeState?.isGit
     && worktreeState.isTopLevel
@@ -1003,17 +1060,56 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
         }
       : null);
 
-  const sessionFamilies = listSessionFamilies(filteredSessions);
+  const allSessionFamilies = listSessionFamilies(allSessions);
+  const orderedProjects = [...projects].sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  const registeredProjectIds = new Set(projects.map((project) => project.id));
+  const projectFamilies = new Map(projects.map((project) => [
+    project.id,
+    allSessionFamilies.filter((family) => family.root.projectId === project.id),
+  ]));
+  const recentFamilies = allSessionFamilies.filter((family) => (
+    family.root.projectId === null
+    || family.root.projectId === undefined
+    || !registeredProjectIds.has(family.root.projectId)
+  ));
 
-  const virtualIndices = getSessionListIndices(
-    sessionFamilies.length,
-    listScrollTop,
-    listViewportH,
-    sessionFamilies.findIndex((family) => family.root.id === focusedSessionId),
-  );
+  const renderProjectFamily = (family: (typeof allSessionFamilies)[number]) => {
+    const familySessions = [family.root, ...family.subagents];
+    const displaySession = family.latestModified === family.root.modified
+      ? family.root
+      : { ...family.root, modified: family.latestModified };
+    return (
+      <div key={family.root.id}>
+        <SessionItem
+          session={displaySession}
+          isSelected={familySessions.some((session) => session.id === selectedSessionId)}
+          isRunning={familySessions.some((session) => runningSessionIds.has(session.id))}
+          isUnread={familySessions.some((session) => unreadSessionIds.has(session.id))}
+          onClick={() => handleSelectSessionFromList(family.root)}
+          onRenamed={loadSessions}
+          onDeleted={(id) => {
+            onSessionDeleted?.(id);
+            loadSessions();
+          }}
+        />
+      </div>
+    );
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
+      {projectPickerOpen && (
+        <DirectoryPicker
+          initialPath={selectedCwd ?? customPathValue}
+          onCancel={() => setProjectPickerOpen(false)}
+          onSelect={(path) => {
+            setProjectPickerOpen(false);
+            void createProjectFromFolder(path).catch((projectError) => {
+              window.alert(projectError instanceof Error ? projectError.message : String(projectError));
+            });
+          }}
+        />
+      )}
       {customPathOpen && (
         <DirectoryPicker
           initialPath={customPathValue}
@@ -1676,61 +1772,63 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
       <SessionSearch open={sessionSearchOpen} query={sessionSearchQuery} refreshKey={sessionListVersion} selectedSessionId={selectedSessionId} onSelectSession={handleSelectSessionFromList}>
       <div
         ref={listScrollRef}
-        onScroll={handleListScroll}
         style={{ flex: explorerOpen && (selectedCwdProp || selectedCwd) ? "1 1 0" : "1 1 auto", overflowY: "auto", padding: "0", minHeight: 80 }}
       >
-        {loading && (
-          <div style={{ padding: "16px 14px", color: "var(--text-muted)", fontSize: 12 }}>
-            {t("sidebar.loading")}
-          </div>
-        )}
-        {error && (
-          <div style={{ padding: "12px 14px", color: "#f87171", fontSize: 12 }}>
-            {error}
-          </div>
-        )}
-        {!loading && !error && sessionFamilies.length === 0 && (
-          <div style={{ padding: "16px 14px", color: "var(--text-muted)", fontSize: 12 }}>
-            {t("sidebar.noSessions")}
-          </div>
-        )}
-        {sessionFamilies.length > 0 && (
-          <div
-            style={{
-              position: "relative",
-              height: sessionFamilies.length * SESSION_LIST_ITEM_HEIGHT,
-            }}
-          >
-            {virtualIndices.map((index) => {
-              const family = sessionFamilies[index];
-              const familySessions = [family.root, ...family.subagents];
-              const displaySession = family.latestModified === family.root.modified
-                ? family.root
-                : { ...family.root, modified: family.latestModified };
-              // Bubble blur after the input's save handler before unpinning the row.
+        {loading && <div style={{ padding: "16px 14px", color: "var(--text-muted)", fontSize: 12 }}>{t("sidebar.loading")}</div>}
+        {error && <div style={{ padding: "12px 14px", color: "#f87171", fontSize: 12 }}>{error}</div>}
+        {!loading && !error && (
+          <>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 12px 6px", color: "var(--text-dim)", fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>
+              <span>Projects</span>
+              <button type="button" onClick={() => setProjectPickerOpen(true)} title="Add project" aria-label="Add project" style={{ border: 0, background: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 18, lineHeight: 1 }}>+</button>
+            </div>
+            {orderedProjects.map((project) => {
+              const families = projectFamilies.get(project.id) ?? [];
+              const expanded = expandedProjectIds.has(project.id);
               return (
-                <div
-                  key={family.root.id}
-                  onFocus={() => setFocusedSessionId(family.root.id)}
-                  onBlur={() => setFocusedSessionId(null)}
-                  style={{ position: "absolute", top: index * SESSION_LIST_ITEM_HEIGHT, left: 0, right: 0 }}
-                >
-                  <SessionItem
-                    session={displaySession}
-                    isSelected={familySessions.some((session) => session.id === selectedSessionId)}
-                    isRunning={familySessions.some((session) => runningSessionIds.has(session.id))}
-                    isUnread={familySessions.some((session) => unreadSessionIds.has(session.id))}
-                    onClick={() => handleSelectSessionFromList(family.root)}
-                    onRenamed={loadSessions}
-                    onDeleted={(id) => {
-                      onSessionDeleted?.(id);
-                      loadSessions();
-                    }}
-                  />
+                <div key={project.id}>
+                  <div style={{ display: "flex", alignItems: "center", minHeight: 38, padding: "0 8px" }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCwd(project.primaryRoot);
+                        setExpandedProjectIds((current) => {
+                          const next = new Set(current);
+                          if (next.has(project.id)) next.delete(project.id); else next.add(project.id);
+                          return next;
+                        });
+                      }}
+                      title={project.primaryRoot}
+                      style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 7, border: 0, background: "none", color: "var(--text)", cursor: "pointer", textAlign: "left", padding: "7px 4px", fontSize: 13 }}
+                    >
+                      <span style={{ width: 12, color: "var(--text-dim)" }}>{expanded ? "⌄" : "›"}</span>
+                      <span aria-hidden="true">▱</span>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{project.name}</span>
+                    </button>
+                    <button type="button" onClick={() => handleNewProjectSession(project)} title="New chat in project" aria-label={`New chat in ${project.name}`} style={{ border: 0, background: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 17, padding: "4px" }}>+</button>
+                    <button type="button" onClick={() => void showProjectMenu(project).catch((menuError) => window.alert(String(menuError)))} title="Project menu" aria-label={`${project.name} menu`} style={{ border: 0, background: "none", color: "var(--text-dim)", cursor: "pointer", fontSize: 14, padding: "4px" }}>⋯</button>
+                  </div>
+                  {expanded && (
+                    <div style={{ paddingLeft: 18 }}>
+                      {families.length > 0
+                        ? families.map(renderProjectFamily)
+                        : <div style={{ padding: "5px 12px 10px", color: "var(--text-dim)", fontSize: 11 }}>No chats</div>}
+                    </div>
+                  )}
                 </div>
               );
             })}
-          </div>
+            {projects.length === 0 && <div style={{ padding: "6px 14px 12px", color: "var(--text-dim)", fontSize: 11 }}>Add a folder to create your first project.</div>}
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 12px 6px", color: "var(--text-dim)", fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>
+              <button type="button" onClick={() => setRecentsOpen((open) => !open)} style={{ border: 0, background: "none", color: "inherit", cursor: "pointer", padding: 0, font: "inherit", letterSpacing: "inherit", textTransform: "inherit" }}>Recents {recentsOpen ? "⌄" : "›"}</button>
+            </div>
+            {recentsOpen && (
+              recentFamilies.length > 0
+                ? recentFamilies.map(renderProjectFamily)
+                : <div style={{ padding: "6px 14px 14px", color: "var(--text-dim)", fontSize: 11 }}>{t("sidebar.noSessions")}</div>
+            )}
+          </>
         )}
       </div>
       </SessionSearch>

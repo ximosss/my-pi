@@ -116,6 +116,13 @@ test("new-session promotion rekeys drafts before publishing the real session", (
   assert.match(chatWindowSource, /draftKey=\{session\?\.id \?\? newSessionDraftKey \?\? undefined\}/);
 });
 
+test("fresh sessions preserve explicit Project or Recent membership", () => {
+  assert.match(source, /newSessionProjectId !== undefined \? \{ projectId: newSessionProjectId \} : \{\}/);
+  assert.match(source, /projectId: newSessionProjectId/);
+  assert.match(chatWindowSource, /newSessionProjectId/);
+  assert.match(appShellSource, /setNewSessionProjectId\(projectId\)/);
+});
+
 test("fresh sessions use the preference while persisted and live sessions restore their selection", () => {
   const preferenceSource = source.slice(
     source.indexOf("  const setToolPresetState"),
