@@ -13,6 +13,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { FileExplorer, type FileExplorerHandle } from "./FileExplorer";
 import { ProjectDialog } from "./ProjectDialog";
+import { MoveChatDialog } from "./MoveChatDialog";
 import { SessionSearch } from "./SessionSearch";
 
 // Fixed row height for the session list. SessionItem renders at exactly this
@@ -404,6 +405,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   const [projectDialogBusy, setProjectDialogBusy] = useState(false);
   const [projectDialogError, setProjectDialogError] = useState<string | null>(null);
   const [projectMenuId, setProjectMenuId] = useState<string | null>(null);
+  const [moveChatSession, setMoveChatSession] = useState<SessionInfo | null>(null);
+  const [moveChatBusy, setMoveChatBusy] = useState(false);
+  const [moveChatError, setMoveChatError] = useState<string | null>(null);
   const [projects, setProjects] = useState<SidebarProject[]>([]);
   const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(() => new Set());
   const [recentsOpen, setRecentsOpen] = useState(true);
@@ -1071,6 +1075,27 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
         }
       : null);
 
+  const moveChat = useCallback(async (projectId: string | null) => {
+    if (!moveChatSession) return;
+    setMoveChatBusy(true);
+    setMoveChatError(null);
+    try {
+      const response = await fetch(`/api/sessions/${encodeURIComponent(moveChatSession.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId }),
+      });
+      const data = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? `HTTP ${response.status}`);
+      setMoveChatSession(null);
+      await loadSessions(false, true);
+    } catch (moveError) {
+      setMoveChatError(moveError instanceof Error ? moveError.message : String(moveError));
+    } finally {
+      setMoveChatBusy(false);
+    }
+  }, [loadSessions, moveChatSession]);
+
   const allSessionFamilies = listSessionFamilies(allSessions);
   const orderedProjects = [...projects].sort((a, b) => Number(b.pinned) - Number(a.pinned));
   const registeredProjectIds = new Set(projects.map((project) => project.id));
@@ -1098,6 +1123,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
           isUnread={familySessions.some((session) => unreadSessionIds.has(session.id))}
           onClick={() => handleSelectSessionFromList(family.root)}
           onRenamed={loadSessions}
+          onMove={() => {
+            setMoveChatError(null);
+            setMoveChatSession(family.root);
+          }}
           onDeleted={(id) => {
             onSessionDeleted?.(id);
             loadSessions();
@@ -1109,6 +1138,21 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
+      {moveChatSession && (
+        <MoveChatDialog
+          chatTitle={moveChatSession.name || moveChatSession.firstMessage || moveChatSession.id}
+          currentProjectId={moveChatSession.projectId}
+          projects={orderedProjects}
+          busy={moveChatBusy}
+          error={moveChatError}
+          onCancel={() => {
+            if (moveChatBusy) return;
+            setMoveChatSession(null);
+            setMoveChatError(null);
+          }}
+          onSelect={(projectId) => void moveChat(projectId)}
+        />
+      )}
       {projectDialog && (
         <ProjectDialog
           mode={projectDialog.mode}
@@ -2131,6 +2175,7 @@ function SessionItem({
   onClick,
   onRenamed,
   onDeleted,
+  onMove,
   depth = 0,
   hasChildren = false,
   collapsed = false,
@@ -2143,6 +2188,7 @@ function SessionItem({
   onClick: () => void;
   onRenamed?: () => void;
   onDeleted?: (id: string) => void;
+  onMove?: () => void;
   depth?: number;
   hasChildren?: boolean;
   collapsed?: boolean;
@@ -2412,6 +2458,25 @@ function SessionItem({
           {/* Action buttons — shown on hover */}
           {hovered && !session.transient && (
             <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+              {onMove && (
+                <button
+                  onClick={(event) => { event.stopPropagation(); onMove(); }}
+                  title={t("projects.moveChatTitle")}
+                  aria-label={t("projects.moveChatTitle")}
+                  style={{
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    width: 32, height: 32, padding: 0,
+                    background: "var(--bg-hover)", border: "1px solid var(--border)",
+                    borderRadius: 7, color: "var(--text-muted)",
+                    cursor: "pointer", flexShrink: 0,
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M5 12h13M14 8l4 4-4 4" />
+                    <path d="M5 5v14" />
+                  </svg>
+                </button>
+              )}
               <button
                 onClick={startRename}
                 title={t("sidebar.rename")}

@@ -128,6 +128,13 @@ test("uses pi-web styled project dialogs instead of browser prompts", () => {
   assert.match(source, /data-project-menu/);
 });
 
+test("moves persisted chats between compatible Projects and Recents", () => {
+  assert.match(source, /body: JSON\.stringify\(\{ projectId \}\)/);
+  assert.match(source, /<MoveChatDialog/);
+  assert.match(source, /onMove=\{\(\) =>/);
+  assert.match(source, /setMoveChatSession\(family\.root\)/);
+});
+
 test("renders explicit Projects and Recents from session membership", () => {
   assert.match(source, /fetch\("\/api\/projects"/);
   assert.match(source, /family\.root\.projectId === project\.id/);
