@@ -22,6 +22,8 @@ import type { SessionEntry } from "@/lib/types";
 import { readSubagentRun, readSubagentSessionResources, SUBAGENT_META_TYPE } from "@/lib/subagents";
 import { readSessionToolSelection } from "@/lib/session-tool-selection";
 import { jsonResponse } from "@/lib/json-response";
+import { appendSessionProjectMembership, readSessionProjectMembership } from "@/lib/session-project";
+import { getProject, isPathInProject, isProjectId } from "@/lib/projects";
 
 export async function GET(
   req: Request,
@@ -72,6 +74,7 @@ export async function GET(
       : null;
     const toolNames = readSubagentSessionResources(entries as never)?.tools
       ?? readSessionToolSelection(entries as never);
+    const membership = readSessionProjectMembership(entries as never);
     const info = header ? (await attachSessionProjectInfo([{
       path: filePath,
       id: header.id,
@@ -87,6 +90,7 @@ export async function GET(
           })()
         : "(no messages)",
       parentSessionId,
+      ...(membership.explicit ? { projectId: membership.projectId } : {}),
       ...(subagent
         ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: liveRpc?.isRunning() ? "running" as const : subagent.status } }
         : header.parentSession
@@ -114,23 +118,42 @@ export async function GET(
   }
 }
 
-// PATCH /api/sessions/[id]  body: { name: string }
+// PATCH /api/sessions/[id]  body: { name?: string; projectId?: string | null }
 export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
   try {
-    const { name } = await req.json() as { name?: string };
-    if (typeof name !== "string") {
-      return NextResponse.json({ error: "name is required" }, { status: 400 });
+    const body = await req.json() as { name?: unknown; projectId?: unknown };
+    if (body.name === undefined && body.projectId === undefined) {
+      return NextResponse.json({ error: "name or projectId is required" }, { status: 400 });
     }
-    const filePath = await resolveSessionPath(id);
-    if (!filePath) {
-      return NextResponse.json({ error: "Session not found" }, { status: 404 });
+    if (body.name !== undefined && typeof body.name !== "string") {
+      return NextResponse.json({ error: "name must be a string" }, { status: 400 });
     }
-    const sm = SessionManager.open(filePath);
-    sm.appendSessionInfo(name.trim());
+    if (body.projectId !== undefined && body.projectId !== null && !isProjectId(body.projectId)) {
+      return NextResponse.json({ error: "Invalid project id" }, { status: 400 });
+    }
+
+    const rpc = getRpcSession(id);
+    const liveRpc = rpc?.isAlive() ? rpc : undefined;
+    const filePath = liveRpc ? null : await resolveSessionPath(id);
+    if (!liveRpc && !filePath) return NextResponse.json({ error: "Session not found" }, { status: 404 });
+    const sm = liveRpc?.inner.sessionManager ?? SessionManager.open(filePath!);
+
+    if (typeof body.projectId === "string") {
+      const project = getProject(body.projectId);
+      if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+      if (!(await isPathInProject(sm.getCwd(), project))) {
+        return NextResponse.json({ error: "Session directory is outside the selected project" }, { status: 400 });
+      }
+    }
+    if (typeof body.name === "string") sm.appendSessionInfo(body.name.trim());
+    if (body.projectId !== undefined) {
+      if (liveRpc) liveRpc.setProjectMembership(body.projectId as string | null);
+      else appendSessionProjectMembership(sm, body.projectId as string | null);
+    }
     invalidateSessionListCache();
     return NextResponse.json({ ok: true });
   } catch (error) {

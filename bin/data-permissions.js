@@ -5,6 +5,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+const PRIVATE_DIRECTORIES = ["pi-web"];
+
 const PRIVATE_FILES = [
   "auth.json",
   "models.json",
@@ -12,6 +14,7 @@ const PRIVATE_FILES = [
   "trust.json",
   "pi-web-session-index.json",
   "web-push.json",
+  path.join("pi-web", "projects.json"),
 ];
 
 function defaultAgentDirectory(env = process.env) {
@@ -37,6 +40,15 @@ function hardenAgentDataPermissions(agentDirectory = defaultAgentDirectory()) {
     const stat = fs.lstatSync(agentDirectory);
     if (!stat.isDirectory() || stat.isSymbolicLink()) return;
     fs.chmodSync(agentDirectory, 0o700);
+    for (const name of PRIVATE_DIRECTORIES) {
+      const directory = path.join(agentDirectory, name);
+      try {
+        const child = fs.lstatSync(directory);
+        if (child.isDirectory() && !child.isSymbolicLink()) fs.chmodSync(directory, 0o700);
+      } catch (error) {
+        if (error?.code !== "ENOENT") throw error;
+      }
+    }
     for (const name of PRIVATE_FILES) chmodRegularFile(path.join(agentDirectory, name), 0o600);
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;

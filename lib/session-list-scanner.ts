@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { writePrivateFileAtomicSync } from "./atomic-file";
+import { PROJECT_MEMBERSHIP_TYPE } from "./session-project";
+import { isProjectId } from "./projects";
 
 export interface ScannedSessionInfo {
 	path: string;
@@ -20,6 +22,8 @@ export interface ScannedSessionInfo {
 	messageCount: number;
 	firstMessage: string;
 	parentSessionPath?: string;
+	/** undefined is a legacy session; null is an explicitly unassigned chat. */
+	projectId?: string | null;
 }
 
 interface Fingerprint {
@@ -38,7 +42,7 @@ function isRecord(value: unknown): value is RawEntry {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-const INDEX_FORMAT_VERSION = 1;
+const INDEX_FORMAT_VERSION = 2;
 
 declare global {
 	var __piWebScanIndex: Map<string, IndexEntry> | undefined;
@@ -98,6 +102,7 @@ export async function scanSessionFileInfo(
 		let messageCount = 0;
 		let firstMessage = "";
 		let lastActivityTime: number | undefined;
+		let projectId: string | null | undefined;
 
 		const rl = createInterface({
 			input: createReadStream(filePath, { encoding: "utf8" }),
@@ -119,6 +124,12 @@ export async function scanSessionFileInfo(
 					typeof entry.name === "string" && entry.name.trim()
 						? entry.name.trim()
 						: undefined;
+			}
+			if (entry.type === "custom" && entry.customType === PROJECT_MEMBERSHIP_TYPE) {
+				const data = entry.data;
+				if (isRecord(data) && data.version === 1 && (data.projectId === null || isProjectId(data.projectId))) {
+					projectId = data.projectId as string | null;
+				}
 			}
 			if (entry.type !== "message") continue;
 			messageCount++;
@@ -170,6 +181,7 @@ export async function scanSessionFileInfo(
 			modified,
 			messageCount,
 			firstMessage: firstMessage || "(no messages)",
+			...(projectId !== undefined ? { projectId } : {}),
 		};
 	} catch {
 		return null;
@@ -246,6 +258,7 @@ function loadPersistedIndex(): void {
 				typeof info.firstMessage !== "string" ||
 				(info.name !== undefined && typeof info.name !== "string") ||
 				(info.parentSessionPath !== undefined && typeof info.parentSessionPath !== "string") ||
+				(info.projectId !== undefined && info.projectId !== null && !isProjectId(info.projectId)) ||
 				typeof info.messageCount !== "number" || !Number.isSafeInteger(info.messageCount) || info.messageCount < 0 ||
 				typeof info.created !== "string" || typeof info.modified !== "string"
 			) continue;
@@ -260,6 +273,7 @@ function loadPersistedIndex(): void {
 					cwd: info.cwd,
 					name: info.name,
 					parentSessionPath: info.parentSessionPath,
+					...(info.projectId !== undefined ? { projectId: info.projectId as string | null } : {}),
 					firstMessage: info.firstMessage,
 					messageCount: info.messageCount,
 					created,

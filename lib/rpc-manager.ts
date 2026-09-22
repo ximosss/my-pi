@@ -17,6 +17,7 @@ import { cacheSessionPath, getLatestModelChange, invalidateSessionListCache, res
 import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust";
 import { persistExplicitStartupPreferences } from "./startup-preferences";
 import { notifySessionComplete } from "./web-push";
+import { appendSessionProjectMembership, readSessionProjectMembership } from "./session-project";
 import { hasActiveSessionLivenessProvider } from "./session-liveness";
 import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import type { AgentSessionLike, ExtensionUiContextLike, ToolInfo } from "./pi-types";
@@ -113,6 +114,7 @@ type ExtensionCommandContextActionsLike = {
 
 type AgentSessionWrapperOptions = {
   exactSystemPrompt?: () => string;
+  projectId?: string | null;
   chatOnly?: boolean;
   onAgentRunComplete?: AgentRunCompleteListener;
   suppressCompletionNotifications?: boolean;
@@ -161,6 +163,8 @@ const COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT = new Set([
 
 export interface RpcSessionStartOptions {
   toolNames?: string[];
+  /** undefined preserves legacy inference; null creates an explicit Recent chat. */
+  projectId?: string | null;
   initialModel?: { provider: string; modelId: string };
   allowInitialModelFallback?: boolean;
   thinkingLevel?: ThinkingLevel;
@@ -236,6 +240,7 @@ export class AgentSessionWrapper {
   private extensionBindingPromise: Promise<void> | null = null;
   private extensionBindingError: unknown = null;
   private readonly exactSystemPrompt?: () => string;
+  projectId?: string | null;
   private readonly chatOnly: boolean;
   private readonly onAgentRunComplete?: AgentRunCompleteListener;
   private readonly suppressCompletionNotifications: boolean;
@@ -252,6 +257,7 @@ export class AgentSessionWrapper {
     options: AgentSessionWrapperOptions = {},
   ) {
     this.exactSystemPrompt = options.exactSystemPrompt;
+    this.projectId = options.projectId;
     this.chatOnly = options.chatOnly ?? false;
     this.onAgentRunComplete = options.onAgentRunComplete;
     this.suppressCompletionNotifications = options.suppressCompletionNotifications ?? false;
@@ -435,6 +441,12 @@ export class AgentSessionWrapper {
         },
       };
     };
+  }
+
+  setProjectMembership(projectId: string | null): void {
+    appendSessionProjectMembership(this.inner.sessionManager, projectId);
+    this.projectId = projectId;
+    invalidateSessionListCache();
   }
 
   setActiveToolSelection(toolNames: string[]): void {
@@ -1888,6 +1900,7 @@ export function getRpcSessionInfos(options: { includeTransient?: boolean } = {})
       modified: new Date(lastActivityMs).toISOString(),
       messageCount: messages.length,
       firstMessage: firstUserMessage ? runtimeMessageText(firstUserMessage) || "(no messages)" : "(no messages)",
+      ...(session.projectId !== undefined ? { projectId: session.projectId } : {}),
       ...(subagent ? {
         parentSessionId: subagent.parentSessionId,
         relation: {
@@ -1971,6 +1984,7 @@ export async function startRpcSession(
   } else {
     if (!cwd) throw new Error("cwd is required for a new session");
     sessionManager = SessionManager.create(cwd, undefined);
+    if (options.projectId !== undefined) appendSessionProjectMembership(sessionManager, options.projectId);
   }
   const sessionCwd = sessionManager.getCwd();
   const subagentResources = sessionFile
@@ -2130,8 +2144,12 @@ export async function startRpcSession(
           ? () => subagentResources.appendSystemPrompt[0] ?? ""
           : () => contextFilesSystemPrompt(inner.resourceLoader.getAgentsFiles().agentsFiles)
         : undefined;
+    const membership = readSessionProjectMembership(
+      inner.sessionManager.getEntries() as unknown as SessionEntry[],
+    );
     const wrapper = new AgentSessionWrapper(inner, {
       exactSystemPrompt,
+      ...(membership.explicit ? { projectId: membership.projectId } : {}),
       chatOnly,
       onAgentRunComplete: (completedSessionId) => {
         void notifySessionComplete(completedSessionId).catch((error) => {

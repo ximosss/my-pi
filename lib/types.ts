@@ -338,6 +338,9 @@ export interface SessionInfo {
    *  Unlike projectRoot, Windows keys are case- and separator-insensitive.
    *  Internal only: use projectRoot/cwd for display and filesystem operations. */
   projectKey?: string;
+  /** Explicit My pi project membership. Undefined denotes a legacy session that
+   *  has not been classified yet; null denotes a persistent Recent chat. */
+  projectId?: string | null;
   /** Current git branch for any git repo (undefined for non-git or detached HEAD) */
   branch?: string;
   /** True when cwd is a linked git worktree (not the main checkout) */
