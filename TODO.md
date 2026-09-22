@@ -99,7 +99,7 @@ b26bf3ad feat: fork chats into projects
 
 - [x] 确定 handoff 的 Session 关系和持久化元数据。
 - [x] 生成适合新上下文继续工作的交接摘要，并允许用户预览和编辑。
-- [x] 创建并自动打开目标 Chat；源 Chat 保持可用。
+- [x] 创建目标 Chat 并在后台自动继续工作；界面停留在源 Chat，源 Chat 保持可用。
 - [x] 保留 Project、cwd、模型、thinking level、工具和必要资源设置。
 - [x] 在后继 Chat 中显示交接卡片和来源 Chat 入口。
 - [ ] 覆盖运行中、空 Session、失败和取消路径。
