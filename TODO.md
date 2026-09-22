@@ -1,0 +1,200 @@
+# My pi 进度与 TODO
+
+> 本文件记录 `my-pi` 分支相对上游 pi-web 的改造进度。完成状态以代码、测试和提交记录为准。
+
+状态说明：`✅ 完成` · `🚧 进行中` · `⬜ 未开始` · `⏸ 延后`
+
+## 总览
+
+| 阶段 | 状态 | 说明 |
+| --- | --- | --- |
+| 第三方源码与依赖审计 | ✅ 完成 | 未发现后门、投毒、隐蔽遥测或凭据外传 |
+| 本地控制面安全加固 | ✅ 完成 | localhost、CSP、认证保护、私有文件权限及依赖修复 |
+| 高风险操作审批守卫 | ✅ 完成 | 主智能体和内置 subagent 均强制接入，危险操作 fail-closed |
+| Projects + Recents v1 | ✅ 完成 | Project 数据层、Session 归属、侧边栏、移动与安全 fork |
+| Project v1 试用与修整 | 🚧 进行中 | 在 `127.0.0.1:30142` 保持测试实例并处理实际使用反馈 |
+| Handoff / Side / Goal 工作流 | ⬜ 未开始 | 下一主要阶段 |
+| SSH connections | ⬜ 未开始 | 远程连接及连接管理 UI |
+| 可选 Sandbox | ⬜ 未开始 | 与 Project、Explorer 和 approval 边界整合 |
+| Idea radar 与定时日报 | ⬜ 未开始 | 定时任务、历史记录和通知 |
+| My pi 稳定版部署 | ⬜ 未开始 | 完成回归和迁移后再替换默认端口实例 |
+
+## 1. 安全基线
+
+- [x] 审计 npm 包、GitHub `v0.9.1` 源码和 npm tarball。
+- [x] 从源码及 lockfile 构建。
+- [x] 升级 Next.js 并修复已知依赖漏洞；`npm audit` 为 0。
+- [x] 保持默认监听 `127.0.0.1`。
+- [x] 非回环地址且未配置密码时拒绝启动。
+- [x] 添加 nonce CSP、安全响应头和登录限速。
+- [x] 禁用 `/_next/image`、默认版本检查和 Next telemetry。
+- [x] 将 `~/.pi/agent` 收紧为 `0700`，敏感文件收紧为 `0600`。
+- [x] 实现宿主级 approval guard。
+- [x] 工作区外访问、凭据访问、删除、破坏性 Git、提权、安装、权限修改和数据外传需要审批。
+- [x] UI 缺失、异常、关闭或超时时默认拒绝。
+- [x] 灾难级磁盘和根目录删除操作直接阻止。
+
+关键提交：
+
+```text
+484ca8d4 security: harden the local control plane
+985a530b security: require approval for high-risk agent actions
+```
+
+## 2. Projects + Recents v1
+
+### 后端与数据
+
+- [x] 私有 Project registry：`~/.pi/agent/pi-web/projects.json`。
+- [x] UUID Project ID、原子写入、路径规范化和重复检测。
+- [x] Project CRUD、重命名、固定和安全移除 API。
+- [x] 使用隐藏 JSONL custom entry 持久化 Session Project membership。
+- [x] 区分 Project Chat、显式 Recent Chat 和未迁移旧 Session。
+- [x] Project membership 与 Session `cwd` 分离。
+- [x] 新建、恢复、clone、fork 和 subagent 生命周期保留归属。
+- [x] 添加 Project 时可收编匹配目录的历史 Chat。
+- [x] 支持运行时 Session 和磁盘 Session。
+- [x] 删除 Project 不删除目录或 Chat，相关 Chat 在 UI 中回落到 Recents。
+- [x] Project 根目录加入允许访问范围。
+
+### UI 与交互
+
+- [x] Projects 与 Recents 两层侧边栏。
+- [x] Project 展开、折叠、重命名、固定和移除。
+- [x] Project 内新建 Chat；全局新建 Recent Chat。
+- [x] 主会话与 subagent 状态聚合。
+- [x] 使用符合 pi-web 风格的菜单和弹窗，不使用浏览器原生 prompt/confirm。
+- [x] Chat 在兼容的 Project 与 Recents 之间移动。
+- [x] cwd 不兼容时拒绝直接移动。
+- [x] cwd 不兼容时支持 `Fork into project`，保留原 Chat 和当前历史。
+- [x] 移动目标立即显示正确的选中状态。
+- [x] 输入框上方显示当前 Project 名称，悬停可查看根目录。
+- [x] 英文、简体中文和繁体中文文案。
+
+关键提交：
+
+```text
+9d4ff0d1 feat: add persistent project membership layer
+d0d798eb feat: add Projects and Recents sidebar
+5a19e015 feat: polish project management UI
+74760d5e feat: move chats between projects
+b26bf3ad feat: fork chats into projects
+466943bb fix: highlight the selected chat destination
+2a66de64 feat: show active project above composer
+```
+
+### 延后到后续版本
+
+- [ ] 修改 Project 根目录时验证或迁移已有 Chat。
+- [ ] 多根目录 Project；在 Sandbox 阶段统一设计。
+- [ ] 大量 Chat 的分段显示、按需加载或分组虚拟化。
+- [ ] 更完整的移动端专项测试。
+- [ ] Project 与 Sandbox 的目录映射。
+
+## 3. 下一阶段：Chat 工作流
+
+### `/handoff`
+
+- [ ] 确定 handoff 的 Session 关系和持久化元数据。
+- [ ] 生成适合新上下文继续工作的交接摘要。
+- [ ] 创建并自动打开目标 Chat。
+- [ ] 保留 Project、cwd、模型、工具和必要资源设置。
+- [ ] 在 UI 中显示来源与目标关系。
+- [ ] 覆盖运行中、空 Session、失败和取消路径。
+
+### `/side`
+
+- [ ] 定义 side chat 与主 Chat 的关系。
+- [ ] 从当前上下文创建旁路 Chat，不替换主任务。
+- [ ] 支持在主 Chat 和 side chat 之间导航。
+- [ ] 明确 side chat 的 Project、cwd 和 subagent 继承规则。
+
+### `/compact`
+
+- [ ] 复用现有 Pi compaction 能力。
+- [ ] 完善命令参数、进度、取消和错误 UI。
+- [ ] 显示压缩结果和上下文变化。
+- [ ] 验证压缩后 Project 与关系元数据不丢失。
+
+### `/goal`
+
+- [ ] 设计 Goal 数据模型和 Session 持久化格式。
+- [ ] 支持创建、查看、更新和完成 Goal。
+- [ ] 在 Chat UI 中显示当前 Goal。
+- [ ] 明确 handoff、fork 和 subagent 的 Goal 继承规则。
+
+### `/subagent`
+
+- [ ] 整理现有内置 subagent 基础设施和命令入口。
+- [ ] 增加 profile 选择、运行状态和结果查看 UI。
+- [ ] 完善 steer、resume、abort 和失败恢复交互。
+- [ ] 保持 approval guard 对所有 subagent 强制生效。
+
+## 4. SSH connections
+
+- [ ] 设计私有 SSH connection registry。
+- [ ] 支持添加、编辑、测试和移除连接。
+- [ ] 不在浏览器或日志中暴露私钥和凭据。
+- [ ] 明确 host key 校验策略，默认拒绝不可信主机。
+- [ ] 支持在 SSH 工作区创建 Chat。
+- [ ] 将 approval guard 扩展到远程命令和远程文件操作。
+- [ ] 增加连接状态、断线和重连 UI。
+
+## 5. 可选 Sandbox
+
+- [ ] 选择 Linux 隔离实现和能力边界。
+- [ ] 默认关闭，由用户按 Project 或 Chat 显式启用。
+- [ ] 设计只读/可写挂载规则。
+- [ ] 与 Project `primaryRoot`、未来 additional roots 和 worktree 整合。
+- [ ] 与 Explorer、terminal、subagent 和 approval guard 整合。
+- [ ] 禁止 Sandbox 成为绕过宿主审批守卫的路径。
+- [ ] 覆盖清理、崩溃恢复和磁盘空间限制。
+
+## 6. Idea radar 与定时任务
+
+- [ ] 设计任务 registry 和执行历史格式。
+- [ ] 实现 Idea radar 的输入、筛选和输出流程。
+- [ ] 实现每周日报生成任务。
+- [ ] 支持启用、禁用、立即运行和修改计划。
+- [ ] 支持浏览器通知和失败提示。
+- [ ] 定时任务同样经过 Project 边界、Sandbox 和 approval 策略。
+
+## 7. 发布与运维
+
+- [ ] 为 Project 关键交互增加浏览器级 E2E 测试。
+- [ ] 增加 registry 和 Session membership 的备份/恢复说明。
+- [ ] 完善 My pi 中英文 README。
+- [ ] 记录从原 pi-web 切换到 My pi 的启动和回滚步骤。
+- [ ] 稳定版部署前再次执行依赖审计和完整回归。
+- [ ] 确认 `PI_WEB_PASSWORD` 使用长随机密码。
+- [ ] 测试通过后再替换默认端口实例。
+
+## 当前验证基线
+
+```text
+完整测试：1048 passed
+TypeScript：passed
+ESLint：passed
+Production build：passed
+Git working tree：clean（写入本文件前）
+```
+
+测试实例：
+
+```text
+http://127.0.0.1:30142
+```
+
+默认端口上的原 pi-web 保持不变。两个实例共享 `~/.pi/agent`，不要同时操作同一个运行中的 Chat。
+
+## 不变原则
+
+- 服务默认只监听 `127.0.0.1`。
+- VS Code 端口转发保持 Private。
+- 危险操作 fail-closed。
+- Project 必须由用户显式添加。
+- Project membership 与 Session `cwd` 分离。
+- Recents 是正常、持久化且保留完整工具能力的 Chat。
+- 第一版 Project 只开放一个 `primaryRoot`。
+- 移除 Project 不删除目录或 Chat。
+- 不以自动推断的 Git root 代替显式 Project。
