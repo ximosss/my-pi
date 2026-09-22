@@ -122,6 +122,12 @@ test("does not expose disk-backed actions for transient sessions", () => {
   assert.match(sessionItemSource, /\{hovered && !session\.transient && \(/);
 });
 
+test("uses pi-web styled project dialogs instead of browser prompts", () => {
+  assert.doesNotMatch(source, /window\.(?:prompt|confirm|alert)\(/);
+  assert.match(source, /<ProjectDialog/);
+  assert.match(source, /data-project-menu/);
+});
+
 test("renders explicit Projects and Recents from session membership", () => {
   assert.match(source, /fetch\("\/api\/projects"/);
   assert.match(source, /family\.root\.projectId === project\.id/);

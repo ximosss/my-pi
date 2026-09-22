@@ -12,6 +12,7 @@ import { formatRelativeTime } from "@/lib/i18n/format";
 import { useI18n } from "@/hooks/useI18n";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { FileExplorer, type FileExplorerHandle } from "./FileExplorer";
+import { ProjectDialog } from "./ProjectDialog";
 import { SessionSearch } from "./SessionSearch";
 
 // Fixed row height for the session list. SessionItem renders at exactly this
@@ -394,6 +395,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   const [wtFilter, setWtFilter] = useState("");
   const [customPathOpen, setCustomPathOpen] = useState(false);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const [projectDialog, setProjectDialog] = useState<{
+    mode: "create" | "rename" | "remove";
+    project?: SidebarProject;
+    folder?: string;
+    initialName: string;
+  } | null>(null);
+  const [projectDialogBusy, setProjectDialogBusy] = useState(false);
+  const [projectDialogError, setProjectDialogError] = useState<string | null>(null);
+  const [projectMenuId, setProjectMenuId] = useState<string | null>(null);
   const [projects, setProjects] = useState<SidebarProject[]>([]);
   const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(() => new Set());
   const [recentsOpen, setRecentsOpen] = useState(true);
@@ -915,6 +925,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
         setDropdownOpen(false);
         setProjectFilter("");
       }
+      if (!(e.target instanceof Element) || !e.target.closest("[data-project-menu]")) {
+        setProjectMenuId(null);
+      }
       if (wtDropdownRef.current && !wtDropdownRef.current.contains(e.target as Node)) {
         setWtDropdownOpen(false);
         setWtNewOpen(false);
@@ -956,54 +969,52 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     onNewSession?.(makeTemporarySessionId(), project.primaryRoot, project.id);
   }, [makeTemporarySessionId, onNewSession]);
 
-  const createProjectFromFolder = useCallback(async (folder: string) => {
-    const fallbackName = folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || folder;
-    const enteredName = window.prompt("Project name", fallbackName);
-    if (enteredName === null) return;
-    const response = await fetch("/api/projects", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: enteredName, primaryRoot: folder }),
-    });
-    const data = await response.json() as { project?: SidebarProject; error?: string };
-    if (!response.ok || !data.project) throw new Error(data.error ?? `HTTP ${response.status}`);
-    setProjects((current) => [...current, data.project!]);
-    setExpandedProjectIds((current) => new Set(current).add(data.project!.id));
-    setSelectedCwd(data.project.primaryRoot);
-    if (window.confirm("Associate existing chats from this folder with the new project?")) {
-      await fetch(`/api/projects/${encodeURIComponent(data.project.id)}/adopt-sessions`, { method: "POST" });
-      await loadSessions(false, true);
-    }
-  }, [loadSessions]);
-
   const updateProject = useCallback(async (project: SidebarProject, changes: { name?: string; pinned?: boolean }) => {
     const response = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(changes),
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json().catch(() => ({})) as { error?: string };
+    if (!response.ok) throw new Error(data.error ?? `HTTP ${response.status}`);
     await loadProjects();
   }, [loadProjects]);
 
-  const showProjectMenu = useCallback(async (project: SidebarProject) => {
-    const action = window.prompt("Project action: rename, pin, or remove", project.pinned ? "unpin" : "rename")?.trim().toLowerCase();
-    if (!action) return;
-    if (action === "rename") {
-      const name = window.prompt("Project name", project.name);
-      if (name !== null) await updateProject(project, { name });
-      return;
+  const submitProjectDialog = useCallback(async ({ name, adoptExisting }: { name: string; adoptExisting: boolean }) => {
+    if (!projectDialog) return;
+    setProjectDialogBusy(true);
+    setProjectDialogError(null);
+    try {
+      if (projectDialog.mode === "create") {
+        const response = await fetch("/api/projects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, primaryRoot: projectDialog.folder }),
+        });
+        const data = await response.json() as { project?: SidebarProject; error?: string };
+        if (!response.ok || !data.project) throw new Error(data.error ?? `HTTP ${response.status}`);
+        setProjects((current) => [...current, data.project!]);
+        setExpandedProjectIds((current) => new Set(current).add(data.project!.id));
+        setSelectedCwd(data.project.primaryRoot);
+        if (adoptExisting) {
+          const adoptResponse = await fetch(`/api/projects/${encodeURIComponent(data.project.id)}/adopt-sessions`, { method: "POST" });
+          if (!adoptResponse.ok) throw new Error(`HTTP ${adoptResponse.status}`);
+          await loadSessions(false, true);
+        }
+      } else if (projectDialog.mode === "rename" && projectDialog.project) {
+        await updateProject(projectDialog.project, { name });
+      } else if (projectDialog.mode === "remove" && projectDialog.project) {
+        const response = await fetch(`/api/projects/${encodeURIComponent(projectDialog.project.id)}`, { method: "DELETE" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        await Promise.all([loadProjects(), loadSessions(false, true)]);
+      }
+      setProjectDialog(null);
+    } catch (projectError) {
+      setProjectDialogError(projectError instanceof Error ? projectError.message : String(projectError));
+    } finally {
+      setProjectDialogBusy(false);
     }
-    if (action === "pin" || action === "unpin") {
-      await updateProject(project, { pinned: action === "pin" });
-      return;
-    }
-    if (action !== "remove") return;
-    if (!window.confirm(`Remove “${project.name}” from My pi? Files and chats will not be deleted.`)) return;
-    const response = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, { method: "DELETE" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    await Promise.all([loadProjects(), loadSessions(false, true)]);
-  }, [loadProjects, loadSessions, updateProject]);
+  }, [loadProjects, loadSessions, projectDialog, updateProject]);
 
   const recentProjects = getRecentProjects(allSessions);
   const showProjectFilter = recentProjects.length > 8;
@@ -1098,15 +1109,30 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
+      {projectDialog && (
+        <ProjectDialog
+          mode={projectDialog.mode}
+          initialName={projectDialog.initialName}
+          folder={projectDialog.folder ?? projectDialog.project?.primaryRoot}
+          busy={projectDialogBusy}
+          error={projectDialogError}
+          onCancel={() => {
+            if (projectDialogBusy) return;
+            setProjectDialog(null);
+            setProjectDialogError(null);
+          }}
+          onSubmit={(value) => void submitProjectDialog(value)}
+        />
+      )}
       {projectPickerOpen && (
         <DirectoryPicker
           initialPath={selectedCwd ?? customPathValue}
           onCancel={() => setProjectPickerOpen(false)}
           onSelect={(path) => {
+            const fallbackName = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
             setProjectPickerOpen(false);
-            void createProjectFromFolder(path).catch((projectError) => {
-              window.alert(projectError instanceof Error ? projectError.message : String(projectError));
-            });
+            setProjectDialogError(null);
+            setProjectDialog({ mode: "create", folder: path, initialName: fallbackName });
           }}
         />
       )}
@@ -1779,15 +1805,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
         {!loading && !error && (
           <>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 12px 6px", color: "var(--text-dim)", fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>
-              <span>Projects</span>
-              <button type="button" onClick={() => setProjectPickerOpen(true)} title="Add project" aria-label="Add project" style={{ border: 0, background: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 18, lineHeight: 1 }}>+</button>
+              <span>{t("projects.title")}</span>
+              <button type="button" onClick={() => setProjectPickerOpen(true)} title={t("projects.addProject")} aria-label={t("projects.addProject")} style={{ border: 0, background: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 18, lineHeight: 1 }}>+</button>
             </div>
             {orderedProjects.map((project) => {
               const families = projectFamilies.get(project.id) ?? [];
               const expanded = expandedProjectIds.has(project.id);
               return (
                 <div key={project.id}>
-                  <div style={{ display: "flex", alignItems: "center", minHeight: 38, padding: "0 8px" }}>
+                  <div data-project-menu style={{ position: "relative", display: "flex", alignItems: "center", minHeight: 38, padding: "0 8px" }}>
                     <button
                       type="button"
                       onClick={() => {
@@ -1805,23 +1831,31 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
                       <span aria-hidden="true">▱</span>
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{project.name}</span>
                     </button>
-                    <button type="button" onClick={() => handleNewProjectSession(project)} title="New chat in project" aria-label={`New chat in ${project.name}`} style={{ border: 0, background: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 17, padding: "4px" }}>+</button>
-                    <button type="button" onClick={() => void showProjectMenu(project).catch((menuError) => window.alert(String(menuError)))} title="Project menu" aria-label={`${project.name} menu`} style={{ border: 0, background: "none", color: "var(--text-dim)", cursor: "pointer", fontSize: 14, padding: "4px" }}>⋯</button>
+                    <button type="button" onClick={() => handleNewProjectSession(project)} title={t("projects.newChat", { name: project.name })} aria-label={t("projects.newChat", { name: project.name })} style={{ border: 0, background: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 17, padding: "4px" }}>+</button>
+                    <button type="button" onClick={() => setProjectMenuId((current) => current === project.id ? null : project.id)} title={t("projects.menu", { name: project.name })} aria-label={t("projects.menu", { name: project.name })} aria-expanded={projectMenuId === project.id} style={{ border: 0, background: projectMenuId === project.id ? "var(--bg-selected)" : "none", borderRadius: 5, color: "var(--text-dim)", cursor: "pointer", fontSize: 14, padding: "4px" }}>⋯</button>
+                    {projectMenuId === project.id && (
+                      <div style={{ position: "absolute", zIndex: 80, top: 34, right: 6, width: 138, padding: 4, background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 7, boxShadow: "0 6px 20px rgba(0,0,0,0.18)" }}>
+                        <button type="button" onClick={() => { setProjectMenuId(null); setProjectDialogError(null); setProjectDialog({ mode: "rename", project, initialName: project.name }); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{t("projects.rename")}</button>
+                        <button type="button" onClick={() => { setProjectMenuId(null); void updateProject(project, { pinned: !project.pinned }).catch((pinError) => { setProjectDialogError(String(pinError)); setProjectDialog({ mode: "rename", project, initialName: project.name }); }); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{project.pinned ? t("projects.unpin") : t("projects.pin")}</button>
+                        <div style={{ height: 1, margin: "3px 5px", background: "var(--border)" }} />
+                        <button type="button" onClick={() => { setProjectMenuId(null); setProjectDialogError(null); setProjectDialog({ mode: "remove", project, initialName: project.name }); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "#f87171", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{t("projects.remove")}</button>
+                      </div>
+                    )}
                   </div>
                   {expanded && (
                     <div style={{ paddingLeft: 18 }}>
                       {families.length > 0
                         ? families.map(renderProjectFamily)
-                        : <div style={{ padding: "5px 12px 10px", color: "var(--text-dim)", fontSize: 11 }}>No chats</div>}
+                        : <div style={{ padding: "5px 12px 10px", color: "var(--text-dim)", fontSize: 11 }}>{t("projects.noChats")}</div>}
                     </div>
                   )}
                 </div>
               );
             })}
-            {projects.length === 0 && <div style={{ padding: "6px 14px 12px", color: "var(--text-dim)", fontSize: 11 }}>Add a folder to create your first project.</div>}
+            {projects.length === 0 && <div style={{ padding: "6px 14px 12px", color: "var(--text-dim)", fontSize: 11 }}>{t("projects.addFirst")}</div>}
 
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 12px 6px", color: "var(--text-dim)", fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>
-              <button type="button" onClick={() => setRecentsOpen((open) => !open)} style={{ border: 0, background: "none", color: "inherit", cursor: "pointer", padding: 0, font: "inherit", letterSpacing: "inherit", textTransform: "inherit" }}>Recents {recentsOpen ? "⌄" : "›"}</button>
+              <button type="button" onClick={() => setRecentsOpen((open) => !open)} style={{ border: 0, background: "none", color: "inherit", cursor: "pointer", padding: 0, font: "inherit", letterSpacing: "inherit", textTransform: "inherit" }}>{t("projects.recents")} {recentsOpen ? "⌄" : "›"}</button>
             </div>
             {recentsOpen && (
               recentFamilies.length > 0
