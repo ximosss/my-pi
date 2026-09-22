@@ -130,6 +130,11 @@ test("handoff prepares a summary before creating its successor", () => {
   assert.match(source, /onHandoffPrepared\?\.\(result\.summary\)/);
   assert.match(chatWindowSource, /<HandoffDialog/);
   assert.match(chatWindowSource, /\/handoff`/);
+  assert.match(chatWindowSource, /onHandoffCreated\?\.\(data\.newSessionId\)/);
+  assert.doesNotMatch(
+    chatWindowSource.slice(chatWindowSource.indexOf("const confirmHandoff"), chatWindowSource.indexOf("const [quotedSelection")),
+    /onSessionForked\?\./,
+  );
 });
 
 test("fresh sessions preserve explicit Project or Recent membership", () => {

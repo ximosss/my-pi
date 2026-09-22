@@ -46,6 +46,7 @@ interface Props {
   onAttentionNeeded?: (request: BlockingExtensionUiRequest) => void;
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
   onSessionForked?: (newSessionId: string) => void;
+  onHandoffCreated?: (newSessionId: string) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
   onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void) => void;
@@ -241,7 +242,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, defaultExpanded = fa
   );
 }
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onContextUsageChange, onOpenFile, onOpenSession, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onHandoffCreated, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onContextUsageChange, onOpenFile, onOpenSession, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = session?.relation?.kind !== "subagent";
@@ -335,16 +336,17 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ summary }),
       });
-      const data = await response.json() as { newSessionId?: string; error?: string };
+      const data = await response.json() as { newSessionId?: string; started?: boolean; warning?: string; error?: string };
       if (!response.ok || !data.newSessionId) throw new Error(data.error ?? `HTTP ${response.status}`);
       setHandoffSummary(null);
-      onSessionForked?.(data.newSessionId);
+      if (data.warning) console.warn("[my-pi] handoff successor was created but did not start:", data.warning);
+      onHandoffCreated?.(data.newSessionId);
     } catch (handoffCause) {
       setHandoffError(handoffCause instanceof Error ? handoffCause.message : String(handoffCause));
     } finally {
       setHandoffBusy(false);
     }
-  }, [onSessionForked, sessionIdRef]);
+  }, [onHandoffCreated, sessionIdRef]);
   const [quotedSelection, setQuotedSelection] = useState<{
     text: string;
     top: number;

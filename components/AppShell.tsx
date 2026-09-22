@@ -934,6 +934,12 @@ export function AppShell() {
     router.replace(`?session=${encodeURIComponent(newSessionId)}`, { scroll: false });
   }, [invalidateWorkspaceRestore, router, hydrateSelectedSession]);
 
+  const handleHandoffCreated = useCallback(() => {
+    // Handoff successors start in the background. Keep the source chat open and
+    // refresh the sidebar so its new sibling and running state appear there.
+    setRefreshKey((key) => key + 1);
+  }, []);
+
   const handleAskInNewChat = useCallback(async (
     prompt: string,
     sourceSessionId: string,
@@ -2264,6 +2270,7 @@ export function AppShell() {
               onAttentionNeeded={handleAttentionNeeded}
               onSessionCreated={handleSessionCreated}
               onSessionForked={handleSessionForked}
+              onHandoffCreated={handleHandoffCreated}
               modelsRefreshKey={modelsRefreshKey}
               chatInputRef={chatInputRef}
               onBranchDataChange={handleBranchDataChange}

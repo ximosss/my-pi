@@ -1,4 +1,5 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import { existsSync, writeFileSync } from "fs";
 import type { SessionEntry } from "./types";
 
 export const HANDOFF_RELATION_TYPE = "my-pi:handoff-relation";
@@ -46,6 +47,15 @@ export function appendHandoffRelation(
     peerSessionId,
     createdAt,
   } satisfies HandoffRelationData);
+}
+
+export function materializeHandoffSession(sessionManager: SessionManager, sessionPath: string): void {
+  if (existsSync(sessionPath)) return;
+  const contents = [sessionManager.getHeader(), ...sessionManager.getEntries()]
+    .filter(Boolean)
+    .map((entry) => JSON.stringify(entry))
+    .join("\n") + "\n";
+  writeFileSync(sessionPath, contents, { encoding: "utf8", flag: "wx", mode: 0o600 });
 }
 
 export function appendHandoffContext(sessionManager: SessionManager, sourceSessionId: string, summary: string): void {

@@ -1,9 +1,9 @@
 import { existsSync } from "fs";
 import { NextResponse } from "next/server";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { getRpcSession } from "@/lib/rpc-manager";
+import { getRpcSession, startRpcSession } from "@/lib/rpc-manager";
 import { cacheSessionPath, getLatestModelChange, invalidateSessionListCache, resolveSessionPath } from "@/lib/session-reader";
-import { appendHandoffContext, appendHandoffRelation } from "@/lib/session-handoff";
+import { appendHandoffContext, appendHandoffRelation, materializeHandoffSession } from "@/lib/session-handoff";
 import { appendSessionProjectMembership, readSessionProjectMembership } from "@/lib/session-project";
 import { appendSessionToolSelection, readSessionToolSelection } from "@/lib/session-tool-selection";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
@@ -12,6 +12,7 @@ import type { SessionEntry } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 const MAX_HANDOFF_SUMMARY_CHARS = 100_000;
+const HANDOFF_START_PROMPT = "Continue the work described in the handoff context. Verify the current state, then proceed with the next appropriate step.";
 type RouteContext = { params: Promise<{ id: string }> };
 
 function latestThinkingLevel(entries: readonly SessionEntry[]): string | null {
@@ -72,10 +73,24 @@ export async function POST(req: Request, { params }: RouteContext) {
     if (sourceName) target.appendSessionInfo(`${sourceName} — handoff`);
 
     const newSessionId = target.getSessionId();
+    // SessionManager intentionally delays writing message-free sessions until an
+    // assistant response exists. A handoff successor must be visible in the
+    // sidebar before its background turn finishes, so materialize it explicitly.
+    materializeHandoffSession(target, targetPath);
     appendHandoffRelation(source, "source", newSessionId, createdAt);
     cacheSessionPath(newSessionId, targetPath);
     invalidateSessionListCache();
-    return NextResponse.json({ ok: true, newSessionId });
+
+    let started = false;
+    let warning: string | undefined;
+    try {
+      const { session: successor } = await startRpcSession(newSessionId, targetPath, undefined);
+      await successor.send({ type: "prompt", message: HANDOFF_START_PROMPT });
+      started = true;
+    } catch (startError) {
+      warning = startError instanceof Error ? startError.message : String(startError);
+    }
+    return NextResponse.json({ ok: true, newSessionId, started, ...(warning ? { warning } : {}) });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
   }
