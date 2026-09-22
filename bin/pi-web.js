@@ -19,6 +19,8 @@ const fs = require("fs");
 const { getHelpText, parseLaunchOptions } = require("./pi-web-options");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { wireChildProcessLifecycle } = require("./process-lifecycle");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { hardenAgentDataPermissions } = require("./data-permissions");
 
 let launchOptions;
 try {
@@ -59,21 +61,29 @@ try {
 const loopbackHostnames = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 const passwordEnabled = Boolean(process.env.PI_WEB_PASSWORD);
 
+if (!loopbackHostnames.has(hostname)) {
+  if (!passwordEnabled) {
+    console.error(
+      `Refusing to listen on non-loopback address ${hostname} without PI_WEB_PASSWORD. ` +
+      "Use a loopback address with SSH/VS Code port forwarding, or configure a long random password.",
+    );
+    process.exit(1);
+  }
+  console.warn(
+    `Warning: pi-web is listening on ${hostname} with password authentication over HTTP. Use HTTPS or a trusted VPN to protect the password in transit.`,
+  );
+}
+
 if (!fs.existsSync(nextDir)) {
   console.error("Build artifacts not found. Please report this issue.");
   process.exit(1);
 }
 
-if (!loopbackHostnames.has(hostname)) {
-  if (passwordEnabled) {
-    console.warn(
-      `Warning: pi-web is listening on ${hostname} with password authentication over HTTP. Use HTTPS or a trusted VPN to protect the password in transit.`,
-    );
-  } else {
-    console.warn(
-      `Warning: pi-web is listening on ${hostname} without authentication. Only use this on a trusted network.`,
-    );
-  }
+try {
+  hardenAgentDataPermissions();
+} catch (error) {
+  console.error(`Could not secure the Pi data directory: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
 }
 
 const nextArgs = ["start", "-p", port];
@@ -84,7 +94,11 @@ nextArgs.push("-H", hostname);
 const child = spawn(process.execPath, [nextBin, ...nextArgs], {
   cwd: pkgDir,
   stdio: ["inherit", "pipe", "inherit"],
-  env: { ...process.env, PI_WEB_HOSTNAME: hostname },
+  env: {
+    ...process.env,
+    PI_WEB_HOSTNAME: hostname,
+    NEXT_TELEMETRY_DISABLED: process.env.NEXT_TELEMETRY_DISABLED || "1",
+  },
 });
 wireChildProcessLifecycle(child);
 

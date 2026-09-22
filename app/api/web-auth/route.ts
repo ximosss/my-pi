@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import {
+  clearLoginFailures,
+  loginRetryAfterSeconds,
+  recordFailedLogin,
+} from "@/lib/login-rate-limit";
+import {
   createWebSessionToken,
   isValidBasicAuthorization,
   isValidWebPassword,
@@ -15,6 +20,19 @@ export const dynamic = "force-dynamic";
 function isSecureRequest(request: Request): boolean {
   return new URL(request.url).protocol === "https:"
     || request.headers.get("x-forwarded-proto")?.split(",", 1)[0]?.trim() === "https";
+}
+
+function rateLimitedResponse(retryAfter: number): NextResponse {
+  return NextResponse.json(
+    { error: "Too many login attempts" },
+    {
+      status: 429,
+      headers: {
+        "Cache-Control": "no-store",
+        "Retry-After": String(retryAfter),
+      },
+    },
+  );
 }
 
 function clearSessionCookie(response: NextResponse, request: Request): void {
@@ -53,6 +71,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
   }
 
+  const retryAfter = loginRetryAfterSeconds();
+  if (retryAfter > 0) return rateLimitedResponse(retryAfter);
+
   const password = process.env.PI_WEB_PASSWORD;
   if (!isWebPasswordEnabled(password)) {
     return NextResponse.json({ error: "Password authentication is disabled" }, { status: 404 });
@@ -60,9 +81,13 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json().catch(() => null) as { password?: unknown } | null;
   if (!body || typeof body.password !== "string" || !isValidWebPassword(body.password, password)) {
-    return NextResponse.json({ error: "Invalid password" }, { status: 401 });
+    const blockedFor = recordFailedLogin();
+    return blockedFor > 0
+      ? rateLimitedResponse(blockedFor)
+      : NextResponse.json({ error: "Invalid password" }, { status: 401 });
   }
 
+  clearLoginFailures();
   const response = NextResponse.json({ ok: true });
   response.cookies.set({
     name: PI_WEB_SESSION_COOKIE,

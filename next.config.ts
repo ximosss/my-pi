@@ -11,8 +11,19 @@ try {
   piVersion = (JSON.parse(readFileSync(piPkgPath, "utf8")) as { version: string }).version;
 } catch { /* package not found, use default */ }
 
+const SECURITY_HEADERS = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "no-referrer" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+];
+
 const nextConfig: NextConfig = {
   outputFileTracingRoot: configDir,
+  // Pi Web only displays local static icons through next/image. Serving those
+  // directly removes the high-risk image-optimizer parser from the attack
+  // surface of this privileged local control plane.
+  images: { unoptimized: true },
   serverExternalPackages: [
     "node-pty",
     "undici",
@@ -53,7 +64,16 @@ const nextConfig: NextConfig = {
         source: "/",
         headers: [
           { key: "Cache-Control", value: "private, no-cache, max-age=0, must-revalidate" },
+          ...SECURITY_HEADERS,
         ],
+      },
+      {
+        source: "/login",
+        headers: SECURITY_HEADERS,
+      },
+      {
+        source: "/api/:path*",
+        headers: SECURITY_HEADERS,
       },
       {
         source: "/sw.js",

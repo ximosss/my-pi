@@ -9,8 +9,29 @@ import {
   isWebPasswordEnabled,
   PI_WEB_SESSION_COOKIE,
 } from "@/lib/web-auth";
+import {
+  applyPageSecurityHeaders,
+  createRequestNonce,
+  NONCE_REQUEST_HEADER,
+} from "@/lib/response-security";
+
+function nextPageResponse(request: NextRequest): NextResponse {
+  const nonce = createRequestNonce();
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set(NONCE_REQUEST_HEADER, nonce);
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  applyPageSecurityHeaders(response.headers, nonce);
+  return response;
+}
 
 export function proxy(request: NextRequest) {
+  // Image optimization is deliberately disabled in next.config.ts. Block the
+  // internal endpoint as defense in depth: image codecs do not belong on the
+  // unauthenticated surface of an application that can execute shell commands.
+  if (request.nextUrl.pathname === "/_next/image") {
+    return new NextResponse("Not found", { status: 404 });
+  }
+
   const isApiRequest = request.nextUrl.pathname === "/api"
     || request.nextUrl.pathname.startsWith("/api/");
   const isTrustedRequest = isApiRequest
@@ -29,7 +50,7 @@ export function proxy(request: NextRequest) {
     if (request.nextUrl.pathname === "/login") {
       return NextResponse.redirect(new URL("/", request.url));
     }
-    return NextResponse.next();
+    return isApiRequest ? NextResponse.next() : nextPageResponse(request);
   }
 
   const authenticated = isValidWebSessionToken(request.cookies.get(PI_WEB_SESSION_COOKIE)?.value, password)
@@ -37,7 +58,7 @@ export function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === "/login") {
     return authenticated
       ? NextResponse.redirect(new URL("/", request.url))
-      : NextResponse.next();
+      : nextPageResponse(request);
   }
   if (request.nextUrl.pathname === "/api/web-auth") return NextResponse.next();
 
@@ -58,7 +79,7 @@ export function proxy(request: NextRequest) {
     });
   }
 
-  return NextResponse.next();
+  return isApiRequest ? NextResponse.next() : nextPageResponse(request);
 }
 
-export const config = { matcher: ["/", "/login", "/api/:path*"] };
+export const config = { matcher: ["/", "/login", "/api/:path*", "/_next/image"] };
