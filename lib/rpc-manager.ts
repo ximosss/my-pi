@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { Agent, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { createAgentSessionFromServices, createAgentSessionServices, getAgentDir, initTheme, SessionManager, SettingsManager, Theme } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import { randomUUID } from "crypto";
@@ -19,6 +19,7 @@ import { persistExplicitStartupPreferences } from "./startup-preferences";
 import { notifySessionComplete } from "./web-push";
 import { appendSessionProjectMembership, readSessionProjectMembership } from "./session-project";
 import { hasActiveSessionLivenessProvider } from "./session-liveness";
+import { generateHandoffSummary } from "./session-handoff";
 import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import type { AgentSessionLike, ExtensionUiContextLike, ToolInfo } from "./pi-types";
 import type {
@@ -696,27 +697,23 @@ export class AgentSessionWrapper {
         const prompt = extraInstructions
           ? `${HANDOFF_SUMMARY_PROMPT}\n\nAdditional user instructions:\n${extraInstructions}`
           : HANDOFF_SUMMARY_PROMPT;
-        const previousTools = this.inner.getActiveToolNames();
+        const sourceAgent = this.inner.agent as Agent;
+        const sourceMessages = [...sourceAgent.state.messages];
         this.pendingPromptCount += 1;
-        this.agentRunNeedsCompletion = true;
         try {
-          this.inner.setActiveToolsByName([]);
-          await this.inner.prompt(prompt, {
-            source: "rpc",
-            preflightResult: (success) => {
-              if (success) this.applyExactSystemPrompt();
-            },
+          const summary = await generateHandoffSummary(sourceAgent, prompt, sourceMessages);
+          const visibleCommand = extraInstructions ? `/handoff ${extraInstructions}` : "/handoff";
+          this.inner.sessionManager.appendMessage({
+            role: "user",
+            content: visibleCommand,
+            timestamp: Date.now(),
           });
-          const summary = this.inner.getLastAssistantText()?.trim() ?? "";
-          if (!summary) throw new Error("The agent did not produce a handoff summary");
+          sourceAgent.state.messages = this.inner.sessionManager.buildSessionContext().messages;
           invalidateSessionListCache();
-          this.emit({ type: "prompt_done" });
           return { summary };
         } finally {
-          this.inner.setActiveToolsByName(previousTools);
           this.pendingPromptCount = Math.max(0, this.pendingPromptCount - 1);
           this.resetIdleTimer();
-          this.notifyAgentRunCompleteIfIdle();
         }
       }
 

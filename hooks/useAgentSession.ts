@@ -152,6 +152,7 @@ export interface UseAgentSessionOptions {
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
   onSessionForked?: (newSessionId: string) => void;
   onHandoffPrepared?: (summary: string) => void;
+  onHandoffPreparingChange?: (preparing: boolean) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
   onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void) => void;
@@ -279,7 +280,7 @@ type SlashCommandsResponse = {
 
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
-    session, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onHandoffPrepared,
+    session, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onHandoffPrepared, onHandoffPreparingChange,
     modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
   } = opts;
 
@@ -1780,11 +1781,27 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (agentRunningRef.current || bashRunningRef.current) {
             return complete({ handled: true, error: "Wait for the current response to finish before handoff" });
           }
-          const result = await sendAgentCommand<{ summary?: string }>(sid, {
-            type: "prepare_handoff",
-            ...(args ? { instructions: args } : {}),
-          });
-          if (!result?.summary) return complete({ handled: true, error: "The agent did not produce a handoff summary" });
+          onHandoffPreparingChange?.(true);
+          const visibleCommand = args ? `/handoff ${args}` : "/handoff";
+          setMessages((previous) => [...previous, {
+            role: "user",
+            content: visibleCommand,
+            timestamp: Date.now(),
+          }]);
+          let result: { summary?: string } | null;
+          try {
+            result = await sendAgentCommand<{ summary?: string }>(sid, {
+              type: "prepare_handoff",
+              ...(args ? { instructions: args } : {}),
+            });
+          } catch (error) {
+            await loadSession(sid, true).catch(() => false);
+            throw error;
+          }
+          if (!result?.summary) {
+            await loadSession(sid, true).catch(() => false);
+            return complete({ handled: true, error: "The agent did not produce a handoff summary" });
+          }
           if (await loadSession(sid, true)) promoteNewSession();
           onHandoffPrepared?.(result.summary);
           return complete({ handled: true, message: "Handoff summary ready" });
@@ -1814,8 +1831,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       return complete({ handled: true, error: e instanceof Error ? e.message : String(e) });
     } finally {
       if (commandName === "compact") setIsCompacting(false);
+      if (commandName === "handoff") onHandoffPreparingChange?.(false);
     }
-  }, [activeLeafId, addNotice, ensureNewSession, isCompacting, loadModels, loadSession, loadSlashCommands, loadTools, onHandoffPrepared, promoteNewSession, onSessionForked, onSessionStatsPanelOpen]);
+  }, [activeLeafId, addNotice, ensureNewSession, isCompacting, loadModels, loadSession, loadSlashCommands, loadTools, onHandoffPrepared, onHandoffPreparingChange, promoteNewSession, onSessionForked, onSessionStatsPanelOpen]);
 
   // Let AgentSession.prompt decide atomically whether to queue against the
   // current run or start a new turn if it settled while the request was in

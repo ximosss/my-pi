@@ -330,6 +330,7 @@ export const enLocale: LocalePlugin = {
     "chat.runningToolsMore": "Running {names} (+{count})...",
     "chat.waitingModel": "Waiting for model...",
     "chat.runningCommand": "Running command...",
+    "chat.preparingHandoff": "Preparing handoff...",
     "chat.thinking": "Thinking...",
     "chat.processDetails": "Process details",
     "chat.message": "message",

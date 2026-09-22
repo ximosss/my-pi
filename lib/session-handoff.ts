@@ -1,9 +1,12 @@
+import { Agent, type AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { existsSync, writeFileSync } from "fs";
+import { buildSessionTitleAgentOptions } from "./session-title";
 import type { SessionEntry } from "./types";
 
 export const HANDOFF_RELATION_TYPE = "my-pi:handoff-relation";
 export const HANDOFF_CONTEXT_TYPE = "my-pi:handoff-context";
+const HANDOFF_SUMMARY_TIMEOUT_MS = 180_000;
 
 export interface HandoffRelationData {
   version: 1;
@@ -47,6 +50,55 @@ export function appendHandoffRelation(
     peerSessionId,
     createdAt,
   } satisfies HandoffRelationData);
+}
+
+export async function generateHandoffSummary(
+  sourceAgent: Agent,
+  prompt: string,
+  sourceMessages: AgentMessage[] = sourceAgent.state.messages,
+): Promise<string> {
+  const history = [...sourceMessages];
+  const options = buildSessionTitleAgentOptions(sourceAgent);
+  options.initialState = {
+    ...options.initialState!,
+    tools: [],
+    messages: history,
+  };
+  const temporaryAgent = new Agent(options);
+  const run = temporaryAgent.prompt(prompt);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      run,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => {
+          temporaryAgent.abort();
+          reject(new Error("Handoff summary generation timed out"));
+        }, HANDOFF_SUMMARY_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (error) {
+    temporaryAgent.abort();
+    await run.catch(() => {});
+    throw error;
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+
+  for (let index = temporaryAgent.state.messages.length - 1; index >= history.length; index -= 1) {
+    const message = temporaryAgent.state.messages[index];
+    if (message.role !== "assistant") continue;
+    if (message.stopReason === "error") {
+      throw new Error(message.errorMessage || "The handoff summary request failed");
+    }
+    const summary = message.content
+      .filter((block) => block.type === "text")
+      .map((block) => block.text)
+      .join("\n")
+      .trim();
+    if (summary) return summary;
+  }
+  throw new Error("The agent did not produce a handoff summary");
 }
 
 export function materializeHandoffSession(sessionManager: SessionManager, sessionPath: string): void {

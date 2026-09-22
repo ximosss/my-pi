@@ -127,10 +127,15 @@ test("the composer identifies the active Project", () => {
 test("handoff prepares a summary before creating its successor", () => {
   assert.match(source, /case "handoff"/);
   assert.match(source, /type: "prepare_handoff"/);
+  assert.match(source, /onHandoffPreparingChange\?\.\(true\)/);
+  assert.match(source, /visibleCommand = args \? `\/handoff/);
+  assert.match(source, /setMessages\(\(previous\) => \[\.\.\.previous/);
+  assert.match(source, /commandName === "handoff"\) onHandoffPreparingChange\?\.\(false\)/);
   assert.match(source, /onHandoffPrepared\?\.\(result\.summary\)/);
   assert.match(chatWindowSource, /<HandoffDialog/);
   assert.match(chatWindowSource, /\/handoff`/);
   assert.match(chatWindowSource, /onHandoffCreated\?\.\(data\.newSessionId\)/);
+  assert.match(chatWindowSource, /t\("chat\.preparingHandoff"\)/);
   assert.doesNotMatch(
     chatWindowSource.slice(chatWindowSource.indexOf("const confirmHandoff"), chatWindowSource.indexOf("const [quotedSelection")),
     /onSessionForked\?\./,
@@ -323,7 +328,7 @@ test("delegates event stream readiness and hides an empty agent phase", () => {
   assert.match(ensureSource, /eventConnectionRef\.current!\.maintain\(sid\)/);
   assert.match(chatWindowSource, /const hasStreamingContent = Boolean\(streamState\.streamingMessage\?\.content\.length\)/);
   assert.match(chatWindowSource, /streamState\.isStreaming && hasStreamingContent && streamState\.streamingMessage/);
-  assert.match(chatWindowSource, /agentRunning && !hasStreamingContent && agentPhase/);
+  assert.match(chatWindowSource, /agentRunning && !handoffPreparing && !hasStreamingContent && agentPhase/);
   assert.match(chatWindowSource, /return null;/);
 });
 
