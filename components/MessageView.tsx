@@ -285,6 +285,9 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     if ((message as CustomMessage).customType === "compaction") {
       return <CompactionMessageView message={message as CustomMessage} />;
     }
+    if ((message as CustomMessage).customType === "my-pi:handoff-context") {
+      return <HandoffMessageView message={message as CustomMessage} onOpenSession={onOpenSession} />;
+    }
     return <CustomMessageView message={message as CustomMessage} cwd={cwd} onOpenFile={onOpenFile} />;
   }
   if (message.role === "bashExecution") {
@@ -1514,6 +1517,28 @@ function CompactionFileList({ title, files }: { title: string; files: string[] }
           <li key={file}>{file}</li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+function HandoffMessageView({ message, onOpenSession }: { message: CustomMessage; onOpenSession?: (sessionId: string) => void }) {
+  const { t } = useI18n();
+  const rawText = getMessageText(message.content);
+  const summary = rawText.match(/<handoff>\n([\s\S]*?)\n<\/handoff>/)?.[1] ?? rawText;
+  const sourceSessionId = message.details && typeof message.details === "object" && !Array.isArray(message.details)
+    ? (message.details as { sourceSessionId?: unknown }).sourceSessionId
+    : undefined;
+
+  return (
+    <div style={{ marginBottom: 16, overflow: "hidden", border: "1px solid color-mix(in srgb, var(--accent) 35%, var(--border))", borderRadius: 8, background: "var(--bg)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "8px 11px", borderBottom: "1px solid var(--border)", background: "color-mix(in srgb, var(--accent) 7%, var(--bg-panel))", color: "var(--text-muted)", fontSize: 12, fontWeight: 650 }}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h13M14 8l4 4-4 4"/><path d="M5 5v14"/></svg>
+        <span>{t("handoff.contextTitle")}</span>
+        {typeof sourceSessionId === "string" && onOpenSession && (
+          <button type="button" onClick={() => onOpenSession(sourceSessionId)} style={{ marginLeft: "auto", padding: 0, border: 0, background: "none", color: "var(--accent)", cursor: "pointer", fontSize: 11 }}>{t("handoff.openSource")}</button>
+        )}
+      </div>
+      <div style={{ padding: "9px 11px" }}><MarkdownBody className="markdown-custom-message">{summary}</MarkdownBody></div>
     </div>
   );
 }

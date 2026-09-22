@@ -151,6 +151,7 @@ export interface UseAgentSessionOptions {
   onAttentionNeeded?: (request: BlockingExtensionUiRequest) => void;
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
   onSessionForked?: (newSessionId: string) => void;
+  onHandoffPrepared?: (summary: string) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
   onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void) => void;
@@ -278,7 +279,7 @@ type SlashCommandsResponse = {
 
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
-    session, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked,
+    session, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onHandoffPrepared,
     modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
   } = opts;
 
@@ -1773,6 +1774,21 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           return complete({ handled: true, message: "Copied last assistant message" });
         }
 
+        case "handoff": {
+          if (!sid) return complete({ handled: true, error: "No active session to hand off" });
+          if (agentRunningRef.current || bashRunningRef.current) {
+            return complete({ handled: true, error: "Wait for the current response to finish before handoff" });
+          }
+          const result = await sendAgentCommand<{ summary?: string }>(sid, {
+            type: "prepare_handoff",
+            ...(args ? { instructions: args } : {}),
+          });
+          if (!result?.summary) return complete({ handled: true, error: "The agent did not produce a handoff summary" });
+          if (await loadSession(sid, true)) promoteNewSession();
+          onHandoffPrepared?.(result.summary);
+          return complete({ handled: true, message: "Handoff summary ready" });
+        }
+
         case "clone": {
           if (!sid) return complete({ handled: true, error: "No active session to clone" });
           if (agentRunningRef.current || bashRunningRef.current) {
@@ -1798,7 +1814,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } finally {
       if (commandName === "compact") setIsCompacting(false);
     }
-  }, [activeLeafId, addNotice, ensureNewSession, isCompacting, loadModels, loadSession, loadSlashCommands, loadTools, promoteNewSession, onSessionForked, onSessionStatsPanelOpen]);
+  }, [activeLeafId, addNotice, ensureNewSession, isCompacting, loadModels, loadSession, loadSlashCommands, loadTools, onHandoffPrepared, promoteNewSession, onSessionForked, onSessionStatsPanelOpen]);
 
   // Let AgentSession.prompt decide atomically whether to queue against the
   // current run or start a new turn if it settled while the request was in

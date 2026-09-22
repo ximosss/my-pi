@@ -1,0 +1,58 @@
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "./types";
+
+export const HANDOFF_RELATION_TYPE = "my-pi:handoff-relation";
+export const HANDOFF_CONTEXT_TYPE = "my-pi:handoff-context";
+
+export interface HandoffRelationData {
+  version: 1;
+  role: "source" | "successor";
+  peerSessionId: string;
+  createdAt: string;
+}
+
+function parseHandoffRelationData(value: unknown): HandoffRelationData | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const data = value as Partial<HandoffRelationData>;
+  if (
+    data.version !== 1
+    || (data.role !== "source" && data.role !== "successor")
+    || typeof data.peerSessionId !== "string"
+    || !data.peerSessionId
+    || typeof data.createdAt !== "string"
+  ) return null;
+  return data as HandoffRelationData;
+}
+
+export function readHandoffRelation(entries: readonly SessionEntry[], role?: HandoffRelationData["role"]): HandoffRelationData | null {
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index];
+    if (entry.type !== "custom" || entry.customType !== HANDOFF_RELATION_TYPE) continue;
+    const relation = parseHandoffRelationData(entry.data);
+    if (relation && (!role || relation.role === role)) return relation;
+  }
+  return null;
+}
+
+export function appendHandoffRelation(
+  sessionManager: SessionManager,
+  role: HandoffRelationData["role"],
+  peerSessionId: string,
+  createdAt: string,
+): void {
+  sessionManager.appendCustomEntry(HANDOFF_RELATION_TYPE, {
+    version: 1,
+    role,
+    peerSessionId,
+    createdAt,
+  } satisfies HandoffRelationData);
+}
+
+export function appendHandoffContext(sessionManager: SessionManager, sourceSessionId: string, summary: string): void {
+  sessionManager.appendCustomMessageEntry(
+    HANDOFF_CONTEXT_TYPE,
+    `This session continues work handed off from session ${sourceSessionId}.\n\n<handoff>\n${summary}\n</handoff>`,
+    true,
+    { version: 1, sourceSessionId },
+  );
+}

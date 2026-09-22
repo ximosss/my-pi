@@ -23,6 +23,7 @@ import { readSubagentRun, readSubagentSessionResources, SUBAGENT_META_TYPE } fro
 import { readSessionToolSelection } from "@/lib/session-tool-selection";
 import { jsonResponse } from "@/lib/json-response";
 import { appendSessionProjectMembership, readSessionProjectMembership } from "@/lib/session-project";
+import { readHandoffRelation } from "@/lib/session-handoff";
 import { getProject, isPathInProject, isProjectId } from "@/lib/projects";
 
 export async function GET(
@@ -75,6 +76,7 @@ export async function GET(
     const toolNames = readSubagentSessionResources(entries as never)?.tools
       ?? readSessionToolSelection(entries as never);
     const membership = readSessionProjectMembership(entries as never);
+    const handoff = readHandoffRelation(entries as never, "successor");
     const info = header ? (await attachSessionProjectInfo([{
       path: filePath,
       id: header.id,
@@ -93,9 +95,11 @@ export async function GET(
       ...(membership.explicit ? { projectId: membership.projectId } : {}),
       ...(subagent
         ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: liveRpc?.isRunning() ? "running" as const : subagent.status } }
-        : header.parentSession
-          ? { relation: { kind: "fork" as const, ...(parentSessionId ? { originSessionId: parentSessionId } : {}) } }
-          : {}),
+        : handoff
+          ? { relation: { kind: "handoff" as const, sourceSessionId: handoff.peerSessionId } }
+          : header.parentSession
+            ? { relation: { kind: "fork" as const, ...(parentSessionId ? { originSessionId: parentSessionId } : {}) } }
+            : {}),
       transient: !filePath || !existsSync(filePath),
     }]))[0] : null;
 

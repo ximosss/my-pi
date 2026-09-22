@@ -124,6 +124,14 @@ test("the composer identifies the active Project", () => {
   assert.match(chatInputSource, /projectContext\.name/);
 });
 
+test("handoff prepares a summary before creating its successor", () => {
+  assert.match(source, /case "handoff"/);
+  assert.match(source, /type: "prepare_handoff"/);
+  assert.match(source, /onHandoffPrepared\?\.\(result\.summary\)/);
+  assert.match(chatWindowSource, /<HandoffDialog/);
+  assert.match(chatWindowSource, /\/handoff`/);
+});
+
 test("fresh sessions preserve explicit Project or Recent membership", () => {
   assert.match(source, /newSessionProjectId !== undefined \? \{ projectId: newSessionProjectId \} : \{\}/);
   assert.match(source, /projectId: newSessionProjectId/);

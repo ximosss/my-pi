@@ -283,6 +283,20 @@ test("renders user-message images as buttons that open a larger preview", () => 
   assert.match(html, /<img[^>]+src="data:image\/png;base64,YWJj"/);
 });
 
+test("renders handoff context as a dedicated continuation card", () => {
+  const html = renderMessage({
+    role: "custom",
+    customType: "my-pi:handoff-context",
+    content: "Continuation metadata.\n\n<handoff>\nContinue with the API tests.\n</handoff>",
+    details: { sourceSessionId: "source-session" },
+    timestamp: Date.now(),
+  });
+
+  assert.match(html, /Handoff context/);
+  assert.match(html, /Continue with the API tests/);
+  assert.doesNotMatch(html, /&lt;handoff&gt;/);
+});
+
 test("renders custom-message images as buttons that open a larger preview", () => {
   const html = renderMessage({
     role: "custom",

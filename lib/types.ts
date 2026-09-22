@@ -323,6 +323,7 @@ export interface SessionInfo {
    *  UI; only subagent relations form a visible parent/child tree. */
   relation?:
     | { kind: "fork"; originSessionId?: string }
+    | { kind: "handoff"; sourceSessionId: string }
     | {
         kind: "subagent";
         parentSessionId: string;

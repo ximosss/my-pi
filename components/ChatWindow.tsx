@@ -11,6 +11,7 @@ import { buildQuotedSelection } from "@/lib/quoted-selection";
 import { MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
+import { HandoffDialog } from "./HandoffDialog";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
 import { ExtensionStatusBar } from "./ExtensionStatusBar";
 import { AnsiText } from "./AnsiText";
@@ -294,6 +295,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     return position && !position.atBottom ? position : null;
   });
   const [restoreAnchorReady, setRestoreAnchorReady] = useState(false);
+  const [handoffSummary, setHandoffSummary] = useState<string | null>(null);
+  const [handoffBusy, setHandoffBusy] = useState(false);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
 
   const {
     loading, error, messages, activeToolResults, entryIds, historyCursor, hasEarlierMessages, streamState,
@@ -315,10 +319,32 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     loadContext, activeLeafId, scrollToBottom, scrollToMessage,
   } = useAgentSession({
     session, sessionRunning, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd: wrappedOnAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked,
+    onHandoffPrepared: (summary) => { setHandoffError(null); setHandoffSummary(summary); },
     modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
     deferInitialScroll: Boolean(pendingScrollRestore),
   });
   const sessionBusy = agentRunning || bashRunning;
+  const confirmHandoff = useCallback(async (summary: string) => {
+    const sourceSessionId = sessionIdRef.current;
+    if (!sourceSessionId) return;
+    setHandoffBusy(true);
+    setHandoffError(null);
+    try {
+      const response = await fetch(`/api/sessions/${encodeURIComponent(sourceSessionId)}/handoff`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ summary }),
+      });
+      const data = await response.json() as { newSessionId?: string; error?: string };
+      if (!response.ok || !data.newSessionId) throw new Error(data.error ?? `HTTP ${response.status}`);
+      setHandoffSummary(null);
+      onSessionForked?.(data.newSessionId);
+    } catch (handoffCause) {
+      setHandoffError(handoffCause instanceof Error ? handoffCause.message : String(handoffCause));
+    } finally {
+      setHandoffBusy(false);
+    }
+  }, [onSessionForked, sessionIdRef]);
   const [quotedSelection, setQuotedSelection] = useState<{
     text: string;
     top: number;
@@ -949,6 +975,19 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      {handoffSummary !== null && (
+        <HandoffDialog
+          summary={handoffSummary}
+          busy={handoffBusy}
+          error={handoffError}
+          onCancel={() => {
+            if (handoffBusy) return;
+            setHandoffSummary(null);
+            setHandoffError(null);
+          }}
+          onConfirm={(summary) => void confirmHandoff(summary)}
+        />
+      )}
       {isDragOver && (
         <div className="pointer-events-none absolute inset-0 z-50 flex animate-[drop-zone-in_0.15s_ease_both] items-center justify-center bg-[rgba(37,99,235,0.06)] backdrop-blur-[1px]">
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">

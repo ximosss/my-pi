@@ -172,6 +172,9 @@ export interface RpcSessionStartOptions {
 
 const CODING_TOOL_NAMES = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
 const THINKING_LEVEL_NAMES = new Set<ThinkingLevel>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+const HANDOFF_SUMMARY_PROMPT = `Prepare a handoff summary for a new, independent session that will continue this work.
+
+Preserve the facts, constraints, decisions, current state, changed files, verification results, unresolved issues, and next actions needed to continue safely. Omit conversation details that are not useful to the next session. Adapt the structure and level of detail to this task. Do not continue the task and do not call tools. Return only the handoff summary.`;
 
 // Extensions require a complete Theme, while the web UI applies its own styling.
 class PlainTextTheme extends Theme {
@@ -681,6 +684,39 @@ export class AgentSessionWrapper {
           return null;
         } finally {
           releaseAdmission();
+        }
+      }
+
+      case "prepare_handoff": {
+        if (this.isRunning()) throw new Error("Wait for the current response to finish before handoff");
+        if (!this.inner.sessionManager.isPersisted() || !this.inner.sessionFile) {
+          throw new Error("Session must be saved before handoff");
+        }
+        const extraInstructions = typeof command.instructions === "string" ? command.instructions.trim() : "";
+        const prompt = extraInstructions
+          ? `${HANDOFF_SUMMARY_PROMPT}\n\nAdditional user instructions:\n${extraInstructions}`
+          : HANDOFF_SUMMARY_PROMPT;
+        const previousTools = this.inner.getActiveToolNames();
+        this.pendingPromptCount += 1;
+        this.agentRunNeedsCompletion = true;
+        try {
+          this.inner.setActiveToolsByName([]);
+          await this.inner.prompt(prompt, {
+            source: "rpc",
+            preflightResult: (success) => {
+              if (success) this.applyExactSystemPrompt();
+            },
+          });
+          const summary = this.inner.getLastAssistantText()?.trim() ?? "";
+          if (!summary) throw new Error("The agent did not produce a handoff summary");
+          invalidateSessionListCache();
+          this.emit({ type: "prompt_done" });
+          return { summary };
+        } finally {
+          this.inner.setActiveToolsByName(previousTools);
+          this.pendingPromptCount = Math.max(0, this.pendingPromptCount - 1);
+          this.resetIdleTimer();
+          this.notifyAgentRunCompleteIfIdle();
         }
       }
 

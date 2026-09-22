@@ -1,0 +1,82 @@
+import { existsSync } from "fs";
+import { NextResponse } from "next/server";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { getRpcSession } from "@/lib/rpc-manager";
+import { cacheSessionPath, getLatestModelChange, invalidateSessionListCache, resolveSessionPath } from "@/lib/session-reader";
+import { appendHandoffContext, appendHandoffRelation } from "@/lib/session-handoff";
+import { appendSessionProjectMembership, readSessionProjectMembership } from "@/lib/session-project";
+import { appendSessionToolSelection, readSessionToolSelection } from "@/lib/session-tool-selection";
+import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
+import type { SessionEntry } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+const MAX_HANDOFF_SUMMARY_CHARS = 100_000;
+type RouteContext = { params: Promise<{ id: string }> };
+
+function latestThinkingLevel(entries: readonly SessionEntry[]): string | null {
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index];
+    if (entry.type === "thinking_level_change" && typeof entry.thinkingLevel === "string") return entry.thinkingLevel;
+  }
+  return null;
+}
+
+export async function POST(req: Request, { params }: RouteContext) {
+  if (!isApiRequestAllowed(req)) return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
+  if (!hasJsonContentType(req)) return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
+  const { id } = await params;
+
+  try {
+    const body = await req.json() as { summary?: unknown };
+    if (typeof body.summary !== "string" || !body.summary.trim()) {
+      return NextResponse.json({ error: "Handoff summary is required" }, { status: 400 });
+    }
+    const summary = body.summary.trim();
+    if (summary.length > MAX_HANDOFF_SUMMARY_CHARS) {
+      return NextResponse.json({ error: "Handoff summary is too long" }, { status: 413 });
+    }
+
+    const rpc = getRpcSession(id);
+    const liveRpc = rpc?.isAlive() ? rpc : undefined;
+    if (liveRpc?.isRunning()) return NextResponse.json({ error: "Wait for the current response to finish" }, { status: 409 });
+    const sourcePath = liveRpc?.sessionFile || await resolveSessionPath(id);
+    if (!sourcePath || !existsSync(sourcePath)) {
+      return NextResponse.json({ error: "Session must be saved before handoff" }, { status: 409 });
+    }
+
+    const source = liveRpc?.inner.sessionManager ?? SessionManager.open(sourcePath);
+    const sourceEntries = source.getEntries() as unknown as SessionEntry[];
+    const target = SessionManager.create(source.getCwd(), source.getSessionDir(), { parentSession: sourcePath });
+    const targetPath = target.getSessionFile();
+    if (!targetPath) throw new Error("Failed to create handoff session");
+
+    const createdAt = new Date().toISOString();
+    appendHandoffRelation(target, "successor", id, createdAt);
+    appendHandoffContext(target, id, summary);
+
+    const membership = liveRpc?.projectId !== undefined
+      ? { explicit: true, projectId: liveRpc.projectId }
+      : readSessionProjectMembership(sourceEntries);
+    if (membership.explicit) appendSessionProjectMembership(target, membership.projectId);
+
+    const model = liveRpc?.inner.model
+      ? { provider: liveRpc.inner.model.provider, modelId: liveRpc.inner.model.id }
+      : getLatestModelChange(sourceEntries);
+    if (model) target.appendModelChange(model.provider, model.modelId);
+    const thinkingLevel = liveRpc?.inner.agent.state?.thinkingLevel ?? latestThinkingLevel(sourceEntries);
+    if (thinkingLevel) target.appendThinkingLevelChange(thinkingLevel);
+    const tools = readSessionToolSelection(sourceEntries);
+    if (tools !== undefined) appendSessionToolSelection(target, tools);
+    const sourceName = source.getSessionName();
+    if (sourceName) target.appendSessionInfo(`${sourceName} — handoff`);
+
+    const newSessionId = target.getSessionId();
+    appendHandoffRelation(source, "source", newSessionId, createdAt);
+    cacheSessionPath(newSessionId, targetPath);
+    invalidateSessionListCache();
+    return NextResponse.json({ ok: true, newSessionId });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
+  }
+}

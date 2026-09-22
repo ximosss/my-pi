@@ -13,6 +13,7 @@ import { sessionPathKey } from "./session-path";
 import { MAX_TOOL_RESULT_IMAGE_BYTES, TOOL_RESULT_IMAGE_MIMES } from "./tool-result-images";
 import { resolveProject, type ProjectInfo } from "./worktree";
 import { readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
+import { readHandoffRelation } from "./session-handoff";
 import { listSessionsIncremental } from "./session-list-scanner";
 
 export { getAgentDir };
@@ -149,9 +150,12 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
     cacheSessionPath(s.id, s.path);
     const originSessionId = s.parentSessionPath ? pathToId.get(sessionPathKey(s.parentSessionPath)) : undefined;
     let subagent = null;
+    let handoff = null;
     if (s.parentSessionPath) {
       try {
-        subagent = readSubagentRun(readSessionRelationEntries(s.path), s.id, s.path);
+        const relationEntries = readSessionRelationEntries(s.path);
+        subagent = readSubagentRun(relationEntries, s.id, s.path);
+        handoff = readHandoffRelation(relationEntries, "successor");
       } catch { /* malformed or concurrently removed session */ }
     }
     return {
@@ -167,9 +171,11 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
       ...(s.projectId !== undefined ? { projectId: s.projectId } : {}),
       ...(subagent
         ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: subagent.status } }
-        : s.parentSessionPath
-          ? { relation: { kind: "fork" as const, ...(originSessionId ? { originSessionId } : {}) } }
-          : {}),
+        : handoff
+          ? { relation: { kind: "handoff" as const, sourceSessionId: handoff.peerSessionId } }
+          : s.parentSessionPath
+            ? { relation: { kind: "fork" as const, ...(originSessionId ? { originSessionId } : {}) } }
+            : {}),
       transient: false,
     };
   });

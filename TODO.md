@@ -13,7 +13,7 @@
 | 高风险操作审批守卫 | ✅ 完成 | 主智能体和内置 subagent 均强制接入，危险操作 fail-closed |
 | Projects + Recents v1 | ✅ 完成 | Project 数据层、Session 归属、侧边栏、移动与安全 fork |
 | Project v1 试用与修整 | 🚧 进行中 | 在 `127.0.0.1:30142` 保持测试实例并处理实际使用反馈 |
-| Handoff / Side / Goal 工作流 | ⬜ 未开始 | 下一主要阶段 |
+| Handoff / Side / Goal 工作流 | 🚧 进行中 | 按 Handoff → Side → Goal 顺序实现 |
 | SSH connections | ⬜ 未开始 | 远程连接及连接管理 UI |
 | 可选 Sandbox | ⬜ 未开始 | 与 Project、Explorer 和 approval 边界整合 |
 | Idea radar 与定时日报 | ⬜ 未开始 | 定时任务、历史记录和通知 |
@@ -88,28 +88,34 @@ b26bf3ad feat: fork chats into projects
 - [ ] 修改 Project 根目录时验证或迁移已有 Chat。
 - [ ] 多根目录 Project；在 Sandbox 阶段统一设计。
 - [ ] 大量 Chat 的分段显示、按需加载或分组虚拟化。
-- [ ] 更完整的移动端专项测试。
+- [ ] 更完整的移动端专项测试。⏸ 当前阶段不考虑移动端。
 - [ ] Project 与 Sandbox 的目录映射。
 
 ## 3. 下一阶段：Chat 工作流
 
 ### `/handoff`
 
-- [ ] 确定 handoff 的 Session 关系和持久化元数据。
-- [ ] 生成适合新上下文继续工作的交接摘要。
-- [ ] 创建并自动打开目标 Chat。
-- [ ] 保留 Project、cwd、模型、工具和必要资源设置。
-- [ ] 在 UI 中显示来源与目标关系。
+设计约束：Handoff 由用户触发并创建后继 Session，但源 Session 始终保留且可以继续发送消息；它不是关闭、归档或只读操作。
+
+- [x] 确定 handoff 的 Session 关系和持久化元数据。
+- [x] 生成适合新上下文继续工作的交接摘要，并允许用户预览和编辑。
+- [x] 创建并自动打开目标 Chat；源 Chat 保持可用。
+- [x] 保留 Project、cwd、模型、thinking level、工具和必要资源设置。
+- [x] 在后继 Chat 中显示交接卡片和来源 Chat 入口。
 - [ ] 覆盖运行中、空 Session、失败和取消路径。
 
 ### `/side`
+
+设计约束：移植 Codex CLI `/side` / `/btw` 的临时 fork 语义；UI 参考 Codex Mac App 的右侧并排面板并遵守 pi-web 风格；当前阶段不实现移动端布局。
 
 - [ ] 定义 side chat 与主 Chat 的关系。
 - [ ] 从当前上下文创建旁路 Chat，不替换主任务。
 - [ ] 支持在主 Chat 和 side chat 之间导航。
 - [ ] 明确 side chat 的 Project、cwd 和 subagent 继承规则。
 
-### `/compact`
+### `/compact`（⏸ 暂缓）
+
+暂不实现 My pi 定制 compaction；保留 Pi 现有能力并观察 provider/Pi SDK 对服务端 compaction 的支持。
 
 - [ ] 复用现有 Pi compaction 能力。
 - [ ] 完善命令参数、进度、取消和错误 UI。
