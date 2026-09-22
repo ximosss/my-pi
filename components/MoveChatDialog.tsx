@@ -25,6 +25,7 @@ interface Props {
 export function MoveChatDialog({ chatTitle, currentProjectId, projects, busy = false, error, forkProjectId, onCancel, onSelect, onFork }: Props) {
   const { t } = useI18n();
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+  const [targetProjectId, setTargetProjectId] = useState<string | null>(currentProjectId ?? null);
 
   useEffect(() => setPortalTarget(document.body), []);
   if (!portalTarget) return null;
@@ -62,14 +63,14 @@ export function MoveChatDialog({ chatTitle, currentProjectId, projects, busy = f
           <button type="button" onClick={onCancel} disabled={busy} aria-label={t("i18n.close")} style={{ border: 0, background: "none", color: "var(--text-muted)", cursor: busy ? "default" : "pointer", fontSize: 20, lineHeight: 1 }}>×</button>
         </div>
         <div style={{ overflowY: "auto", padding: 8 }}>
-          <button type="button" disabled={busy || currentProjectId === null || currentProjectId === undefined} onClick={() => onSelect(null)} style={optionStyle(currentProjectId === null || currentProjectId === undefined)}>
+          <button type="button" disabled={busy || targetProjectId === null} onClick={() => { setTargetProjectId(null); onSelect(null); }} style={optionStyle(targetProjectId === null)}>
             <span style={{ fontSize: 13 }}>{t("projects.recents")}</span>
             <span style={{ color: "var(--text-dim)", fontSize: 11 }}>{t("projects.noProject")}</span>
           </button>
           {projects.map((project) => {
-            const selected = currentProjectId === project.id;
+            const selected = targetProjectId === project.id;
             return (
-              <button key={project.id} type="button" disabled={busy || selected} onClick={() => onSelect(project.id)} style={optionStyle(selected)}>
+              <button key={project.id} type="button" disabled={busy || selected} onClick={() => { setTargetProjectId(project.id); onSelect(project.id); }} style={optionStyle(selected)}>
                 <span style={{ fontSize: 13 }}>{project.name}</span>
                 <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 10, overflowWrap: "anywhere" }}>{project.primaryRoot}</span>
               </button>

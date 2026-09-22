@@ -8,6 +8,7 @@ const { getSessionListIndices } = await jiti.import("./SessionSidebar.tsx");
 
 const source = await readFile(new URL("./SessionSidebar.tsx", import.meta.url), "utf8");
 const sessionItemSource = source.slice(source.indexOf("function SessionItem("));
+const moveChatDialogSource = await readFile(new URL("./MoveChatDialog.tsx", import.meta.url), "utf8");
 
 test("scrolling keeps the focused session and the viewport mounted without expanding the whole window", () => {
   for (const [scrollTop, focusedIndex] of [[0, 1999], [10000, 0]]) {
@@ -135,6 +136,8 @@ test("moves persisted chats between compatible Projects and Recents", () => {
   assert.match(source, /setMoveChatSession\(family\.root\)/);
   assert.match(source, /\/fork-to-project/);
   assert.match(source, /outside the selected project/);
+  assert.match(moveChatDialogSource, /setTargetProjectId\(project\.id\)/);
+  assert.match(moveChatDialogSource, /targetProjectId === project\.id/);
 });
 
 test("renders explicit Projects and Recents from session membership", () => {
