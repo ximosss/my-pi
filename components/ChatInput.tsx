@@ -80,6 +80,7 @@ interface Props {
   draftKey?: string;
   /** Session working directory — enables the @ file autocomplete menu */
   cwd?: string | null;
+  projectContext?: { name: string; primaryRoot: string } | null;
 }
 
 export interface ChatInputHandle {
@@ -553,6 +554,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   onPromptWithStreamingBehavior,
   draftKey,
   cwd,
+  projectContext,
   compact = false,
 }: Props, ref) {
   const { t } = useI18n();
@@ -2092,6 +2094,19 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
               </div>
             );
           })()}
+          {projectContext && !compact && (
+            <div
+              title={projectContext.primaryRoot}
+              aria-label={t("projects.currentProject", { name: projectContext.name })}
+              style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, margin: "0 4px 6px", color: "var(--text-muted)", fontSize: 12 }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+                <path d="M3 7.5h7l2 2h9v9.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.5Z" />
+                <path d="M3 7.5V5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v2.5" />
+              </svg>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }}>{projectContext.name}</span>
+            </div>
+          )}
           <div
             style={{
               minWidth: 0,

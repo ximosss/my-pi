@@ -232,6 +232,7 @@ export const zhCNLocale: LocalePlugin = {
     "projects.noProject": "不关联任何项目",
     "projects.forkExplanation": "此聊天使用了不同的工作目录。可以将当前历史分叉为新聊天，并改用该项目的文件夹。",
     "projects.forkIntoProject": "分叉到项目",
+    "projects.currentProject": "当前项目：{name}",
     "directoryPicker.selectDirectory": "选择目录",
     "directoryPicker.goToParent": "转到上级目录",
     "directoryPicker.directoryPath": "目录路径",

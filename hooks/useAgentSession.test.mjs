@@ -116,6 +116,14 @@ test("new-session promotion rekeys drafts before publishing the real session", (
   assert.match(chatWindowSource, /draftKey=\{session\?\.id \?\? newSessionDraftKey \?\? undefined\}/);
 });
 
+test("the composer identifies the active Project", () => {
+  assert.match(chatWindowSource, /const activeProjectId = session \? session\.projectId : newSessionProjectId/);
+  assert.match(chatWindowSource, /fetch\("\/api\/projects"/);
+  assert.match(chatWindowSource, /projectContext=\{projectContext\}/);
+  assert.match(chatInputSource, /projects\.currentProject/);
+  assert.match(chatInputSource, /projectContext\.name/);
+});
+
 test("fresh sessions preserve explicit Project or Recent membership", () => {
   assert.match(source, /newSessionProjectId !== undefined \? \{ projectId: newSessionProjectId \} : \{\}/);
   assert.match(source, /projectId: newSessionProjectId/);

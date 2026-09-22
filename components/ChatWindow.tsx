@@ -244,6 +244,28 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = session?.relation?.kind !== "subagent";
+  const activeProjectId = session ? session.projectId : newSessionProjectId;
+  const [projectContext, setProjectContext] = useState<{ name: string; primaryRoot: string } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setProjectContext(null);
+    if (!activeProjectId) return () => { cancelled = true; };
+    void fetch("/api/projects", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json() as Promise<{ projects?: Array<{ id: string; name: string; primaryRoot: string }> }>;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const project = data.projects?.find((candidate) => candidate.id === activeProjectId);
+        setProjectContext(project ? { name: project.name, primaryRoot: project.primaryRoot } : null);
+      })
+      .catch((projectError) => {
+        if (!cancelled) console.error("[my-pi] failed to load project context:", projectError);
+      });
+    return () => { cancelled = true; };
+  }, [activeProjectId]);
 
   // Wrap onAgentEnd to play the completion sound. This is more reliable than
   // wrapping handleAgentEventRef because useAgentSession overwrites that ref
@@ -887,6 +909,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       thinkingLevelMap={currentThinkingLevelMap}
       retryInfo={retryInfo}
       queuedMessages={queuedMessages}
+      projectContext={projectContext}
       inputHistory={inputHistory}
       onRecallQueue={handleRecallQueue}
       slashCommands={slashCommands}

@@ -232,6 +232,7 @@ export const zhTWLocale: LocalePlugin = {
     "projects.noProject": "不關聯任何專案",
     "projects.forkExplanation": "此聊天使用了不同的工作目錄。可以將目前歷史分叉為新聊天，並改用該專案的資料夾。",
     "projects.forkIntoProject": "分叉到專案",
+    "projects.currentProject": "目前專案：{name}",
     "directoryPicker.selectDirectory": "選擇目錄",
     "directoryPicker.goToParent": "前往上一層目錄",
     "directoryPicker.directoryPath": "目錄路徑",
