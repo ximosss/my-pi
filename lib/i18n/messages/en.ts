@@ -230,6 +230,8 @@ export const enLocale: LocalePlugin = {
     "projects.moveChat": "Move chat",
     "projects.moveChatTitle": "Move to a project",
     "projects.noProject": "Not associated with a project",
+    "projects.forkExplanation": "This chat uses a different working directory. Fork its current history into a new chat that uses the project folder instead.",
+    "projects.forkIntoProject": "Fork into project",
     "directoryPicker.selectDirectory": "Select directory",
     "directoryPicker.goToParent": "Go to parent directory",
     "directoryPicker.directoryPath": "Directory path",

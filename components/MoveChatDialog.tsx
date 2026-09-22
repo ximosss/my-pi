@@ -16,11 +16,13 @@ interface Props {
   projects: ProjectOption[];
   busy?: boolean;
   error?: string | null;
+  forkProjectId?: string | null;
   onCancel: () => void;
   onSelect: (projectId: string | null) => void;
+  onFork: (projectId: string) => void;
 }
 
-export function MoveChatDialog({ chatTitle, currentProjectId, projects, busy = false, error, onCancel, onSelect }: Props) {
+export function MoveChatDialog({ chatTitle, currentProjectId, projects, busy = false, error, forkProjectId, onCancel, onSelect, onFork }: Props) {
   const { t } = useI18n();
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
 
@@ -75,6 +77,12 @@ export function MoveChatDialog({ chatTitle, currentProjectId, projects, busy = f
           })}
           {projects.length === 0 && <div style={{ padding: 10, color: "var(--text-dim)", fontSize: 12 }}>{t("projects.addFirst")}</div>}
           {error && <div role="alert" style={{ padding: "8px 10px", color: "#f87171", fontSize: 12 }}>{error}</div>}
+          {forkProjectId && (
+            <div style={{ padding: "4px 10px 8px" }}>
+              <div style={{ marginBottom: 8, color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>{t("projects.forkExplanation")}</div>
+              <button type="button" disabled={busy} onClick={() => onFork(forkProjectId)} style={{ padding: "7px 11px", border: 0, borderRadius: 6, background: "var(--accent)", color: "var(--accent-contrast)", cursor: busy ? "default" : "pointer", fontSize: 12, fontWeight: 600, opacity: busy ? 0.6 : 1 }}>{t("projects.forkIntoProject")}</button>
+            </div>
+          )}
         </div>
         <div style={{ display: "flex", justifyContent: "flex-end", padding: "10px 16px", borderTop: "1px solid var(--border)" }}>
           <button type="button" onClick={onCancel} disabled={busy} style={{ minWidth: 72, padding: "7px 12px", border: "1px solid var(--border)", borderRadius: 6, background: "none", color: "var(--text-muted)", cursor: busy ? "default" : "pointer" }}>{t("i18n.cancel")}</button>

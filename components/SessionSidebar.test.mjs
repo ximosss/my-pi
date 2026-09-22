@@ -133,6 +133,8 @@ test("moves persisted chats between compatible Projects and Recents", () => {
   assert.match(source, /<MoveChatDialog/);
   assert.match(source, /onMove=\{\(\) =>/);
   assert.match(source, /setMoveChatSession\(family\.root\)/);
+  assert.match(source, /\/fork-to-project/);
+  assert.match(source, /outside the selected project/);
 });
 
 test("renders explicit Projects and Recents from session membership", () => {

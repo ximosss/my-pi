@@ -408,6 +408,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   const [moveChatSession, setMoveChatSession] = useState<SessionInfo | null>(null);
   const [moveChatBusy, setMoveChatBusy] = useState(false);
   const [moveChatError, setMoveChatError] = useState<string | null>(null);
+  const [moveChatForkProjectId, setMoveChatForkProjectId] = useState<string | null>(null);
   const [projects, setProjects] = useState<SidebarProject[]>([]);
   const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(() => new Set());
   const [recentsOpen, setRecentsOpen] = useState(true);
@@ -1079,6 +1080,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     if (!moveChatSession) return;
     setMoveChatBusy(true);
     setMoveChatError(null);
+    setMoveChatForkProjectId(null);
     try {
       const response = await fetch(`/api/sessions/${encodeURIComponent(moveChatSession.id)}`, {
         method: "PATCH",
@@ -1090,11 +1092,40 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
       setMoveChatSession(null);
       await loadSessions(false, true);
     } catch (moveError) {
-      setMoveChatError(moveError instanceof Error ? moveError.message : String(moveError));
+      const message = moveError instanceof Error ? moveError.message : String(moveError);
+      setMoveChatError(message);
+      if (projectId !== null && /outside the selected project/i.test(message)) setMoveChatForkProjectId(projectId);
     } finally {
       setMoveChatBusy(false);
     }
   }, [loadSessions, moveChatSession]);
+
+  const forkChatIntoProject = useCallback(async (projectId: string) => {
+    if (!moveChatSession) return;
+    setMoveChatBusy(true);
+    setMoveChatError(null);
+    try {
+      const response = await fetch(`/api/sessions/${encodeURIComponent(moveChatSession.id)}/fork-to-project`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId }),
+      });
+      const data = await response.json() as { newSessionId?: string; error?: string };
+      if (!response.ok || !data.newSessionId) throw new Error(data.error ?? `HTTP ${response.status}`);
+      const sessionResponse = await fetch(`/api/sessions/${encodeURIComponent(data.newSessionId)}?tail=1`, { cache: "no-store" });
+      const sessionData = await sessionResponse.json() as { info?: SessionInfo; error?: string };
+      if (!sessionResponse.ok || !sessionData.info) throw new Error(sessionData.error ?? `HTTP ${sessionResponse.status}`);
+      setMoveChatSession(null);
+      setMoveChatForkProjectId(null);
+      setSelectedCwd(sessionData.info.cwd);
+      await loadSessions(false, true);
+      onSelectSession(sessionData.info);
+    } catch (forkError) {
+      setMoveChatError(forkError instanceof Error ? forkError.message : String(forkError));
+    } finally {
+      setMoveChatBusy(false);
+    }
+  }, [loadSessions, moveChatSession, onSelectSession]);
 
   const allSessionFamilies = listSessionFamilies(allSessions);
   const orderedProjects = [...projects].sort((a, b) => Number(b.pinned) - Number(a.pinned));
@@ -1125,6 +1156,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
           onRenamed={loadSessions}
           onMove={() => {
             setMoveChatError(null);
+            setMoveChatForkProjectId(null);
             setMoveChatSession(family.root);
           }}
           onDeleted={(id) => {
@@ -1145,12 +1177,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
           projects={orderedProjects}
           busy={moveChatBusy}
           error={moveChatError}
+          forkProjectId={moveChatForkProjectId}
           onCancel={() => {
             if (moveChatBusy) return;
             setMoveChatSession(null);
             setMoveChatError(null);
+            setMoveChatForkProjectId(null);
           }}
           onSelect={(projectId) => void moveChat(projectId)}
+          onFork={(projectId) => void forkChatIntoProject(projectId)}
         />
       )}
       {projectDialog && (
