@@ -69,6 +69,12 @@ PI_WEB_PASSWORD='a-long-random-password' pi-web --hostname 0.0.0.0
 
 Password authentication does not encrypt the connection. Do not expose Pi Web over plain HTTP to the internet; use HTTPS through a trusted reverse proxy or a trusted VPN. If a reverse proxy sends an external hostname, add that exact name to `PI_WEB_ALLOWED_HOSTS`. This allow-list does not change the address Pi Web binds to.
 
+### High-risk action approval
+
+My pi includes a host-level approval guard for agent tool calls. Ordinary reads and edits inside the workspace proceed silently. Reads outside the workspace, access to credential files, destructive shell commands, privilege escalation, outbound data transfer, and writes outside the workspace require an explicit browser decision. You can allow once, allow the exact action for the current session, or deny it. Missing UI responses and timeouts deny by default; catastrophic disk or root/home deletion commands are blocked without an override.
+
+Approvals are scoped to an exact tool call and are never persisted across sessions. They reduce accidental damage but are not a sandbox; approved commands still run with the server user's permissions.
+
 ### HTTP Proxy
 
 Server-side model and API requests honor the standard `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` environment variables.
