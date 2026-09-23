@@ -15,6 +15,7 @@ import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
 import { SystemPromptPanel } from "./SystemPromptPanel";
 import { ToolDefinitionsPanel } from "./ToolDefinitionsPanel";
 import { AgentSessionPanel } from "./AgentSessionPanel";
+import { SubagentLaunchDialog } from "./SubagentLaunchDialog";
 import { TerminalPanel } from "./TerminalPanel";
 import { newTerminalTab, restoreTerminalTabs, TERMINAL_TABS_KEY, type TerminalTab } from "./terminal-tab-state";
 import { useTheme } from "@/hooks/useTheme";
@@ -119,6 +120,7 @@ export function AppShell() {
     if (soundEnabledRef.current) playDoneSound();
   }, [playDoneSound, soundEnabledRef]);
   const [selectedSession, setSelectedSession] = useState<SessionInfo | null>(null);
+  const [subagentLaunch, setSubagentLaunch] = useState<{ parent: SessionInfo; args: string } | null>(null);
   const [sessionCatalog, setSessionCatalog] = useState<SessionInfo[]>([]);
   const handleSessionsChange = useCallback((sessions: SessionInfo[]) => {
     setSessionCatalog(sessions);
@@ -134,7 +136,7 @@ export function AppShell() {
     () => getSessionFamily(sessionsWithSelection, selectedSession?.id),
     [selectedSession?.id, sessionsWithSelection],
   );
-  const hasSubagentSessions = Boolean(activeSessionFamily?.subagents.length);
+  const hasAgentControlCenter = Boolean(activeSessionFamily && selectedSession && selectedSession.relation?.kind !== "side");
   const [runningSessionIds, setRunningSessionIds] = useState<Set<string>>(() => new Set());
   const handleRunningSessionIdsChange = useCallback((ids: Set<string>) => {
     setRunningSessionIds((previous) => {
@@ -324,10 +326,10 @@ export function AppShell() {
   }, [sessionHasBranches]);
 
   useEffect(() => {
-    if (!hasSubagentSessions) {
+    if (!hasAgentControlCenter) {
       setActiveTopPanel((panel) => panel === "agents" ? null : panel);
     }
-  }, [hasSubagentSessions]);
+  }, [hasAgentControlCenter]);
 
   const toggleTopPanel = useCallback((
     panel: "agents" | "branches" | "system" | "tools" | "session",
@@ -815,6 +817,24 @@ export function AppShell() {
       console.error("[pi-web] failed to open session:", error instanceof Error ? error.message : error);
     }
   }, [handleSelectSession]);
+
+  const openSubagentLaunch = useCallback((args = "") => {
+    if (!activeSessionFamily || !selectedSession || selectedSession.relation?.kind === "side") return;
+    if (selectedSession.relation?.kind === "subagent") return;
+    setActiveTopPanel(null);
+    setSubagentLaunch({ parent: activeSessionFamily.root, args });
+  }, [activeSessionFamily, selectedSession]);
+
+  const handleSubagentStarted = useCallback((run: { sessionId: string; runInBackground: boolean }) => {
+    setRefreshKey((key) => key + 1);
+    if (!run.runInBackground) void handleOpenSession(run.sessionId);
+  }, [handleOpenSession]);
+
+  const handleManageAgentProfiles = useCallback(() => {
+    setSubagentLaunch(null);
+    setActiveTopPanel(null);
+    setSettingsSection("agents");
+  }, []);
 
   // Called by ChatWindow when a new session gets its real id from pi
   const handleSessionCreated = useCallback((session: SessionInfo, sourceDraftKey: string) => {
@@ -1453,7 +1473,7 @@ export function AppShell() {
             </button>
           );
         })()}
-        {hasSubagentSessions && (
+        {hasAgentControlCenter && (
           <button
             type="button"
             onClick={() => toggleTopPanel("agents", mobile)}
@@ -2083,6 +2103,11 @@ export function AppShell() {
                   selectedSessionId={selectedSession.id}
                   runningSessionIds={runningSessionIds}
                   onSelectSession={handleSelectSession}
+                  onStartSubagent={() => {
+                    setActiveTopPanel(null);
+                    setSubagentLaunch({ parent: activeSessionFamily.root, args: "" });
+                  }}
+                  onManageProfiles={handleManageAgentProfiles}
                 />
               )}
               {activeTopPanel === "system" && (
@@ -2332,6 +2357,7 @@ export function AppShell() {
               onSessionForked={handleSessionForked}
               onHandoffCreated={handleHandoffCreated}
               onSideConversationRequested={handleSideConversationRequested}
+              onSubagentRequested={openSubagentLaunch}
               modelsRefreshKey={modelsRefreshKey}
               chatInputRef={chatInputRef}
               onBranchDataChange={handleBranchDataChange}
@@ -2527,6 +2553,15 @@ export function AppShell() {
         </div>
       </div>
     </div>
+    <SubagentLaunchDialog
+      open={subagentLaunch !== null}
+      parentSessionId={subagentLaunch?.parent.id ?? null}
+      cwd={subagentLaunch?.parent.cwd ?? null}
+      initialArgs={subagentLaunch?.args ?? ""}
+      onClose={() => setSubagentLaunch(null)}
+      onStarted={handleSubagentStarted}
+      onManageProfiles={handleManageAgentProfiles}
+    />
     {settingsSection && (
       <SettingsPanel
         cwd={projectTrustCwd}

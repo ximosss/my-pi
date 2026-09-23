@@ -110,6 +110,12 @@ function parseSubagentModel(runtime: ModelRuntime, value: string | undefined) {
   throw new Error(`Subagent model is ambiguous; use provider/modelId: ${requested}`);
 }
 
+function requestParentSessionId(request: { parentContext?: { sessionManager: { getSessionId(): string } }; parentSessionId?: string }): string {
+  const sessionId = request.parentSessionId?.trim() || request.parentContext?.sessionManager.getSessionId();
+  if (!sessionId) throw new Error("Parent session is required");
+  return sessionId;
+}
+
 function parentContextText(parent: HostSession): string {
   const messages = parent.inner.sessionManager.buildSessionContext().messages;
   const serialized = JSON.stringify(messages);
@@ -136,7 +142,7 @@ export function createSubagentController(
   async function start(request: StartSubagentRequest): Promise<SubagentExecution> {
     const enabled = dependencies.isBuiltInSubagentsEnabled ?? isBuiltInSubagentsEnabled;
     if (!enabled()) throw new Error("Pi Web built-in sub-agents are disabled");
-    const parentSessionId = request.parentContext.sessionManager.getSessionId();
+    const parentSessionId = requestParentSessionId(request);
     const parent = dependencies.getSession(parentSessionId);
     if (!parent?.isAlive()) throw new Error("Parent session is no longer available");
     if (!parent.sessionFile) throw new Error("Parent session must be persisted before starting a subagent");
@@ -424,7 +430,7 @@ export function createSubagentController(
   async function resume(request: ResumeSubagentRequest): Promise<SubagentExecution> {
     const enabled = dependencies.isBuiltInSubagentsEnabled ?? isBuiltInSubagentsEnabled;
     if (!enabled()) throw new Error("Pi Web built-in sub-agents are disabled");
-    const parentSessionId = request.parentContext.sessionManager.getSessionId();
+    const parentSessionId = requestParentSessionId(request);
     const existing = await get(request.sessionId);
     if (!existing) throw new Error(`Subagent not found: ${request.sessionId}`);
     if (existing.parentSessionId !== parentSessionId) throw new Error("Subagent does not belong to this parent session");

@@ -3,6 +3,7 @@ import { existsSync } from "fs";
 import { getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
 import {
   deleteSubagentProfile,
+  listSubagentProfiles,
   listSubagentProfileSources,
   saveSubagentProfile,
   type SubagentProfile,
@@ -24,8 +25,12 @@ function validateScope(scope: unknown): SubagentWritableScope {
 
 export async function GET(req: Request) {
   try {
-    const cwd = await validateCwd(new URL(req.url).searchParams.get("cwd"));
-    return NextResponse.json({ profiles: listSubagentProfileSources(cwd) });
+    const url = new URL(req.url);
+    const cwd = await validateCwd(url.searchParams.get("cwd"));
+    const profiles = url.searchParams.get("effective") === "1"
+      ? listSubagentProfiles(cwd)
+      : listSubagentProfileSources(cwd);
+    return NextResponse.json({ profiles });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: message }, { status: message === "Access denied" ? 403 : 400 });

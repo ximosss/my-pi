@@ -141,7 +141,7 @@ export interface SlashCommandInfo {
 
 export type BuiltinSlashCommandResult =
   | { handled: false }
-  | { handled: true; message?: string; error?: string; action?: "openSessionStats" };
+  | { handled: true; message?: string; error?: string; action?: "openSessionStats" | "openSubagentDialog" };
 
 export interface UseAgentSessionOptions {
   session: SessionInfo | null;
@@ -157,6 +157,7 @@ export interface UseAgentSessionOptions {
   onHandoffPrepared?: (summary: string) => void;
   onHandoffPreparingChange?: (preparing: boolean) => void;
   onSideConversationRequested?: (prompt: string, leafId: string | null) => Promise<void>;
+  onSubagentRequested?: (args: string) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
   onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void) => void;
@@ -284,7 +285,7 @@ type SlashCommandsResponse = {
 
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
-    session, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onHandoffPrepared, onHandoffPreparingChange, onSideConversationRequested,
+    session, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onHandoffPrepared, onHandoffPreparingChange, onSideConversationRequested, onSubagentRequested,
     modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
   } = opts;
 
@@ -1744,13 +1745,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
     const [, commandName, rawArgs = ""] = match;
     const args = rawArgs.trim();
-    const requiresExistingSession = commandName === "handoff" || commandName === "side" || commandName === "btw" || commandName === "goal";
+    const requiresExistingSession = commandName === "handoff" || commandName === "side" || commandName === "btw" || commandName === "goal" || commandName === "subagent";
     const sid = sessionIdRef.current ?? (requiresExistingSession ? null : await ensureNewSession());
     const complete = (result: BuiltinSlashCommandResult): BuiltinSlashCommandResult => {
       if (!result.handled) return result;
       if (result.error) {
         addNotice({ type: "error", message: result.error });
-      } else if (result.action !== "openSessionStats") {
+      } else if (result.action !== "openSessionStats" && result.action !== "openSubagentDialog") {
         addNotice({ type: "success", message: result.message ?? "Command completed" });
       }
       return result;
@@ -1836,6 +1837,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           return complete({ handled: true, message: data?.goal && data.goal.status !== "completed" ? "Goal updated" : "Goal started" });
         }
 
+        case "subagent": {
+          if (session?.relation?.kind === "side") return complete({ handled: true, error: "Subagents are unavailable in a side conversation" });
+          if (session?.relation?.kind === "subagent") return complete({ handled: true, error: "A subagent session cannot launch another subagent" });
+          if (!sid) return complete({ handled: true, error: "No active session for a subagent" });
+          if (!onSubagentRequested) return complete({ handled: true, error: "Subagent launching is unavailable" });
+          onSubagentRequested(args);
+          return complete({ handled: true, action: "openSubagentDialog" });
+        }
+
         case "handoff": {
           if (session?.relation?.kind === "side") return complete({ handled: true, error: "Handoff is unavailable in a side conversation" });
           if (!sid) return complete({ handled: true, error: "No active session to hand off" });
@@ -1907,7 +1917,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (commandName === "compact") setIsCompacting(false);
       if (commandName === "handoff") onHandoffPreparingChange?.(false);
     }
-  }, [activeLeafId, addNotice, data?.goal, ensureNewSession, isCompacting, loadModels, loadSession, loadSlashCommands, loadTools, onHandoffPrepared, onHandoffPreparingChange, onSideConversationRequested, promoteNewSession, onSessionForked, onSessionStatsPanelOpen, session?.relation?.kind, updateSessionGoal]);
+  }, [activeLeafId, addNotice, data?.goal, ensureNewSession, isCompacting, loadModels, loadSession, loadSlashCommands, loadTools, onHandoffPrepared, onHandoffPreparingChange, onSideConversationRequested, onSubagentRequested, promoteNewSession, onSessionForked, onSessionStatsPanelOpen, session?.relation?.kind, updateSessionGoal]);
 
   // Let AgentSession.prompt decide atomically whether to queue against the
   // current run or start a new turn if it settled while the request was in

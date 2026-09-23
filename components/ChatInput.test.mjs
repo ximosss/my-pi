@@ -488,7 +488,7 @@ test("locks built-in command submission until it settles", async () => {
 });
 
 test("shows persisted-session workflow commands only for an existing idle session", () => {
-  for (const command of ["handoff", "side", "btw"]) {
+  for (const command of ["handoff", "side", "btw", "subagent"]) {
     assert.equal(isBuiltinSlashCommandAvailable(command, false, false), false);
     assert.equal(isBuiltinSlashCommandAvailable(command, false, true), true);
     assert.equal(isBuiltinSlashCommandAvailable(command, true, true), false);

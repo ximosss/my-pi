@@ -33,7 +33,9 @@ export interface SubagentToolDetails {
 }
 
 export interface StartSubagentRequest {
-  parentContext: ExtensionContext;
+  /** Extension calls provide their context; direct UI calls provide the persisted parent id. */
+  parentContext?: ExtensionContext;
+  parentSessionId?: string;
   parentToolCallId: string;
   profile: string;
   task: string;
@@ -50,7 +52,9 @@ export interface StartSubagentRequest {
 }
 
 export interface ResumeSubagentRequest {
-  parentContext: ExtensionContext;
+  /** Extension calls provide their context; direct UI calls provide the persisted parent id. */
+  parentContext?: ExtensionContext;
+  parentSessionId?: string;
   parentToolCallId: string;
   sessionId: string;
   task: string;

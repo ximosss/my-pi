@@ -10,6 +10,8 @@ interface Props {
   selectedSessionId: string;
   runningSessionIds: ReadonlySet<string>;
   onSelectSession: (session: SessionInfo) => void;
+  onStartSubagent?: () => void;
+  onManageProfiles?: () => void;
 }
 
 function sessionTitle(session: SessionInfo): string {
@@ -43,6 +45,13 @@ function StatusIcon({ status }: { status: SubagentSessionStatus }) {
       <svg className="animate-spin" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" opacity="0.25" />
         <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (status === "queued") {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
       </svg>
     );
   }
@@ -150,13 +159,15 @@ function AgentRow({
   );
 }
 
-export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession }: Props) {
+export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, onStartSubagent, onManageProfiles }: Props) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const sortedSubagents = useMemo(() => [...subagents].sort((a, b) => {
-    const aRunning = runningSessionIds.has(a.id);
-    const bRunning = runningSessionIds.has(b.id);
-    if (aRunning !== bRunning) return aRunning ? -1 : 1;
+    const active = (session: SessionInfo) => runningSessionIds.has(session.id)
+      || (session.relation?.kind === "subagent" && (session.relation.status === "queued" || session.relation.status === "starting" || session.relation.status === "running"));
+    const aActive = active(a);
+    const bActive = active(b);
+    if (aActive !== bActive) return aActive ? -1 : 1;
     return b.modified.localeCompare(a.modified);
   }), [runningSessionIds, subagents]);
   const normalizedQuery = query.trim().toLowerCase();
@@ -234,6 +245,20 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
             </div>
           )}
         </div>
+        {(onStartSubagent || onManageProfiles) && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 12px" }}>
+            {onStartSubagent && (
+              <button type="button" onClick={onStartSubagent} style={{ border: 0, background: "none", color: "var(--accent)", cursor: "pointer", fontSize: 12, fontWeight: 600 }}>
+                + {t("agentSwitcher.start")}
+              </button>
+            )}
+            {onManageProfiles && (
+              <button type="button" onClick={onManageProfiles} style={{ marginLeft: "auto", border: 0, background: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 12 }}>
+                {t("agentSwitcher.manageProfiles")}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

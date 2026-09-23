@@ -24,10 +24,11 @@ test("uses a compact narrow-mobile toolbar with a floating action layer", () => 
   }
 });
 
-test("only renders the Agents switcher when the active session family has subagents", () => {
-  assert.match(source, /const hasSubagentSessions = Boolean\(activeSessionFamily\?\.subagents\.length\)/);
-  assert.match(source, /\{hasSubagentSessions && \(\s*<button[\s\S]*?toggleTopPanel\("agents", mobile\)/);
+test("renders the Agents control center for persisted non-side session families", () => {
+  assert.match(source, /const hasAgentControlCenter = Boolean\(activeSessionFamily && selectedSession && selectedSession\.relation\?\.kind !== "side"\)/);
+  assert.match(source, /\{hasAgentControlCenter && \(\s*<button[\s\S]*?toggleTopPanel\("agents", mobile\)/);
   assert.match(source, /activeTopPanel === "agents" && activeSessionFamily && selectedSession/);
+  assert.match(source, /onStartSubagent=/);
 });
 
 test("keeps the Agents panel open while switching sessions and positions it at the left", () => {
