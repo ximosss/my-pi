@@ -55,12 +55,25 @@ function parseGoalEvent(value: unknown): SessionGoalEventData | null {
     && value.action !== "resume"
     && value.action !== "complete"
   ) return null;
+  if (value.status !== "active" && value.status !== "paused" && value.status !== "completed") return null;
+  const status = value.status;
+  const actionMatchesStatus = value.action === "set"
+    ? status === "active" || status === "paused"
+    : value.action === "pause"
+      ? status === "paused"
+      : value.action === "resume"
+        ? status === "active"
+        : status === "completed";
+  const completionMatchesStatus = status === "completed"
+    ? typeof value.completedAt === "string"
+    : value.completedAt === undefined;
   if (
     typeof value.goalId !== "string"
     || !value.goalId
     || typeof value.objective !== "string"
     || !value.objective.trim()
-    || (value.status !== "active" && value.status !== "paused" && value.status !== "completed")
+    || !actionMatchesStatus
+    || !completionMatchesStatus
     || typeof value.createdAt !== "string"
   ) return null;
   return {
@@ -68,7 +81,7 @@ function parseGoalEvent(value: unknown): SessionGoalEventData | null {
     action: value.action,
     goalId: value.goalId,
     objective: value.objective.trim(),
-    status: value.status,
+    status,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
     ...(typeof value.completedAt === "string" ? { completedAt: value.completedAt } : {}),
@@ -159,6 +172,11 @@ export function injectSessionGoalContext(messages: AgentMessage[], goal: Session
     details: { version: 1, goalId: goal.goalId },
     timestamp: Date.now(),
   };
-  const insertAt = Math.max(0, messages.length - 1);
+  // Keep the latest direct user prompt last, but never insert between an
+  // assistant tool call and its tool result. Custom messages become provider
+  // user messages, so appending after a tool result preserves that required pair.
+  const insertAt = messages.at(-1)?.role === "user"
+    ? messages.length - 1
+    : messages.length;
   return [...messages.slice(0, insertAt), context, ...messages.slice(insertAt)];
 }
