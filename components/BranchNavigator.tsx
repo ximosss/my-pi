@@ -335,12 +335,13 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
            title={t("i18n.branches")}
            aria-label={t("i18n.branches")}
           aria-pressed={open}
+          data-top-panel-trigger="branches"
         >
           {branchIcon}
            {!compact && <span>{t("i18n.branches")}</span>}
         </button>
         {open && dropdownPos && (
-          <div style={{
+          <div data-top-panel-popup="branches" style={{
             position: "fixed",
             top: dropdownPos.top,
             left: dropdownPos.left,

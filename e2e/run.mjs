@@ -29,6 +29,8 @@ const BRANCH = "e2e-branch-session";
 const RICH = "e2e-rich-session";
 const COMPACTED = "e2e-compacted-session";
 const HANDOFF = "e2e-handoff-source";
+const SIDE_SOURCE = "e2e-side-source";
+const SIDE = "e2e-side-conversation";
 const text = (i) => `E2E message ${String(i).padStart(4, "0")}`;
 const ids = (start, end) => Array.from({ length: end - start }, (_, i) => `e${start + i}`);
 
@@ -119,6 +121,16 @@ try {
     message("handoff-user", null, "user", "Handoff source task"),
     message("handoff-answer", "handoff-user", "assistant", "Handoff source answer"),
   ]);
+  writeSession(SIDE_SOURCE, [
+    message("side-source-user", null, "user", "Side source task"),
+    message("side-source-answer", "side-source-user", "assistant", "Side source answer"),
+  ]);
+  writeSession(SIDE, [
+    { type: "custom", id: "side-relation", parentId: null, timestamp, customType: "my-pi:side-relation", data: { version: 1, role: "side", sourceSessionId: SIDE_SOURCE, createdAt: timestamp } },
+    { type: "custom_message", id: "side-boundary", parentId: "side-relation", timestamp, customType: "my-pi:side-boundary", content: "Side boundary", display: false, details: { version: 1, sourceSessionId: SIDE_SOURCE } },
+    message("side-user", "side-boundary", "user", "Side question sentinel"),
+    message("side-answer", "side-user", "assistant", "Side answer sentinel"),
+  ]);
 
   const probe = createServer();
   probe.listen(0, "127.0.0.1");
@@ -149,7 +161,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, HANDOFF].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, HANDOFF, SIDE_SOURCE, SIDE].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -359,6 +371,36 @@ try {
     }
     await checkExtensionDialogs(page, artifacts, viewport.width);
     if (viewport.width > 600) {
+      // Top-bar panels behave like dismissable popovers: switching triggers is
+      // mutual, while an outside click or Escape closes the active panel.
+      await page.goto(`${base}/?session=${BRANCH}`, { waitUntil: "domcontentloaded" });
+      await page.getByText("Active branch answer", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Branches", exact: true }).click();
+      await page.locator('[data-top-panel-popup="branches"]').waitFor();
+      await page.locator("[data-entry-id='new']:not([data-message-role])").click();
+      assert.equal(await page.locator("[data-top-panel-popup]").count(), 0);
+      await page.getByRole("button", { name: "System prompt", exact: true }).click();
+      await page.locator('[data-top-panel-popup="system"]').waitFor();
+      await page.getByRole("button", { name: "Tool definitions", exact: true }).click();
+      await page.locator('[data-top-panel-popup="tools"]').waitFor();
+      assert.equal(await page.locator('[data-top-panel-popup="system"]').count(), 0);
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator("[data-top-panel-popup]").count(), 0);
+      console.log("PASS: top-bar panels switch and dismiss on outside click or Escape");
+
+      // A side conversation belongs only beside its source. Navigating to a
+      // different main session hides it without deleting it; returning restores it.
+      await page.goto(`${base}/?session=${SIDE_SOURCE}`, { waitUntil: "domcontentloaded" });
+      await page.getByText("Side source answer", { exact: true }).waitFor();
+      await page.getByText("Side answer sentinel", { exact: true }).waitFor();
+      await page.locator('[title="Render **E2E markdown**"]').click();
+      await page.getByText("E2E final answer", { exact: true }).waitFor();
+      assert.equal(await page.getByText("Side answer sentinel", { exact: true }).count(), 0);
+      await page.locator('[title="Side source task"]').click();
+      await page.getByText("Side source answer", { exact: true }).waitFor();
+      await page.getByText("Side answer sentinel", { exact: true }).waitFor();
+      console.log("PASS: side conversation visibility follows its source session");
+
       // Exercise the complete handoff UI and persistence path. Only summary
       // generation is stubbed because E2E intentionally has no model credentials.
       await page.route(`**/api/agent/${HANDOFF}`, async (route) => {

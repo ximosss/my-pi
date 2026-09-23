@@ -346,6 +346,29 @@ export function AppShell() {
     if (isMobile && isNarrowMobile && keepMobileToolbarOpen) setMobileToolbarMoreOpen(true);
   }, [isMobile, isNarrowMobile]);
 
+  useEffect(() => {
+    if (!activeTopPanel) return;
+    const belongsToTopPanel = (event: Event) => event.composedPath().some((target) => (
+      target instanceof HTMLElement
+      && (target.hasAttribute("data-top-panel-trigger") || target.hasAttribute("data-top-panel-popup"))
+    ));
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!belongsToTopPanel(event)) setActiveTopPanel(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setActiveTopPanel(null);
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      document.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [activeTopPanel]);
+
   const handleSystemInfoToggle = useCallback((
     panel: "system" | "tools",
     keepMobileToolbarOpen = false,
@@ -469,13 +492,39 @@ export function AppShell() {
     setRightPanelOpen(true);
   }, [selectedSession, sessionCatalog, sideTabs.length, translate]);
 
+  const visibleSideTabs = useMemo(() => sideTabs.filter((tab) => (
+    tab.session?.relation?.kind === "side"
+    && tab.session.relation.sourceSessionId === selectedSession?.id
+  )), [selectedSession?.id, sideTabs]);
+
   const panelTabs: Tab[] = useMemo(() => [...fileTabs, ...terminalTabs.map((tab) => ({
     id: tab.id,
     label: getFileName(tab.cwd) || tab.cwd,
     filePath: tab.cwd,
     kind: "terminal" as const,
     closing: Boolean(tab.closing),
-  })), ...sideTabs], [fileTabs, sideTabs, terminalTabs]);
+  })), ...visibleSideTabs], [fileTabs, terminalTabs, visibleSideTabs]);
+
+  const sideSourceSessionIdRef = useRef(selectedSession?.id ?? null);
+  useEffect(() => {
+    const sourceSessionId = selectedSession?.id ?? null;
+    if (sideSourceSessionIdRef.current === sourceSessionId) return;
+    sideSourceSessionIdRef.current = sourceSessionId;
+    const matchingSide = sideTabs.find((tab) => (
+      tab.session?.relation?.kind === "side"
+      && tab.session.relation.sourceSessionId === sourceSessionId
+    ));
+    if (matchingSide) {
+      setActiveFileTabId(matchingSide.id);
+      setRightPanelOpen(true);
+      return;
+    }
+    if (sideTabs.some((tab) => tab.id === activeFileTabId)) {
+      const fallback = terminalTabs.at(-1)?.id ?? fileTabs.at(-1)?.id ?? null;
+      setActiveFileTabId(fallback);
+      setRightPanelOpen(Boolean(fallback));
+    }
+  }, [activeFileTabId, fileTabs, selectedSession?.id, sideTabs, terminalTabs]);
 
   useEffect(() => {
     try {
@@ -1246,7 +1295,7 @@ export function AppShell() {
   }, [projectTrustBusy, projectTrustCwd]);
 
   const activeFileTab = fileTabs.find((tab) => tab.id === activeFileTabId) ?? null;
-  const activeSideTab = sideTabs.find((tab) => tab.id === activeFileTabId) ?? null;
+  const activeSideTab = visibleSideTabs.find((tab) => tab.id === activeFileTabId) ?? null;
   const activeCwdName = activeCwd ? getFileName(activeCwd) || activeCwd : null;
   const windowTitle = activeCwdName ? `${activeCwdName} - Pi Web` : "Pi Web";
 
@@ -1552,6 +1601,7 @@ export function AppShell() {
               transition: "color 0.1s, background 0.1s",
             }}
             data-mobile-toolbar-action={mobile ? "agents" : undefined}
+            data-top-panel-trigger="agents"
           >
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4M10 4h4" />
@@ -1588,6 +1638,7 @@ export function AppShell() {
               cursor: "pointer", flexShrink: 0,
             }}
             data-mobile-toolbar-action="branches"
+            data-top-panel-trigger="branches"
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: branchTree.length > 0 ? "var(--accent)" : "var(--text-dim)" }} aria-hidden="true">
               <line x1="6" y1="3" x2="6" y2="15" />
@@ -1637,6 +1688,7 @@ export function AppShell() {
             event.currentTarget.style.color = activeTopPanel === "system" ? "var(--text)" : "var(--text-muted)";
           }}
           data-mobile-toolbar-action={mobile ? "system" : undefined}
+          data-top-panel-trigger="system"
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: systemPrompt ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} aria-hidden="true">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -1674,6 +1726,7 @@ export function AppShell() {
             event.currentTarget.style.color = activeTopPanel === "tools" ? "var(--text)" : "var(--text-muted)";
           }}
           data-mobile-toolbar-action={mobile ? "tools" : undefined}
+          data-top-panel-trigger="tools"
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: systemTools?.some((tool) => tool.active) ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} aria-hidden="true">
             <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z" />
@@ -1738,6 +1791,7 @@ export function AppShell() {
         title={tooltip || translate("session.title")}
         aria-label={translate("session.title")}
         aria-pressed={activeTopPanel === "session"}
+        data-top-panel-trigger="session"
         aria-hidden={covered ? true : undefined}
         className={mobile ? "mobile-session-stats" : undefined}
         data-mobile-toolbar-stats={mobile ? "true" : undefined}
@@ -2145,7 +2199,7 @@ export function AppShell() {
           )}
           {/* Top panel dropdown — shared, only one active at a time */}
           {activeTopPanel && topPanelPos && (
-            <div style={{
+            <div data-top-panel-popup={activeTopPanel === "branches" ? undefined : activeTopPanel} style={{
               position: "fixed",
               top: topPanelPos.top,
               left: topPanelPos.left,
