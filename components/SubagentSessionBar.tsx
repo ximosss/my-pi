@@ -31,7 +31,7 @@ export function SubagentSessionBar({ rootSession, session, running, onBack, onAc
         {status === "running" && <button type="button" style={buttonStyle} onClick={() => onAction("steer", session)}>Steer</button>}
         {active && <button type="button" style={{ ...buttonStyle, color: "#dc2626" }} onClick={() => onAction("abort", session)}>{status === "queued" ? "Cancel" : "Abort"}</button>}
         {!active && <button type="button" style={buttonStyle} onClick={() => onAction("resume", session)}>{status === "failed" ? "Retry" : "Resume"}</button>}
-        {!active && <button type="button" style={buttonStyle} onClick={() => onAction("copy", session)}>Copy result</button>}
+        {!active && relation.hasResult && <button type="button" style={buttonStyle} onClick={() => onAction("copy", session)}>Copy result</button>}
       </div>
     </div>
   );

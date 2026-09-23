@@ -1790,6 +1790,34 @@ export function abortSubagent(sessionId: string) {
   return SUBAGENT_CONTROLLER.abort(sessionId);
 }
 
+async function assertUserSubagentControl(parentSessionId: string, subagentSessionId: string): Promise<void> {
+  let parent = getRegistry().get(parentSessionId);
+  if (!parent?.isAlive()) {
+    const sessionPath = await resolveSessionPath(parentSessionId);
+    if (!sessionPath) throw new Error(`Parent session not found: ${parentSessionId}`);
+    parent = (await startRpcSession(parentSessionId, sessionPath, undefined)).session;
+  }
+  await parent.waitUntilReady();
+  const entries = parent.inner.sessionManager.getEntries() as unknown as SessionEntry[];
+  if (readSideRelation(entries)) throw new Error("Subagents are unavailable in a side conversation");
+  if (readSubagentRun(entries, parentSessionId, parent.sessionFile)) {
+    throw new Error("A subagent session cannot control another subagent");
+  }
+  const run = await SUBAGENT_CONTROLLER.get(subagentSessionId);
+  if (!run) throw new Error(`Subagent not found: ${subagentSessionId}`);
+  if (run.parentSessionId !== parentSessionId) throw new Error("Subagent does not belong to this parent session");
+}
+
+export async function steerUserSubagent(parentSessionId: string, sessionId: string, message: string): Promise<void> {
+  await assertUserSubagentControl(parentSessionId, sessionId);
+  await SUBAGENT_CONTROLLER.steer(sessionId, message);
+}
+
+export async function abortUserSubagent(parentSessionId: string, sessionId: string): Promise<void> {
+  await assertUserSubagentControl(parentSessionId, sessionId);
+  await SUBAGENT_CONTROLLER.abort(sessionId);
+}
+
 export interface StartUserSubagentOptions {
   profile: string;
   task: string;
@@ -1840,15 +1868,7 @@ export async function resumeUserSubagent(
   subagentSessionId: string,
   options: ResumeUserSubagentOptions,
 ): Promise<SubagentRunInfo> {
-  const sessionPath = await resolveSessionPath(parentSessionId);
-  if (!sessionPath) throw new Error(`Parent session not found: ${parentSessionId}`);
-  const parent = (await startRpcSession(parentSessionId, sessionPath, undefined)).session;
-  await parent.waitUntilReady();
-  const entries = parent.inner.sessionManager.getEntries() as unknown as SessionEntry[];
-  if (readSideRelation(entries)) throw new Error("Subagents are unavailable in a side conversation");
-  if (readSubagentRun(entries, parentSessionId, parent.sessionFile)) {
-    throw new Error("A subagent session cannot control another subagent");
-  }
+  await assertUserSubagentControl(parentSessionId, subagentSessionId);
   const task = options.task.trim();
   if (!task) throw new Error("Resume task is required");
   const execution = await SUBAGENT_CONTROLLER.extensionRuntime.resume({
@@ -2039,6 +2059,7 @@ export function getRpcSessionInfos(options: { includeTransient?: boolean } = {})
           profile: subagent.profile,
           description: subagent.description,
           status: session.isRunning() ? "running" as const : subagent.status,
+          hasResult: Boolean(subagent.result?.trim()),
         },
       } : {}),
       transient: !persisted,

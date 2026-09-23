@@ -12,6 +12,8 @@ test("Agents control center exposes the status-specific action matrix", () => {
   assert.match(panel, /status === "running".*SubagentPanelAction/s);
   assert.match(panel, /canStop/);
   assert.match(panel, /canResume/);
+  assert.match(panel, /relation\?\.hasResult/);
+  assert.match(bar, /relation\.hasResult/);
   for (const action of ["open", "steer", "abort", "resume", "copy"]) {
     assert.match(panel, new RegExp(`runAction\\("${action}"\\)`));
   }

@@ -162,7 +162,7 @@ function AgentRow({
           {status === "running" && <MenuAction label={t("subagent.steer")} onClick={() => runAction("steer")} />}
           {canStop && <MenuAction label={status === "queued" ? t("subagent.cancel") : t("subagent.abort")} danger onClick={() => runAction("abort")} />}
           {canResume && <MenuAction label={status === "failed" ? t("subagent.retry") : t("subagent.resume")} onClick={() => runAction("resume")} />}
-          {canResume && <MenuAction label={t("subagent.copyResult")} onClick={() => runAction("copy")} />}
+          {canResume && relation?.hasResult && <MenuAction label={t("subagent.copyResult")} onClick={() => runAction("copy")} />}
         </div>
       )}
     </div>

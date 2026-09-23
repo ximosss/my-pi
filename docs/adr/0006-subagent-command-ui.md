@@ -18,7 +18,7 @@ User launches call the existing `SubagentController.start()` path. A server help
 
 `POST /api/subagents` accepts a persisted main session id plus a profile, explicit delegated task, context-inheritance choice, and foreground/background choice. It rejects side conversations and subagent sessions. The response returns the persistent child run immediately, including when queueing applies.
 
-The existing `/api/subagents/[id]` endpoint is the state, steer, abort, and resume endpoint. Resume requires the owning main-session id and delegates to the existing controller, which verifies ownership and reopens the persistent child session.
+The existing `/api/subagents/[id]` endpoint is the state, steer, abort, and resume endpoint. Every mutating action requires the owning main-session id, rejects side/subagent controllers, and verifies child ownership before delegating to the existing controller. Resume reopens the persistent child session and appends a versioned resume snapshot so its latest task, description, background mode, and tool-call relation survive restart.
 
 ### Command parsing
 
@@ -46,4 +46,6 @@ The existing runtime records the active or paused parent goal id in child metada
 - Model-launched and user-launched agents share profile resolution, queue limits, worktree isolation, resource snapshots, and approval behavior.
 - A parent session must already be persisted.
 - Resume, status actions, breadcrumbs, and live tool-card summaries are UI projections over the same persistent runtime.
+- Persisted queued/running markers are treated as interrupted unless the current process has a matching active-run marker; a restart can never leave a phantom live task.
+- Copy actions are exposed only when the latest terminal run persisted non-empty result text.
 - Side conversations cannot launch or control subagents through either tools or the new UI route.

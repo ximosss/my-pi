@@ -24,7 +24,9 @@ import {
   SUBAGENT_META_TYPE,
   SUBAGENT_STATUS_TYPE,
   SUBAGENT_RESULT_TYPE,
+  SUBAGENT_RESUME_TYPE,
   selectSubagentExtensionTools,
+  setActiveSubagentStatus,
   withSubagentExtensionTools,
   type SubagentMetadata,
   type SubagentResultMetadata,
@@ -306,6 +308,7 @@ export function createSubagentController(
         abortRequested: false,
       };
       getSubagentRuns().set(initialRun.sessionId, stored);
+      setActiveSubagentStatus(initialRun.sessionId, "queued");
       request.onUpdate?.(initialRun);
       dependencies.invalidateSessionList();
 
@@ -324,10 +327,12 @@ export function createSubagentController(
           stored.run = result;
           request.onUpdate?.(result);
           getSubagentRuns().delete(initialRun.sessionId);
+          setActiveSubagentStatus(initialRun.sessionId, null);
           dependencies.invalidateSessionList();
           return result;
         }
         stored.run = { ...stored.run, status: "running" };
+        setActiveSubagentStatus(initialRun.sessionId, "running");
         sessionManager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "running" });
         request.onUpdate?.(stored.run);
         dependencies.invalidateSessionList();
@@ -384,6 +389,7 @@ export function createSubagentController(
         stored.run = result;
         request.onUpdate?.(result);
         getSubagentRuns().delete(initialRun.sessionId);
+        setActiveSubagentStatus(initialRun.sessionId, null);
         dependencies.invalidateSessionList();
         return result;
       };
@@ -397,6 +403,7 @@ export function createSubagentController(
         stored.run = finalResult;
         request.onUpdate?.(finalResult);
         getSubagentRuns().delete(initialRun.sessionId);
+        setActiveSubagentStatus(initialRun.sessionId, null);
         dependencies.invalidateSessionList();
         resolveCompletion(finalResult);
       };
@@ -410,6 +417,7 @@ export function createSubagentController(
           }
           request.onUpdate?.({ ...stored.run, status: state });
           stored.run = { ...stored.run, status: state };
+          setActiveSubagentStatus(initialRun.sessionId, state);
           dependencies.invalidateSessionList();
         },
         finishQueuedAbort,
@@ -458,10 +466,19 @@ export function createSubagentController(
       error: undefined,
     };
     const manager = wrapper.inner.sessionManager;
+    manager.appendCustomEntry(SUBAGENT_RESUME_TYPE, {
+      version: 1,
+      parentToolCallId: request.parentToolCallId,
+      task: initialRun.task,
+      description: initialRun.description,
+      runInBackground,
+      resumedAt: new Date().toISOString(),
+    });
     let resolveCompletion!: (run: SubagentRunInfo) => void;
     const completion = new Promise<SubagentRunInfo>((resolve) => { resolveCompletion = resolve; });
     const stored: StoredSubagentExecution = { run: initialRun, completion, abortRequested: false };
     getSubagentRuns().set(request.sessionId, stored);
+    setActiveSubagentStatus(request.sessionId, "queued");
     request.onUpdate?.(initialRun);
     dependencies.invalidateSessionList();
     const handleParentAbort = () => {
@@ -477,10 +494,12 @@ export function createSubagentController(
         manager.appendCustomEntry(SUBAGENT_RESULT_TYPE, { version: 1, status: "aborted", completedAt: result.completedAt });
         stored.run = result;
         getSubagentRuns().delete(request.sessionId);
+        setActiveSubagentStatus(request.sessionId, null);
         resolveCompletion(result);
         return result;
       }
       stored.run = { ...stored.run, status: "running" };
+      setActiveSubagentStatus(request.sessionId, "running");
       manager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "running" });
       request.onUpdate?.(stored.run);
       let result: SubagentRunInfo;
@@ -508,6 +527,7 @@ export function createSubagentController(
       stored.run = result;
       request.onUpdate?.(result);
       getSubagentRuns().delete(request.sessionId);
+      setActiveSubagentStatus(request.sessionId, null);
       dependencies.invalidateSessionList();
       return result;
     };
@@ -518,12 +538,14 @@ export function createSubagentController(
       stored.run = result;
       request.onUpdate?.(result);
       getSubagentRuns().delete(request.sessionId);
+      setActiveSubagentStatus(request.sessionId, null);
       dependencies.invalidateSessionList();
       resolveCompletion(result);
     };
     const queued = getSubagentQueue().enqueue(parentSessionId, readSubagentSettings().maxConcurrent, execute, (state) => {
       if (state === "queued") manager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "queued" });
       stored.run = { ...stored.run, status: state };
+      setActiveSubagentStatus(request.sessionId, state);
       request.onUpdate?.(stored.run);
       dependencies.invalidateSessionList();
     }, finishQueuedAbort);

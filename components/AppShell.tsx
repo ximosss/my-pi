@@ -842,7 +842,7 @@ export function AppShell() {
         const response = await fetch(`/api/subagents/${encodeURIComponent(target.id)}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "abort" }),
+          body: JSON.stringify({ action: "abort", parentSessionId }),
         });
         const body = await response.json() as { error?: string };
         if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`);

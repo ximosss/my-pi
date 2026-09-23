@@ -65,7 +65,7 @@ export function SubagentActionDialog({ action, session, parentSessionId, onClose
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(action === "steer"
-          ? { action: "steer", message: message.trim() }
+          ? { action: "steer", parentSessionId, message: message.trim() }
           : {
               action: "resume",
               parentSessionId,

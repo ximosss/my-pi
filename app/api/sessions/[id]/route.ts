@@ -100,7 +100,7 @@ export async function GET(
       ...(side
         ? { relation: { kind: "side" as const, sourceSessionId: side.sourceSessionId } }
         : subagent
-          ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: liveRpc?.isRunning() ? "running" as const : subagent.status } }
+          ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: liveRpc?.isRunning() ? "running" as const : subagent.status, hasResult: Boolean(subagent.result?.trim()) } }
           : handoff
           ? { relation: { kind: "handoff" as const, sourceSessionId: handoff.peerSessionId } }
           : header.parentSession

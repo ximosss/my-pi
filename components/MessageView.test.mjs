@@ -174,6 +174,18 @@ test("renders subagents as live summary cards with session controls", () => {
   assert.match(html, />Resume</);
   assert.match(html, />Copy</);
 
+  const noResultHtml = renderMessage({
+    role: "assistant",
+    provider: "anthropic",
+    model: "claude-test",
+    content: [block],
+  }, {
+    toolResults: new Map([[block.toolCallId, { ...result, content: [{ type: "text", text: "" }], details: { ...result.details, status: "aborted" } }]]),
+    onSubagentAction() {},
+  });
+  assert.match(noResultHtml, />Resume</);
+  assert.doesNotMatch(noResultHtml, />Copy</);
+
   const ordinaryHtml = renderMessage({
     role: "assistant",
     provider: "anthropic",

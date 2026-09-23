@@ -11,10 +11,22 @@ import type { SessionEntry, SubagentSessionStatus } from "./types";
 
 export const SUBAGENT_META_TYPE = "pi-web:subagent";
 export const SUBAGENT_STATUS_TYPE = "pi-web:subagent-status";
+export const SUBAGENT_RESUME_TYPE = "pi-web:subagent-resume";
 export const SUBAGENT_RESULT_TYPE = "pi-web:subagent-result";
 export const SUBAGENT_CONTROL_TOOL_NAMES = ["Agent", "get_subagent_result", "steer_subagent"] as const;
 
 export type SubagentStatus = SubagentSessionStatus;
+
+declare global {
+  var __piSubagentActiveStatuses: Map<string, SubagentStatus> | undefined;
+}
+
+export function setActiveSubagentStatus(sessionId: string, status: SubagentStatus | null): void {
+  if (!globalThis.__piSubagentActiveStatuses) globalThis.__piSubagentActiveStatuses = new Map();
+  if (status === null) globalThis.__piSubagentActiveStatuses.delete(sessionId);
+  else globalThis.__piSubagentActiveStatuses.set(sessionId, status);
+}
+
 export type SubagentScope = "builtin" | "global" | "workspace" | "project";
 export type SubagentWritableScope = Extract<SubagentScope, "global" | "project">;
 
@@ -87,6 +99,15 @@ export interface SubagentResultMetadata {
 export interface SubagentStatusMetadata {
   version: 1;
   status: Extract<SubagentStatus, "queued" | "running">;
+}
+
+export interface SubagentResumeMetadata {
+  version: 1;
+  parentToolCallId: string;
+  task: string;
+  description: string;
+  runInBackground: boolean;
+  resumedAt: string;
 }
 
 export interface SubagentRunInfo {
@@ -569,6 +590,14 @@ export function selectSubagentExtensionTools(
 export function readSubagentRun(entries: readonly SessionEntry[], sessionId: string, sessionPath: string): SubagentRunInfo | null {
   const data = subagentMetadataData(entries);
   if (!data) return null;
+  const resumeEntry = [...entries].reverse().find((entry) => entry.type === "custom" && entry.customType === SUBAGENT_RESUME_TYPE);
+  const resume = resumeEntry?.type === "custom" && isRecord(resumeEntry.data)
+    && resumeEntry.data.version === 1
+    && typeof resumeEntry.data.task === "string"
+    && typeof resumeEntry.data.description === "string"
+    && typeof resumeEntry.data.runInBackground === "boolean"
+    ? resumeEntry.data
+    : undefined;
   const lifecycleEntry = [...entries].reverse().find((entry) =>
     entry.type === "custom" && (entry.customType === SUBAGENT_RESULT_TYPE || entry.customType === SUBAGENT_STATUS_TYPE)
   );
@@ -580,20 +609,24 @@ export function readSubagentRun(entries: readonly SessionEntry[], sessionId: str
     ? lifecycleEntry
     : undefined;
   const statusData = statusEntry?.type === "custom" && isRecord(statusEntry.data) ? statusEntry.data : undefined;
+  const persistedActiveStatus = statusData?.version === 1 && (statusData.status === "queued" || statusData.status === "running")
+    ? statusData.status
+    : undefined;
+  const liveStatus = globalThis.__piSubagentActiveStatuses?.get(sessionId);
   const persistedStatus = result && (result.status === "completed" || result.status === "failed" || result.status === "aborted")
     ? result.status
-    : statusData?.version === 1 && (statusData.status === "queued" || statusData.status === "running")
-      ? statusData.status
+    : persistedActiveStatus && (liveStatus === "queued" || liveStatus === "running" || liveStatus === "starting")
+      ? liveStatus
       : "interrupted";
   return {
     sessionId,
     sessionPath,
     parentSessionId: data.parentSessionId,
-    parentToolCallId: typeof data.parentToolCallId === "string" ? data.parentToolCallId : "",
+    parentToolCallId: typeof resume?.parentToolCallId === "string" ? resume.parentToolCallId : typeof data.parentToolCallId === "string" ? data.parentToolCallId : "",
     profile: typeof data.profile === "string" ? data.profile : "general-purpose",
-    description: typeof data.description === "string" ? data.description : "Subagent",
-    task: typeof data.task === "string" ? data.task : "",
-    runInBackground: data.runInBackground === true,
+    description: typeof resume?.description === "string" ? resume.description : typeof data.description === "string" ? data.description : "Subagent",
+    task: typeof resume?.task === "string" ? resume.task : typeof data.task === "string" ? data.task : "",
+    runInBackground: typeof resume?.runInBackground === "boolean" ? resume.runInBackground : data.runInBackground === true,
     status: persistedStatus,
     createdAt: typeof data.createdAt === "string" ? data.createdAt : "",
     ...(typeof data.parentGoalId === "string" ? { parentGoalId: data.parentGoalId } : {}),

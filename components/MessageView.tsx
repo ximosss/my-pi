@@ -1141,7 +1141,7 @@ function ToolCallBlock({ block, result, duration, onOpenSession, onSubagentActio
             {subagentStatus === "running" && onSubagentAction && <SubagentCardAction label="Steer" onClick={() => onSubagentAction("steer", subagent.sessionId)} />}
             {(subagentStatus === "running" || subagentStatus === "starting" || subagentStatus === "queued") && onSubagentAction && <SubagentCardAction label="Stop" danger onClick={() => onSubagentAction("abort", subagent.sessionId)} />}
             {(subagentStatus === "completed" || subagentStatus === "failed" || subagentStatus === "aborted" || subagentStatus === "interrupted") && onSubagentAction && <SubagentCardAction label="Resume" onClick={() => onSubagentAction("resume", subagent.sessionId)} />}
-            {subagentStatus === "completed" && onSubagentAction && <SubagentCardAction label="Copy" onClick={() => onSubagentAction("copy", subagent.sessionId)} />}
+            {subagentResultText?.trim() && onSubagentAction && <SubagentCardAction label="Copy" onClick={() => onSubagentAction("copy", subagent.sessionId)} />}
           </div>
         </div>
       )}

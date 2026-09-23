@@ -172,7 +172,7 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
       ...(s.sideSourceSessionId
         ? { relation: { kind: "side" as const, sourceSessionId: s.sideSourceSessionId } }
         : subagent
-          ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: subagent.status } }
+          ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: subagent.status, hasResult: Boolean(subagent.result?.trim()) } }
           : handoff
           ? { relation: { kind: "handoff" as const, sourceSessionId: handoff.peerSessionId } }
           : s.parentSessionPath

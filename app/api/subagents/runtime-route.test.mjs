@@ -45,7 +45,14 @@ function installRunningSubagent(t) {
     },
   }];
   globalThis.__piSubagentRuns = new Map();
-  globalThis.__piSessions = new Map([[id, {
+  const parent = {
+    isAlive: () => true,
+    isRunning: () => false,
+    waitUntilReady: async () => {},
+    sessionFile: "/tmp/parent.jsonl",
+    inner: { sessionManager: { getEntries: () => [] } },
+  };
+  globalThis.__piSessions = new Map([["parent", parent], [id, {
     isAlive: () => true,
     isRunning: () => running,
     sessionFile: `/tmp/${id}.jsonl`,
@@ -75,19 +82,44 @@ test("subagent route reads live state and accepts steer and abort actions", asyn
   assert.equal(getBody.run.status, "running");
   assert.equal(getBody.run.profile, "Explore");
 
-  const steerResponse = await POST(request({ action: "steer", message: "  focus on tests  " }), context);
+  const steerResponse = await POST(request({ action: "steer", parentSessionId: "parent", message: "  focus on tests  " }), context);
   assert.equal(steerResponse.status, 200);
   assert.deepEqual(state.steered, ["focus on tests"]);
 
-  const abortResponse = await POST(request({ action: "abort" }), context);
+  const abortResponse = await POST(request({ action: "abort", parentSessionId: "parent" }), context);
   assert.equal(abortResponse.status, 200);
   assert.equal(state.aborts, 1);
+});
+
+test("subagent route rejects side and wrong-parent control attempts", async (t) => {
+  const state = installRunningSubagent(t);
+  const parentShape = (entries) => ({
+    isAlive: () => true,
+    isRunning: () => false,
+    waitUntilReady: async () => {},
+    sessionFile: "/tmp/control-parent.jsonl",
+    inner: { sessionManager: { getEntries: () => entries } },
+  });
+  globalThis.__piSessions.set("wrong-parent", parentShape([]));
+  globalThis.__piSessions.set("side-parent", parentShape([{ type: "custom", customType: "my-pi:side-relation", data: { version: 1, role: "side", sourceSessionId: "parent", createdAt: "2026-01-01T00:00:00.000Z" } }]));
+
+  let response = await POST(request({ action: "steer", parentSessionId: "wrong-parent", message: "Do this" }), context);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /does not belong/);
+  response = await POST(request({ action: "abort", parentSessionId: "side-parent" }), context);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /side conversation/);
+  response = await POST(request({ action: "resume", parentSessionId: "wrong-parent", message: "Continue", runInBackground: true }), context);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /does not belong/);
+  assert.deepEqual(state.steered, []);
+  assert.equal(state.aborts, 0);
 });
 
 test("subagent route validates actions and rejects commands after completion", async (t) => {
   const state = installRunningSubagent(t);
 
-  let response = await POST(request({ action: "steer", message: "  " }), context);
+  let response = await POST(request({ action: "steer", parentSessionId: "parent", message: "  " }), context);
   assert.equal(response.status, 400);
   response = await POST(request({ action: "unknown" }), context);
   assert.equal(response.status, 400);
@@ -96,7 +128,7 @@ test("subagent route validates actions and rejects commands after completion", a
   assert.match((await response.json()).error, /parentSessionId/);
 
   state.stop();
-  response = await POST(request({ action: "abort" }), context);
+  response = await POST(request({ action: "abort", parentSessionId: "parent" }), context);
   assert.equal(response.status, 409);
   assert.match((await response.json()).error, /not running/);
 });

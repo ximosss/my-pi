@@ -25,6 +25,7 @@ export interface SubagentToolDetails {
   status: SubagentRunInfo["status"];
   runInBackground: boolean;
   createdAt: string;
+  parentGoalId?: string;
   completedAt?: string;
   error?: string;
   worktreePath?: string;
@@ -99,6 +100,7 @@ export function subagentToolDetails(run: SubagentRunInfo): SubagentToolDetails {
     status: run.status,
     runInBackground: run.runInBackground,
     createdAt: run.createdAt,
+    ...(run.parentGoalId ? { parentGoalId: run.parentGoalId } : {}),
     ...(run.completedAt ? { completedAt: run.completedAt } : {}),
     ...(run.error ? { error: run.error } : {}),
     ...(run.worktreePath ? { worktreePath: run.worktreePath } : {}),

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { abortSubagent, getSubagentRun, resumeUserSubagent, steerSubagent } from "@/lib/rpc-manager";
+import { abortUserSubagent, getSubagentRun, resumeUserSubagent, steerUserSubagent } from "@/lib/rpc-manager";
 
 export const dynamic = "force-dynamic";
 
@@ -31,12 +31,18 @@ export async function POST(
       runInBackground?: unknown;
     };
     if (body.action === "steer") {
+      if (typeof body.parentSessionId !== "string" || !body.parentSessionId.trim()) {
+        return NextResponse.json({ error: "parentSessionId required" }, { status: 400 });
+      }
       if (typeof body.message !== "string" || !body.message.trim()) {
         return NextResponse.json({ error: "message required" }, { status: 400 });
       }
-      await steerSubagent(id, body.message);
+      await steerUserSubagent(body.parentSessionId.trim(), id, body.message);
     } else if (body.action === "abort") {
-      await abortSubagent(id);
+      if (typeof body.parentSessionId !== "string" || !body.parentSessionId.trim()) {
+        return NextResponse.json({ error: "parentSessionId required" }, { status: 400 });
+      }
+      await abortUserSubagent(body.parentSessionId.trim(), id);
     } else if (body.action === "resume") {
       if (typeof body.parentSessionId !== "string" || !body.parentSessionId.trim()) {
         return NextResponse.json({ error: "parentSessionId required" }, { status: 400 });
