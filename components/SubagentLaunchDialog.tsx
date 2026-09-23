@@ -148,7 +148,7 @@ export function SubagentLaunchDialog({ open, parentSessionId, cwd, initialArgs, 
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 16px", borderTop: "1px solid var(--border)" }}>
           <button type="button" onClick={onManageProfiles} style={{ border: 0, background: "none", color: "var(--accent)", cursor: "pointer", fontSize: 12 }}>Manage profiles</button>
           <button type="button" onClick={onClose} disabled={submitting} style={{ marginLeft: "auto", height: 34, padding: "0 14px", border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg)", color: "var(--text)", cursor: "pointer" }}>Cancel</button>
-          <button type="button" onClick={() => void start()} disabled={loading || submitting || profiles.length === 0} style={{ height: 34, padding: "0 14px", border: 0, borderRadius: 6, background: "var(--accent)", color: "white", cursor: "pointer", opacity: loading || submitting ? 0.6 : 1 }}>{submitting ? "Starting…" : "Start subagent"}</button>
+          <button type="button" onClick={() => void start()} disabled={loading || submitting || profiles.length === 0} style={{ height: 34, padding: "0 14px", border: 0, borderRadius: 6, background: "var(--accent)", color: "var(--accent-contrast)", cursor: "pointer", opacity: loading || submitting ? 0.6 : 1 }}>{submitting ? "Starting…" : "Start subagent"}</button>
         </div>
       </div>
     </div>

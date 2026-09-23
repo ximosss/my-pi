@@ -12,6 +12,8 @@ test("subagent launch dialog uses effective profiles and existing runtime option
   assert.match(source, /inheritContext/);
   assert.match(source, /runInBackground/);
   assert.match(source, /fetch\("\/api\/subagents"/);
+  assert.match(source, /background: "var\(--accent\)", color: "var\(--accent-contrast\)"/);
+  assert.doesNotMatch(source, /background: "var\(--accent\)", color: "white"/);
 });
 
 test("user launch route delegates to the shared controller and preserves isolation boundaries", () => {
