@@ -297,19 +297,16 @@ test("renders handoff context as a dedicated continuation card", () => {
   assert.doesNotMatch(html, /&lt;handoff&gt;/);
 });
 
-test("renders a side-conversation boundary without exposing its control prompt", () => {
+test("does not render the model-only side-conversation boundary", () => {
   const html = renderMessage({
     role: "custom",
     customType: "my-pi:side-boundary",
     content: "Side conversation boundary. Internal model instructions.",
     details: { sourceSessionId: "main-session" },
     timestamp: Date.now(),
-  }, { onOpenSession: () => {} });
+  });
 
-  assert.match(html, /Side conversation/);
-  assert.match(html, /Earlier messages are inherited reference context/);
-  assert.match(html, /Open main chat/);
-  assert.doesNotMatch(html, /Internal model instructions/);
+  assert.equal(html, "");
 });
 
 test("renders custom-message images as buttons that open a larger preview", () => {

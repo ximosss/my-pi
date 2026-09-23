@@ -149,6 +149,10 @@ test("side commands create a separate panel fork without changing the main sessi
   assert.match(appShellSource, /kind: "side"/);
   assert.match(appShellSource, /activeSideTab\?\.session/);
   assert.match(chatWindowSource, /session\?\.relation\?\.kind === "side" \? undefined : handleEditContent/);
+  assert.match(source, /visibleSideConversationContext\(d\.context\.messages, persistedEntryIds\)/);
+  assert.match(source, /setHasEarlierMessages\(session\?\.relation\?\.kind === "side" \? false/);
+  assert.match(chatWindowSource, /const isEmptySide = session\?\.relation\?\.kind === "side" && messages\.length === 0/);
+  assert.match(chatWindowSource, /t\("side\.emptyDescription"\)/);
 });
 
 test("fresh sessions preserve explicit Project or Recent membership", () => {

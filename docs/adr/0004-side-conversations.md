@@ -16,8 +16,9 @@ cleanly.
 The fork inherits the selected branch context, Project or Recent membership,
 cwd/worktree, model, thinking level, and effective tools. A model-visible
 `my-pi:side-boundary` custom message separates inherited reference history from
-new side instructions. The UI renders that message as a compact boundary card
-rather than exposing its control prompt.
+new side instructions. The inherited history and boundary remain available to
+the model but are filtered out of the side panel: an unprompted side conversation
+starts visually empty, and a prompted one displays only its own prompt and reply.
 
 Side sessions use a fresh runtime wrapper, so temporary approval grants do not
 carry over. The reserved subagent control tools (`Agent`, `get_subagent_result`,
