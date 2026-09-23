@@ -278,6 +278,7 @@ export function createSubagentController(
         runInBackground,
         status: "queued",
         createdAt,
+        ...(metadata.parentGoalId ? { parentGoalId: metadata.parentGoalId } : {}),
         ...(isolatedWorktree ? { worktreePath: isolatedWorktree.path, worktreeBranch: isolatedWorktree.branch } : {}),
       };
 

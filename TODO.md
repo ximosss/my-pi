@@ -135,10 +135,10 @@ b26bf3ad feat: fork chats into projects
 
 - [x] 整理现有内置 subagent 基础设施，并增加 `/subagent [profile] [task]` 用户命令入口。
 - [x] 增加启动面板、profile 选择、Agents 控制中心、运行状态和完整 Session 查看入口。
-- [ ] 完善 steer、resume、abort、结果复制和失败恢复交互。
+- [x] 完善 steer、resume、abort、排队取消、结果复制和失败恢复交互。
 - [x] 复用现有 runtime，保持 approval guard 对所有 subagent 强制生效。
 
-设计记录：`docs/adr/0006-subagent-command-ui.md`。用户启动与模型 `Agent` 工具复用同一个 controller、profile 解析、队列和资源隔离；side 与 subagent Session 均不能通过 UI 绕过控制工具边界。
+设计记录：`docs/adr/0006-subagent-command-ui.md`。用户启动与模型 `Agent` 工具复用同一个 controller、profile 解析、队列和资源隔离；side 与 subagent Session 均不能通过 UI 绕过控制工具边界。Agents 控制中心、主 Chat 摘要卡片和完整子 Session 页面均提供与状态匹配的操作。
 
 ## 4. SSH connections
 

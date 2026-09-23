@@ -1829,6 +1829,42 @@ export async function startUserSubagent(
   return execution.run;
 }
 
+export interface ResumeUserSubagentOptions {
+  task: string;
+  description?: string;
+  runInBackground: boolean;
+}
+
+export async function resumeUserSubagent(
+  parentSessionId: string,
+  subagentSessionId: string,
+  options: ResumeUserSubagentOptions,
+): Promise<SubagentRunInfo> {
+  const sessionPath = await resolveSessionPath(parentSessionId);
+  if (!sessionPath) throw new Error(`Parent session not found: ${parentSessionId}`);
+  const parent = (await startRpcSession(parentSessionId, sessionPath, undefined)).session;
+  await parent.waitUntilReady();
+  const entries = parent.inner.sessionManager.getEntries() as unknown as SessionEntry[];
+  if (readSideRelation(entries)) throw new Error("Subagents are unavailable in a side conversation");
+  if (readSubagentRun(entries, parentSessionId, parent.sessionFile)) {
+    throw new Error("A subagent session cannot control another subagent");
+  }
+  const task = options.task.trim();
+  if (!task) throw new Error("Resume task is required");
+  const execution = await SUBAGENT_CONTROLLER.extensionRuntime.resume({
+    parentSessionId,
+    parentToolCallId: `ui:${randomUUID()}`,
+    sessionId: subagentSessionId,
+    task,
+    description: options.description?.trim() || task.slice(0, 100),
+    runInBackground: options.runInBackground,
+  });
+  void execution.completion.catch((error) => {
+    console.error("[pi-web] resumed subagent failed:", error instanceof Error ? error.message : error);
+  });
+  return execution.run;
+}
+
 function getLocks(): Map<string, Promise<{ session: AgentSessionWrapper; realSessionId: string }>> {
   if (!globalThis.__piStartLocks) globalThis.__piStartLocks = new Map();
   return globalThis.__piStartLocks;

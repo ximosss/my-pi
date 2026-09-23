@@ -34,6 +34,7 @@ export function SubagentLaunchDialog({ open, parentSessionId, cwd, initialArgs, 
   const [runInBackground, setRunInBackground] = useState(true);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [relatedGoal, setRelatedGoal] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const taskRef = useRef<HTMLTextAreaElement>(null);
   const selectedProfile = useMemo(() => profiles.find((profile) => profile.name === profileName), [profileName, profiles]);
@@ -74,6 +75,16 @@ export function SubagentLaunchDialog({ open, parentSessionId, cwd, initialArgs, 
     });
     return () => controller.abort();
   }, [cwd, initialArgs, open]);
+
+  useEffect(() => {
+    if (!open || !parentSessionId) return;
+    const controller = new AbortController();
+    void fetch(`/api/sessions/${encodeURIComponent(parentSessionId)}`, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => response.ok ? response.json() as Promise<{ goal?: { objective?: string; status?: string } | null }> : null)
+      .then((body) => setRelatedGoal(body?.goal && body.goal.status !== "completed" ? body.goal.objective?.trim() || null : null))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [open, parentSessionId]);
 
   useEffect(() => {
     if (open && !loading) taskRef.current?.focus();
@@ -142,6 +153,7 @@ export function SubagentLaunchDialog({ open, parentSessionId, cwd, initialArgs, 
             <label style={choiceStyle}><input type="radio" checked={runInBackground} onChange={() => setRunInBackground(true)} /> Background</label>
             <label style={choiceStyle}><input type="radio" checked={!runInBackground} onChange={() => setRunInBackground(false)} /> Foreground</label>
           </fieldset>
+          {relatedGoal && <div style={{ padding: 10, borderRadius: 6, border: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 12, lineHeight: 1.5 }}><strong>Related goal</strong><br />{relatedGoal}<br /><span style={{ color: "var(--text-dim)", fontSize: 11 }}>This subagent will work only on its delegated task.</span></div>}
           {selectedProfile && <div style={{ padding: 10, borderRadius: 6, background: "var(--bg)", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}><strong style={{ color: "var(--text-muted)" }}>Profile summary</strong><br />{summary(selectedProfile)}</div>}
           {error && <div role="alert" style={{ color: "#dc2626", fontSize: 12 }}>{error}</div>}
         </div>

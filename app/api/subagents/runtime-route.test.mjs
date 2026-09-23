@@ -91,6 +91,9 @@ test("subagent route validates actions and rejects commands after completion", a
   assert.equal(response.status, 400);
   response = await POST(request({ action: "unknown" }), context);
   assert.equal(response.status, 400);
+  response = await POST(request({ action: "resume", message: "Continue", runInBackground: true }), context);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /parentSessionId/);
 
   state.stop();
   response = await POST(request({ action: "abort" }), context);

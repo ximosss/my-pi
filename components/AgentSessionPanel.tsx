@@ -12,6 +12,7 @@ interface Props {
   onSelectSession: (session: SessionInfo) => void;
   onStartSubagent?: () => void;
   onManageProfiles?: () => void;
+  onSubagentAction?: (action: SubagentPanelAction, session: SessionInfo) => void;
 }
 
 function sessionTitle(session: SessionInfo): string {
@@ -76,42 +77,54 @@ function StatusIcon({ status }: { status: SubagentSessionStatus }) {
   );
 }
 
+export type SubagentPanelAction = "open" | "steer" | "abort" | "resume" | "copy";
+
 function AgentRow({
   session,
   main,
   selected,
   running,
   onSelect,
+  onAction,
 }: {
   session: SessionInfo;
   main?: boolean;
   selected: boolean;
   running: boolean;
   onSelect: () => void;
+  onAction?: (action: SubagentPanelAction, session: SessionInfo) => void;
 }) {
   const { locale, t } = useI18n();
+  const [menuOpen, setMenuOpen] = useState(false);
   const relation = session.relation?.kind === "subagent" ? session.relation : null;
   const status: SubagentSessionStatus = running ? "running" : relation?.status ?? "completed";
   const primary = main ? t("agentSwitcher.main") : relation?.description || sessionTitle(session);
   const secondary = main
     ? sessionTitle(session)
     : `${relation?.profile ?? t("agentSwitcher.subagent")} · ${formatRelativeTime(session.modified, locale)}`;
+  const canStop = status === "queued" || status === "starting" || status === "running";
+  const canResume = status === "completed" || status === "failed" || status === "aborted" || status === "interrupted";
+  const runAction = (action: SubagentPanelAction) => {
+    setMenuOpen(false);
+    onAction?.(action, session);
+  };
 
   return (
-    <button
-      type="button"
+    <div
       role="option"
       aria-selected={selected}
+      tabIndex={0}
       onClick={onSelect}
+      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(); }}
       style={{
+        position: "relative",
         width: "100%",
         minHeight: 56,
         display: "grid",
         gridTemplateColumns: "28px minmax(0, 1fr) auto",
         alignItems: "center",
         gap: 9,
-        padding: "7px 12px",
-        border: "none",
+        padding: `7px ${main || !onAction ? 12 : 42}px 7px 12px`,
         borderBottom: "1px solid var(--border)",
         borderLeft: selected ? "2px solid var(--accent)" : "2px solid transparent",
         background: selected ? "var(--bg-selected)" : "transparent",
@@ -119,12 +132,8 @@ function AgentRow({
         cursor: "pointer",
         textAlign: "left",
       }}
-      onMouseEnter={(event) => {
-        if (!selected) event.currentTarget.style.background = "var(--bg-hover)";
-      }}
-      onMouseLeave={(event) => {
-        if (!selected) event.currentTarget.style.background = "transparent";
-      }}
+      onMouseEnter={(event) => { if (!selected) event.currentTarget.style.background = "var(--bg-hover)"; }}
+      onMouseLeave={(event) => { if (!selected) event.currentTarget.style.background = "transparent"; }}
     >
       <span style={{ width: 28, height: 28, display: "grid", placeItems: "center", color: main ? "var(--text-muted)" : "var(--accent)" }}>
         {main ? (
@@ -138,28 +147,33 @@ function AgentRow({
         )}
       </span>
       <span style={{ minWidth: 0 }}>
-        <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12, fontWeight: selected ? 600 : 500 }} title={primary}>
-          {primary}
-        </span>
-        <span style={{ display: "block", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-dim)", fontSize: 11 }} title={secondary}>
-          {secondary}
-        </span>
+        <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12, fontWeight: selected ? 600 : 500 }} title={primary}>{primary}</span>
+        <span style={{ display: "block", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-dim)", fontSize: 11 }} title={secondary}>{secondary}</span>
       </span>
       <span style={{ display: "flex", alignItems: "center", gap: 6, color: main && !running ? "var(--text-dim)" : statusColor(status), fontSize: 11, whiteSpace: "nowrap" }}>
-        {main && !running ? (
-          selected ? t("agentSwitcher.current") : null
-        ) : (
-          <>
-            <StatusIcon status={status} />
-            <span>{t(`agentSwitcher.status.${status}`)}</span>
-          </>
-        )}
+        {main && !running ? selected ? t("agentSwitcher.current") : null : <><StatusIcon status={status} /><span>{t(`agentSwitcher.status.${status}`)}</span></>}
       </span>
-    </button>
+      {!main && onAction && (
+        <button type="button" aria-label={t("agentSwitcher.actions")} onClick={(event) => { event.stopPropagation(); setMenuOpen((open) => !open); }} style={{ position: "absolute", right: 8, top: 15, width: 26, height: 26, border: 0, borderRadius: 5, background: menuOpen ? "var(--bg-selected)" : "transparent", color: "var(--text-muted)", cursor: "pointer" }}>•••</button>
+      )}
+      {menuOpen && (
+        <div role="menu" onClick={(event) => event.stopPropagation()} style={{ position: "absolute", zIndex: 20, right: 38, top: 8, display: "flex", gap: 2, padding: 4, border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-panel)", boxShadow: "0 8px 22px rgba(0,0,0,0.2)" }}>
+          <MenuAction label={t("subagent.open")} onClick={() => runAction("open")} />
+          {status === "running" && <MenuAction label={t("subagent.steer")} onClick={() => runAction("steer")} />}
+          {canStop && <MenuAction label={status === "queued" ? t("subagent.cancel") : t("subagent.abort")} danger onClick={() => runAction("abort")} />}
+          {canResume && <MenuAction label={status === "failed" ? t("subagent.retry") : t("subagent.resume")} onClick={() => runAction("resume")} />}
+          {canResume && <MenuAction label={t("subagent.copyResult")} onClick={() => runAction("copy")} />}
+        </div>
+      )}
+    </div>
   );
 }
 
-export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, onStartSubagent, onManageProfiles }: Props) {
+function MenuAction({ label, danger, onClick }: { label: string; danger?: boolean; onClick: () => void }) {
+  return <button type="button" role="menuitem" onClick={onClick} style={{ display: "block", width: "auto", padding: "7px 8px", border: 0, borderRadius: 4, background: "transparent", color: danger ? "#dc2626" : "var(--text)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{label}</button>;
+}
+
+export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, onStartSubagent, onManageProfiles, onSubagentAction }: Props) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const sortedSubagents = useMemo(() => [...subagents].sort((a, b) => {
@@ -237,6 +251,7 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
               selected={session.id === selectedSessionId}
               running={runningSessionIds.has(session.id)}
               onSelect={() => onSelectSession(session)}
+              onAction={onSubagentAction}
             />
           ))}
           {visibleSubagents.length === 0 && (

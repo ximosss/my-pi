@@ -187,6 +187,7 @@ interface Props {
   cwd?: string;
   onOpenFile?: (filePath: string) => void;
   onOpenSession?: (sessionId: string) => void;
+  onSubagentAction?: (action: "open" | "steer" | "abort" | "resume" | "copy", sessionId: string) => void;
   entryId?: string;
   searchBlock?: AssistantContentBlock;
   onFork?: (entryId: string) => void;
@@ -270,12 +271,12 @@ function haveSameRelevantToolResults(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, modelNames, cwd, onOpenFile, onOpenSession, entryId, searchBlock, onFork, forking, onNavigate, onEditContent, showTimestamp, prevTimestamp, sessionId, writtenFiles }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, modelNames, cwd, onOpenFile, onOpenSession, onSubagentAction, entryId, searchBlock, onFork, forking, onNavigate, onEditContent, showTimestamp, prevTimestamp, sessionId, writtenFiles }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} entryId={entryId} onFork={onFork} forking={forking} onNavigate={onNavigate} onEditContent={onEditContent} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} searchBlock={searchBlock} writtenFiles={writtenFiles} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onSubagentAction={onSubagentAction} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} searchBlock={searchBlock} writtenFiles={writtenFiles} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -303,6 +304,7 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     && prev.cwd === next.cwd
     && prev.onOpenFile === next.onOpenFile
     && prev.onOpenSession === next.onOpenSession
+    && prev.onSubagentAction === next.onSubagentAction
     && prev.entryId === next.entryId
     && prev.searchBlock === next.searchBlock
     && prev.onFork === next.onFork
@@ -605,6 +607,7 @@ function AssistantMessageView({
   cwd,
   onOpenFile,
   onOpenSession,
+  onSubagentAction,
   showTimestamp,
   prevTimestamp,
   sessionId,
@@ -619,6 +622,7 @@ function AssistantMessageView({
   cwd?: string;
   onOpenFile?: (filePath: string) => void;
   onOpenSession?: (sessionId: string) => void;
+  onSubagentAction?: (action: "open" | "steer" | "abort" | "resume" | "copy", sessionId: string) => void;
   showTimestamp?: boolean;
   prevTimestamp?: number;
   sessionId?: string;
@@ -804,7 +808,7 @@ function AssistantMessageView({
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {blockItems.map(({ block, originalIndex }) => (
-          <BlockView key={`${entryId ?? "stream"}-${originalIndex}`} block={block} searchTarget={block === searchBlock} toolResults={toolResults} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
+          <BlockView key={`${entryId ?? "stream"}-${originalIndex}`} block={block} searchTarget={block === searchBlock} toolResults={toolResults} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onSubagentAction={onSubagentAction} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
         ))}
       </div>
 
@@ -882,7 +886,7 @@ function AssistantMessageView({
   );
 }
 
-function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDuration, toolCallDurations, cwd, onOpenFile, onOpenSession, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; cwd?: string; onOpenFile?: (filePath: string) => void; onOpenSession?: (sessionId: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
+function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDuration, toolCallDurations, cwd, onOpenFile, onOpenSession, onSubagentAction, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; cwd?: string; onOpenFile?: (filePath: string) => void; onOpenSession?: (sessionId: string) => void; onSubagentAction?: (action: "open" | "steer" | "abort" | "resume" | "copy", sessionId: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
   if (block.type === "text") {
     return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
@@ -893,7 +897,7 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDur
     const tc = block as ToolCallContent;
     const result = toolResults?.get(tc.toolCallId);
     const duration = toolCallDurations?.get(tc.toolCallId);
-    return <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} />;
+    return <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} onSubagentAction={onSubagentAction} />;
   }
   return null;
 }
@@ -1023,7 +1027,7 @@ function isSubagentToolDetails(value: unknown): value is SubagentToolDetails {
   return details.kind === "pi-web-subagent" && typeof details.sessionId === "string";
 }
 
-function ToolCallBlock({ block, result, duration, onOpenSession }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; onOpenSession?: (sessionId: string) => void }) {
+function ToolCallBlock({ block, result, duration, onOpenSession, onSubagentAction }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; onOpenSession?: (sessionId: string) => void; onSubagentAction?: (action: "open" | "steer" | "abort" | "resume" | "copy", sessionId: string) => void }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const inputStr = getToolCallInputText(block);
@@ -1039,6 +1043,35 @@ function ToolCallBlock({ block, result, duration, onOpenSession }: { block: Tool
   const resultIsEmpty = resultText === null ? false : (resultText.trim() === "(no output)" || resultText.trim() === "");
   const isError = result?.isError ?? false;
   const subagent = isSubagentToolDetails(result?.details) ? result.details : null;
+  const [liveSubagent, setLiveSubagent] = useState<{ status: SubagentToolDetails["status"]; result?: string } | null>(null);
+  const subagentSessionId = subagent?.sessionId;
+  const initialSubagentStatus = subagent?.status;
+  useEffect(() => {
+    if (!subagentSessionId || !initialSubagentStatus) {
+      setLiveSubagent(null);
+      return;
+    }
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const load = async () => {
+      try {
+        const response = await fetch(`/api/subagents/${encodeURIComponent(subagentSessionId)}`, { cache: "no-store" });
+        const body = await response.json() as { run?: { status?: SubagentToolDetails["status"]; result?: string } };
+        if (!stopped && response.ok && body.run?.status) {
+          setLiveSubagent({ status: body.run.status, ...(body.run.result ? { result: body.run.result } : {}) });
+          if (body.run.status === "queued" || body.run.status === "starting" || body.run.status === "running") {
+            timer = setTimeout(load, 2000);
+          }
+        }
+      } catch {
+        if (!stopped) timer = setTimeout(load, 3000);
+      }
+    };
+    if (initialSubagentStatus === "queued" || initialSubagentStatus === "starting" || initialSubagentStatus === "running") void load();
+    return () => { stopped = true; if (timer) clearTimeout(timer); };
+  }, [initialSubagentStatus, subagentSessionId]);
+  const subagentStatus = liveSubagent?.status ?? subagent?.status;
+  const subagentResultText = liveSubagent?.result ?? resultText;
 
   return (
     <div
@@ -1095,6 +1128,24 @@ function ToolCallBlock({ block, result, duration, onOpenSession }: { block: Tool
         )}
       </div>
 
+      {subagent && (
+        <div style={{ display: "grid", gap: 7, padding: "9px 10px", borderTop: "1px solid var(--border)", background: "color-mix(in srgb, var(--accent) 5%, var(--bg))" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <strong style={{ color: "var(--text)", fontSize: 12 }}>{subagent.profile} agent</strong>
+            <span style={{ color: subagentStatus === "failed" ? "#dc2626" : subagentStatus === "running" || subagentStatus === "starting" || subagentStatus === "queued" ? "var(--accent)" : "var(--text-dim)", fontSize: 11 }}>{subagentStatus}</span>
+          </div>
+          <div style={{ color: "var(--text-muted)", fontSize: 12 }}>{subagent.description}</div>
+          {subagentResultText?.trim() && <div style={{ maxHeight: 38, overflow: "hidden", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>{subagentResultText.trim()}</div>}
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <SubagentCardAction label="Open" onClick={() => onSubagentAction ? onSubagentAction("open", subagent.sessionId) : onOpenSession?.(subagent.sessionId)} />
+            {subagentStatus === "running" && onSubagentAction && <SubagentCardAction label="Steer" onClick={() => onSubagentAction("steer", subagent.sessionId)} />}
+            {(subagentStatus === "running" || subagentStatus === "starting" || subagentStatus === "queued") && onSubagentAction && <SubagentCardAction label="Stop" danger onClick={() => onSubagentAction("abort", subagent.sessionId)} />}
+            {(subagentStatus === "completed" || subagentStatus === "failed" || subagentStatus === "aborted" || subagentStatus === "interrupted") && onSubagentAction && <SubagentCardAction label="Resume" onClick={() => onSubagentAction("resume", subagent.sessionId)} />}
+            {subagentStatus === "completed" && onSubagentAction && <SubagentCardAction label="Copy" onClick={() => onSubagentAction("copy", subagent.sessionId)} />}
+          </div>
+        </div>
+      )}
+
       {/* ── Expanded: input args ── */}
       {expanded && (isStreamingInput || !isEditTool) && (
         <pre
@@ -1132,6 +1183,10 @@ function ToolCallBlock({ block, result, duration, onOpenSession }: { block: Tool
       )}
     </div>
   );
+}
+
+function SubagentCardAction({ label, danger, onClick }: { label: string; danger?: boolean; onClick: () => void }) {
+  return <button type="button" onClick={onClick} style={{ padding: 0, border: 0, background: "none", color: danger ? "#dc2626" : "var(--accent)", cursor: "pointer", fontSize: 11 }}>{label}</button>;
 }
 
 interface ResultDiff {

@@ -18,7 +18,7 @@ User launches call the existing `SubagentController.start()` path. A server help
 
 `POST /api/subagents` accepts a persisted main session id plus a profile, explicit delegated task, context-inheritance choice, and foreground/background choice. It rejects side conversations and subagent sessions. The response returns the persistent child run immediately, including when queueing applies.
 
-The existing `/api/subagents/[id]` endpoint remains the state, steer, and abort endpoint. Resume will use the same controller when exposed in a later UI increment.
+The existing `/api/subagents/[id]` endpoint is the state, steer, abort, and resume endpoint. Resume requires the owning main-session id and delegates to the existing controller, which verifies ownership and reopens the persistent child session.
 
 ### Command parsing
 
@@ -35,6 +35,8 @@ The top-bar Agents dropdown is the control center for a main-session family. It 
 
 Background launch returns control immediately. Foreground launch also uses the same queued runtime, then navigates to the child session so its full transcript and approval UI are visible. User-launched runs do not copy the child transcript into the parent.
 
+The control center exposes status-specific actions: queued runs can be cancelled; running runs can be opened, steered, or aborted; terminal runs can be opened, resumed/retried, or copied. Steer and resume use application dialogs rather than browser prompts. Full child sessions show a breadcrumb and the same lifecycle controls. Agent tool calls render a bounded summary card and poll the child state while it remains active; the full transcript stays in the child session.
+
 ### Goals
 
 The existing runtime records the active or paused parent goal id in child metadata. The delegated task remains the child’s only objective; parent goal text is not injected into the child.
@@ -43,5 +45,5 @@ The existing runtime records the active or paused parent goal id in child metada
 
 - Model-launched and user-launched agents share profile resolution, queue limits, worktree isolation, resource snapshots, and approval behavior.
 - A parent session must already be persisted.
-- The UI can add resume, richer status actions, breadcrumbs, and live tool-card summaries without changing execution semantics.
+- Resume, status actions, breadcrumbs, and live tool-card summaries are UI projections over the same persistent runtime.
 - Side conversations cannot launch or control subagents through either tools or the new UI route.

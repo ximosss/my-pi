@@ -100,6 +100,7 @@ export interface SubagentRunInfo {
   runInBackground: boolean;
   status: SubagentStatus;
   createdAt: string;
+  parentGoalId?: string;
   completedAt?: string;
   result?: string;
   error?: string;
@@ -595,6 +596,7 @@ export function readSubagentRun(entries: readonly SessionEntry[], sessionId: str
     runInBackground: data.runInBackground === true,
     status: persistedStatus,
     createdAt: typeof data.createdAt === "string" ? data.createdAt : "",
+    ...(typeof data.parentGoalId === "string" ? { parentGoalId: data.parentGoalId } : {}),
     ...(result && typeof result.completedAt === "string" ? { completedAt: result.completedAt } : {}),
     ...(result && typeof result.result === "string" ? { result: result.result } : {}),
     ...(result && typeof result.error === "string" ? { error: result.error } : {}),

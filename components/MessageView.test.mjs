@@ -128,7 +128,7 @@ test("keeps streamed tool input out of collapsed markup while counting it", () =
   assert.equal(getTokenEstimateText(block), block.rawInput);
 });
 
-test("renders subagents as standard tool calls with only an extra session button", () => {
+test("renders subagents as live summary cards with session controls", () => {
   const block = {
     type: "toolCall",
     toolCallId: "call-agent-1",
@@ -161,14 +161,18 @@ test("renders subagents as standard tool calls with only an extra session button
   }, {
     toolResults: new Map([[block.toolCallId, result]]),
     onOpenSession() {},
+    onSubagentAction() {},
   });
 
   assert.match(html, /border:1px solid rgba\(34,197,94,0\.25\)/);
   assert.match(html, />Agent</);
   assert.match(html, />Explore</);
   assert.match(html, /aria-label="Open sub-agent session"/);
-  assert.doesNotMatch(html, />completed</);
-  assert.doesNotMatch(html, />Find parser</);
+  assert.match(html, />completed</);
+  assert.match(html, />Find parser</);
+  assert.match(html, /Parser is in lib\/parser\.ts/);
+  assert.match(html, />Resume</);
+  assert.match(html, />Copy</);
 
   const ordinaryHtml = renderMessage({
     role: "assistant",

@@ -14,8 +14,10 @@ import { ProjectTrustDialog } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
 import { SystemPromptPanel } from "./SystemPromptPanel";
 import { ToolDefinitionsPanel } from "./ToolDefinitionsPanel";
-import { AgentSessionPanel } from "./AgentSessionPanel";
+import { AgentSessionPanel, type SubagentPanelAction } from "./AgentSessionPanel";
+import { SubagentActionDialog, type SubagentDialogAction } from "./SubagentActionDialog";
 import { SubagentLaunchDialog } from "./SubagentLaunchDialog";
+import { SubagentSessionBar } from "./SubagentSessionBar";
 import { TerminalPanel } from "./TerminalPanel";
 import { newTerminalTab, restoreTerminalTabs, TERMINAL_TABS_KEY, type TerminalTab } from "./terminal-tab-state";
 import { useTheme } from "@/hooks/useTheme";
@@ -121,6 +123,9 @@ export function AppShell() {
   }, [playDoneSound, soundEnabledRef]);
   const [selectedSession, setSelectedSession] = useState<SessionInfo | null>(null);
   const [subagentLaunch, setSubagentLaunch] = useState<{ parent: SessionInfo; args: string } | null>(null);
+  const [subagentActionDialog, setSubagentActionDialog] = useState<{ action: SubagentDialogAction; session: SessionInfo; parentSessionId: string } | null>(null);
+  const [subagentActionError, setSubagentActionError] = useState<string | null>(null);
+  const [subagentActionSuccess, setSubagentActionSuccess] = useState<string | null>(null);
   const [sessionCatalog, setSessionCatalog] = useState<SessionInfo[]>([]);
   const handleSessionsChange = useCallback((sessions: SessionInfo[]) => {
     setSessionCatalog(sessions);
@@ -817,6 +822,58 @@ export function AppShell() {
       console.error("[pi-web] failed to open session:", error instanceof Error ? error.message : error);
     }
   }, [handleSelectSession]);
+
+  const handleSubagentAction = useCallback(async (action: SubagentPanelAction, target: SessionInfo) => {
+    const family = getSessionFamily(sessionsWithSelection, target.id);
+    const parentSessionId = family?.root.id ?? (target.relation?.kind === "subagent" ? target.relation.parentSessionId : "");
+    setActiveTopPanel(null);
+    setSubagentActionError(null);
+    setSubagentActionSuccess(null);
+    if (action === "open") {
+      handleSelectSession(target);
+      return;
+    }
+    if (action === "steer" || action === "resume") {
+      setSubagentActionDialog({ action, session: target, parentSessionId });
+      return;
+    }
+    try {
+      if (action === "abort") {
+        const response = await fetch(`/api/subagents/${encodeURIComponent(target.id)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "abort" }),
+        });
+        const body = await response.json() as { error?: string };
+        if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`);
+      } else {
+        const response = await fetch(`/api/subagents/${encodeURIComponent(target.id)}`, { cache: "no-store" });
+        const body = await response.json() as { run?: { result?: string }; error?: string };
+        if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`);
+        if (!body.run?.result?.trim()) throw new Error("This subagent has no result text to copy");
+        await copyText(body.run.result);
+        setSubagentActionSuccess("Subagent result copied");
+      }
+      setRefreshKey((key) => key + 1);
+    } catch (error) {
+      setSubagentActionError(error instanceof Error ? error.message : String(error));
+    }
+  }, [handleSelectSession, sessionsWithSelection]);
+
+  const handleSubagentActionById = useCallback((action: SubagentPanelAction, sessionId: string) => {
+    const target = sessionsWithSelection.find((session) => session.id === sessionId);
+    if (target) {
+      void handleSubagentAction(action, target);
+      return;
+    }
+    void fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, { cache: "no-store" })
+      .then(async (response) => {
+        const body = await response.json() as { info?: SessionInfo; error?: string };
+        if (!response.ok || !body.info) throw new Error(body.error ?? `HTTP ${response.status}`);
+        await handleSubagentAction(action, body.info);
+      })
+      .catch((error) => setSubagentActionError(error instanceof Error ? error.message : String(error)));
+  }, [handleSubagentAction, sessionsWithSelection]);
 
   const openSubagentLaunch = useCallback((args = "") => {
     if (!activeSessionFamily || !selectedSession || selectedSession.relation?.kind === "side") return;
@@ -2108,6 +2165,7 @@ export function AppShell() {
                     setSubagentLaunch({ parent: activeSessionFamily.root, args: "" });
                   }}
                   onManageProfiles={handleManageAgentProfiles}
+                  onSubagentAction={(action, target) => void handleSubagentAction(action, target)}
                 />
               )}
               {activeTopPanel === "system" && (
@@ -2337,6 +2395,16 @@ export function AppShell() {
         {isMobile && renderProjectTrustWarning(true)}
         </div>
 
+        {selectedSession?.relation?.kind === "subagent" && activeSessionFamily && (
+          <SubagentSessionBar
+            rootSession={activeSessionFamily.root}
+            session={selectedSession}
+            running={runningSessionIds.has(selectedSession.id)}
+            onBack={() => handleSelectSession(activeSessionFamily.root)}
+            onAction={(action, target) => void handleSubagentAction(action, target)}
+          />
+        )}
+
         {/* Chat content */}
         <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
           {showChat ? (
@@ -2369,6 +2437,7 @@ export function AppShell() {
               onContextUsageChange={handleContextUsageChange}
               onOpenFile={handleOpenLinkedFile}
               onOpenSession={handleOpenSession}
+              onSubagentAction={handleSubagentActionById}
               onAskInNewChat={handleAskInNewChat}
               quoteSelectionEnabled={quoteSelectionEnabled}
               initialPrompt={pendingQuotePrompt?.sessionId === selectedSession?.id ? pendingQuotePrompt?.text : undefined}
@@ -2553,6 +2622,22 @@ export function AppShell() {
         </div>
       </div>
     </div>
+    {subagentActionSuccess && (
+      <button type="button" role="status" onClick={() => setSubagentActionSuccess(null)} style={{ position: "fixed", right: 18, bottom: 18, zIndex: 1100, maxWidth: 420, padding: "10px 12px", border: "1px solid color-mix(in srgb, var(--accent) 45%, var(--border))", borderRadius: 7, background: "var(--bg-panel)", color: "var(--accent)", boxShadow: "0 10px 30px rgba(0,0,0,0.2)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{subagentActionSuccess}</button>
+    )}
+    {subagentActionError && (
+      <button type="button" role="alert" onClick={() => setSubagentActionError(null)} style={{ position: "fixed", right: 18, bottom: 18, zIndex: 1100, maxWidth: 420, padding: "10px 12px", border: "1px solid rgba(220,38,38,0.45)", borderRadius: 7, background: "var(--bg-panel)", color: "#dc2626", boxShadow: "0 10px 30px rgba(0,0,0,0.2)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{subagentActionError}</button>
+    )}
+    {subagentActionDialog && (
+      <SubagentActionDialog
+        action={subagentActionDialog.action}
+        session={subagentActionDialog.session}
+        parentSessionId={subagentActionDialog.parentSessionId}
+        onClose={() => setSubagentActionDialog(null)}
+        onChanged={() => setRefreshKey((key) => key + 1)}
+        onOpenSession={handleOpenSession}
+      />
+    )}
     <SubagentLaunchDialog
       open={subagentLaunch !== null}
       parentSessionId={subagentLaunch?.parent.id ?? null}

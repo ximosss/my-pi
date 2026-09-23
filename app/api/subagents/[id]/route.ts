@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { abortSubagent, getSubagentRun, steerSubagent } from "@/lib/rpc-manager";
+import { abortSubagent, getSubagentRun, resumeUserSubagent, steerSubagent } from "@/lib/rpc-manager";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +23,13 @@ export async function POST(
 ) {
   const { id } = await params;
   try {
-    const body = await req.json() as { action?: unknown; message?: unknown };
+    const body = await req.json() as {
+      action?: unknown;
+      message?: unknown;
+      parentSessionId?: unknown;
+      description?: unknown;
+      runInBackground?: unknown;
+    };
     if (body.action === "steer") {
       if (typeof body.message !== "string" || !body.message.trim()) {
         return NextResponse.json({ error: "message required" }, { status: 400 });
@@ -31,12 +37,32 @@ export async function POST(
       await steerSubagent(id, body.message);
     } else if (body.action === "abort") {
       await abortSubagent(id);
+    } else if (body.action === "resume") {
+      if (typeof body.parentSessionId !== "string" || !body.parentSessionId.trim()) {
+        return NextResponse.json({ error: "parentSessionId required" }, { status: 400 });
+      }
+      if (typeof body.message !== "string" || !body.message.trim()) {
+        return NextResponse.json({ error: "message required" }, { status: 400 });
+      }
+      if (typeof body.runInBackground !== "boolean") {
+        return NextResponse.json({ error: "runInBackground required" }, { status: 400 });
+      }
+      const run = await resumeUserSubagent(body.parentSessionId.trim(), id, {
+        task: body.message,
+        ...(typeof body.description === "string" ? { description: body.description } : {}),
+        runInBackground: body.runInBackground,
+      });
+      return NextResponse.json({ ok: true, run }, { status: 202 });
     } else {
-      return NextResponse.json({ error: "action must be steer or abort" }, { status: 400 });
+      return NextResponse.json({ error: "action must be steer, abort, or resume" }, { status: 400 });
     }
     return NextResponse.json({ ok: true, run: await getSubagentRun(id) });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ error: message }, { status: message.includes("not running") ? 409 : 500 });
+    const status = /not running|already running|already queued/i.test(message) ? 409
+      : /not found/i.test(message) ? 404
+        : /required|does not belong|unavailable|cannot control/i.test(message) ? 400
+          : 500;
+    return NextResponse.json({ error: message }, { status });
   }
 }
