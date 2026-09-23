@@ -7,6 +7,7 @@ import { appendHandoffContext, appendHandoffRelation, materializeHandoffSession 
 import { appendSessionProjectMembership, readSessionProjectMembership } from "@/lib/session-project";
 import { appendSessionToolSelection, readSessionToolSelection } from "@/lib/session-tool-selection";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
+import { appendSessionGoal, inheritSessionGoal, readSessionGoal } from "@/lib/session-goal";
 import type { SessionEntry } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -55,6 +56,10 @@ export async function POST(req: Request, { params }: RouteContext) {
     const createdAt = new Date().toISOString();
     appendHandoffRelation(target, "successor", id, createdAt);
     appendHandoffContext(target, id, summary);
+    const sourceGoal = readSessionGoal(sourceEntries);
+    if (sourceGoal && sourceGoal.status !== "completed") {
+      appendSessionGoal(target, "set", inheritSessionGoal(sourceGoal, id, createdAt));
+    }
 
     const membership = liveRpc?.projectId !== undefined
       ? { explicit: true, projectId: liveRpc.projectId }

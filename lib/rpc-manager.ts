@@ -21,6 +21,7 @@ import { appendSessionProjectMembership, readSessionProjectMembership } from "./
 import { hasActiveSessionLivenessProvider } from "./session-liveness";
 import { generateHandoffSummary } from "./session-handoff";
 import { readSideRelation } from "./session-side";
+import { appendInheritedSessionGoal, injectSessionGoalContext, readSessionGoal } from "./session-goal";
 import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import type { AgentSessionLike, ExtensionUiContextLike, ToolInfo } from "./pi-types";
 import type {
@@ -805,6 +806,12 @@ export class AgentSessionWrapper {
             newSessionFile = forkedPath;
           }
 
+          appendInheritedSessionGoal(
+            forkedManager,
+            sessionManager.getEntries() as unknown as SessionEntry[],
+            this.inner.sessionId,
+          );
+
           if (!existsSync(newSessionFile)) {
             const header = forkedManager.getHeader();
             if (!header) throw new Error("Forked session is missing a session header");
@@ -838,7 +845,13 @@ export class AgentSessionWrapper {
         const forkedPath = sourceManager.createBranchedSession(entryId);
         if (!forkedPath) throw new Error("Failed to create forked session");
 
-        const newSessionId = SessionManager.open(forkedPath, sessionDir).getSessionId();
+        const forkedManager = SessionManager.open(forkedPath, sessionDir);
+        appendInheritedSessionGoal(
+          forkedManager,
+          sessionManager.getEntries() as unknown as SessionEntry[],
+          this.inner.sessionId,
+        );
+        const newSessionId = forkedManager.getSessionId();
         cacheSessionPath(newSessionId, forkedPath);
         invalidateSessionListCache();
         return { cancelled: false, newSessionId };
@@ -864,7 +877,13 @@ export class AgentSessionWrapper {
           const clonedPath = sourceManager.createBranchedSession(leafId);
           if (!clonedPath || !existsSync(clonedPath)) throw new Error("Failed to clone current session branch");
 
-          const newSessionId = SessionManager.open(clonedPath, sessionDir).getSessionId();
+          const clonedManager = SessionManager.open(clonedPath, sessionDir);
+          appendInheritedSessionGoal(
+            clonedManager,
+            sessionManager.getEntries() as unknown as SessionEntry[],
+            this.inner.sessionId,
+          );
+          const newSessionId = clonedManager.getSessionId();
           cacheSessionPath(newSessionId, clonedPath);
           invalidateSessionListCache();
           await this.shutdownAfterSessionReplacement("clone");
@@ -2148,6 +2167,19 @@ export async function startRpcSession(
       ...(toolsOption !== undefined ? { tools: toolsOption } : {}),
       ...(subagentResources || sideRelation ? { excludeTools: [...SUBAGENT_CONTROL_TOOL_NAMES] } : {}),
     });
+
+    // Goals are session metadata, not visible chat turns. Inject the active
+    // objective into each model request so edits apply without polluting the
+    // transcript. Side conversations deliberately do not inherit this context.
+    if (!sideRelation && !subagentResources) {
+      const goalAgent = inner.agent as Agent;
+      const transformContext = goalAgent.transformContext;
+      goalAgent.transformContext = async (messages, signal) => {
+        const transformed = transformContext ? await transformContext(messages, signal) : messages;
+        const goal = readSessionGoal(inner.sessionManager.getEntries() as unknown as SessionEntry[]);
+        return injectSessionGoalContext(transformed, goal);
+      };
+    }
 
     const persistedPreferences = await persistExplicitStartupPreferences(
       services.settingsManager,

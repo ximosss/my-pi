@@ -6,6 +6,8 @@ import { getProject, isProjectId } from "@/lib/projects";
 import { getRpcSession } from "@/lib/rpc-manager";
 import { cacheSessionPath, invalidateSessionListCache, resolveSessionPath } from "@/lib/session-reader";
 import { appendSessionProjectMembership } from "@/lib/session-project";
+import { appendInheritedSessionGoal } from "@/lib/session-goal";
+import type { SessionEntry } from "@/lib/types";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +45,7 @@ export async function POST(req: Request, { params }: RouteContext) {
 
     replaceForkedSessionCwd(forkedPath, project.primaryRoot);
     const forked = SessionManager.open(forkedPath, source.getSessionDir());
+    appendInheritedSessionGoal(forked, source.getEntries() as unknown as SessionEntry[], id);
     appendSessionProjectMembership(forked, project.id);
     const newSessionId = forked.getSessionId();
     cacheSessionPath(newSessionId, forkedPath);

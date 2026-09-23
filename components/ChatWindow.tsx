@@ -12,6 +12,7 @@ import { MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { HandoffDialog } from "./HandoffDialog";
+import { GoalCard } from "./GoalCard";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
 import { ExtensionStatusBar } from "./ExtensionStatusBar";
 import { AnsiText } from "./AnsiText";
@@ -307,7 +308,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     agentRunning, bashRunning, pendingBash, modelNames, modelList, modelError, modelScopeWarnings, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
-    slashCommands, slashCommandsLoading, queuedMessages,
+    slashCommands, slashCommandsLoading, queuedMessages, goal, updateSessionGoal,
     notices, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput, setNoticePaused,
     isAutoModelSelection,
     agentPhase,
@@ -1417,6 +1418,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 </span>
               </div>
             </div>
+          </div>
+        )}
+        {goal && session?.relation?.kind !== "side" && (
+          <div style={{ padding: "0 16px" }}>
+            <GoalCard goal={goal} disabled={sessionBusy} onUpdate={updateSessionGoal} />
           </div>
         )}
         {chatInputElement}

@@ -39,6 +39,7 @@ import { isBuiltInSubagentsEnabled, readSubagentSettings } from "./subagent-sett
 import { SubagentQueue } from "./subagent-queue";
 import { addWorktree, removeWorktree } from "./worktree";
 import { randomUUID } from "node:crypto";
+import { readSessionGoal } from "./session-goal";
 
 interface HostSession {
   readonly inner: AgentSessionLike;
@@ -218,6 +219,7 @@ export function createSubagentController(
         ? SessionManager.create(childCwd, undefined, { parentSession: parent.sessionFile })
         : SessionManager.create(parent.cwd, undefined, { parentSession: parent.sessionFile });
       const createdAt = new Date().toISOString();
+      const parentGoal = readSessionGoal(parent.inner.sessionManager.getEntries() as unknown as SessionEntry[]);
       const metadata: SubagentMetadata = {
         version: 1,
         parentSessionId,
@@ -228,6 +230,7 @@ export function createSubagentController(
         task: request.task,
         runInBackground,
         createdAt,
+        ...(parentGoal && parentGoal.status !== "completed" ? { parentGoalId: parentGoal.goalId } : {}),
         resourceSnapshot: {
           version: 1,
           appendSystemPrompt: [...appendSystemPrompt],

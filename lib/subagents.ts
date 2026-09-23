@@ -52,6 +52,8 @@ export interface SubagentMetadata {
   runInBackground: boolean;
   createdAt: string;
   resourceSnapshot: SubagentResourceSnapshot;
+  /** Parent goal at dispatch time. The delegated task remains the child's only objective. */
+  parentGoalId?: string;
   worktreePath?: string;
   worktreeBranch?: string;
 }

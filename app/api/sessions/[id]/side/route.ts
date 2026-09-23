@@ -4,6 +4,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { getRpcSession, startRpcSession } from "@/lib/rpc-manager";
 import { cacheSessionPath, invalidateSessionListCache, invalidateSessionPathCache, resolveSessionPath } from "@/lib/session-reader";
 import { appendSideMetadata, readSideRelation } from "@/lib/session-side";
+import { clearSessionGoal, readSessionGoal } from "@/lib/session-goal";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import type { SessionEntry } from "@/lib/types";
 
@@ -60,6 +61,8 @@ export async function POST(req: Request, { params }: RouteContext) {
     const newSessionId = side.getSessionId();
     createdSide = { id: newSessionId, path: sidePath };
     appendSideMetadata(side, id, new Date().toISOString());
+    const inheritedGoal = readSessionGoal(side.getEntries() as unknown as SessionEntry[]);
+    if (inheritedGoal) clearSessionGoal(side, inheritedGoal.goalId);
     side.appendSessionInfo(prompt ? `Side: ${prompt.slice(0, 60)}` : "Side conversation");
     cacheSessionPath(newSessionId, sidePath);
     invalidateSessionListCache();

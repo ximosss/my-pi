@@ -25,6 +25,7 @@ import { jsonResponse } from "@/lib/json-response";
 import { appendSessionProjectMembership, readSessionProjectMembership } from "@/lib/session-project";
 import { readHandoffRelation } from "@/lib/session-handoff";
 import { readSideRelation } from "@/lib/session-side";
+import { readSessionGoal } from "@/lib/session-goal";
 import { getProject, isPathInProject, isProjectId } from "@/lib/projects";
 
 export async function GET(
@@ -79,6 +80,7 @@ export async function GET(
     const membership = readSessionProjectMembership(entries as never);
     const handoff = readHandoffRelation(entries as never, "successor");
     const side = readSideRelation(entries as never);
+    const goal = side ? null : readSessionGoal(entries as never);
     const info = header ? (await attachSessionProjectInfo([{
       path: filePath,
       id: header.id,
@@ -119,6 +121,7 @@ export async function GET(
         stats,
         totalActiveMs,
         ...(toolNames !== undefined ? { toolNames } : {}),
+        goal,
       },
     );
   } catch (error) {

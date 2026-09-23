@@ -124,10 +124,12 @@ b26bf3ad feat: fork chats into projects
 
 ### `/goal`
 
-- [ ] 设计 Goal 数据模型和 Session 持久化格式。
-- [ ] 支持创建、查看、更新和完成 Goal。
-- [ ] 在 Chat UI 中显示当前 Goal。
-- [ ] 明确 handoff、fork 和 subagent 的 Goal 继承规则。
+- [x] 设计 Goal 数据模型和 Session 持久化格式。
+- [x] 支持创建、查看、更新、暂停、恢复、完成和清除 Goal。
+- [x] 在 Chat UI 中显示当前 Goal。
+- [x] 明确 handoff、fork、side 和 subagent 的 Goal 继承规则。
+
+设计记录：`docs/adr/0005-session-goals.md`。Goal 属于单个 Session；活动 Goal 会作为隐藏上下文注入模型请求。fork、clone 和 handoff 复制为独立 Goal，side 清除继承 Goal，subagent 仅记录派发时的 `parentGoalId`，其显式委派任务仍是唯一目标。
 
 ### `/subagent`
 
@@ -178,7 +180,7 @@ b26bf3ad feat: fork chats into projects
 ## 当前验证基线
 
 ```text
-完整测试：1048 passed
+完整测试：1071 passed
 TypeScript：passed
 ESLint：passed
 Production build：passed

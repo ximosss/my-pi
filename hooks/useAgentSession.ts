@@ -19,6 +19,7 @@ import { clearDraft, rekeyDraft, restoreDraftSubmission } from "@/lib/draft-stor
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
 import { getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type ToolPreset } from "@/lib/tool-presets";
 import type { SessionStatsInfo } from "@/lib/pi-types";
+import type { SessionGoal, SessionGoalAction } from "@/lib/session-goal";
 import { mergeSessionStats, type SessionFileStats } from "@/lib/session-stats";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { AgentEventConnection } from "@/lib/agent-event-connection";
@@ -42,6 +43,7 @@ export interface SessionData {
   tree: SessionTreeNode[];
   leafId: string | null;
   toolNames?: string[];
+  goal: SessionGoal | null;
   context: {
     messages: AgentMessage[];
     entryIds: string[];
@@ -1707,6 +1709,34 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
   }, [isNew, newSessionCwd, session?.cwd]);
 
+  const updateSessionGoal = useCallback(async (
+    action: SessionGoalAction,
+    objective?: string,
+  ): Promise<SessionGoal | null> => {
+    const sid = sessionIdRef.current;
+    if (!sid) throw new Error("No active session for a goal");
+    if (session?.relation?.kind === "side") throw new Error("Goals are unavailable in a side conversation");
+    const response = await fetch(`/api/sessions/${encodeURIComponent(sid)}/goal`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action,
+        ...(objective !== undefined ? { objective } : {}),
+        expectedUpdatedAt: data?.goal?.updatedAt ?? null,
+      }),
+    });
+    const result = await response.json() as { goal?: SessionGoal | null; error?: string };
+    if (!response.ok) {
+      if (response.status === 409 && "goal" in result) {
+        setData((previous) => previous ? { ...previous, goal: result.goal ?? null } : previous);
+      }
+      throw new Error(result.error ?? `HTTP ${response.status}`);
+    }
+    const goal = result.goal ?? null;
+    setData((previous) => previous ? { ...previous, goal } : previous);
+    return goal;
+  }, [data?.goal?.updatedAt, session?.relation?.kind]);
+
   const handleBuiltinSlashCommand = useCallback(async (text: string): Promise<BuiltinSlashCommandResult> => {
     if (!text.startsWith("/")) return { handled: false };
     const match = text.match(/^\/([^\s]+)(?:\s+([\s\S]*))?$/);
@@ -1714,7 +1744,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
     const [, commandName, rawArgs = ""] = match;
     const args = rawArgs.trim();
-    const requiresExistingSession = commandName === "handoff" || commandName === "side" || commandName === "btw";
+    const requiresExistingSession = commandName === "handoff" || commandName === "side" || commandName === "btw" || commandName === "goal";
     const sid = sessionIdRef.current ?? (requiresExistingSession ? null : await ensureNewSession());
     const complete = (result: BuiltinSlashCommandResult): BuiltinSlashCommandResult => {
       if (!result.handled) return result;
@@ -1780,6 +1810,30 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (!textToCopy) return complete({ handled: true, error: "No assistant message to copy" });
           await navigator.clipboard.writeText(textToCopy);
           return complete({ handled: true, message: "Copied last assistant message" });
+        }
+
+        case "goal": {
+          if (session?.relation?.kind === "side") return complete({ handled: true, error: "Goals are unavailable in a side conversation" });
+          if (!sid) return complete({ handled: true, error: "No active session for a goal" });
+          if (!args) {
+            const goal = data?.goal;
+            return goal
+              ? complete({ handled: true, message: `Goal (${goal.status}): ${goal.objective}` })
+              : complete({ handled: true, message: "No goal is currently set" });
+          }
+          const [operation, ...rest] = args.split(/\s+/);
+          if (operation === "clear" || operation === "pause" || operation === "resume" || operation === "complete") {
+            await updateSessionGoal(operation);
+            return complete({ handled: true, message: operation === "clear" ? "Goal cleared" : `Goal ${operation}d` });
+          }
+          if (operation === "edit") {
+            const objective = rest.join(" ").trim();
+            if (!objective) return complete({ handled: true, error: "Usage: /goal edit <objective>" });
+            await updateSessionGoal("set", objective);
+            return complete({ handled: true, message: "Goal updated" });
+          }
+          await updateSessionGoal("set", args);
+          return complete({ handled: true, message: data?.goal && data.goal.status !== "completed" ? "Goal updated" : "Goal started" });
         }
 
         case "handoff": {
@@ -1853,7 +1907,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (commandName === "compact") setIsCompacting(false);
       if (commandName === "handoff") onHandoffPreparingChange?.(false);
     }
-  }, [activeLeafId, addNotice, ensureNewSession, isCompacting, loadModels, loadSession, loadSlashCommands, loadTools, onHandoffPrepared, onHandoffPreparingChange, onSideConversationRequested, promoteNewSession, onSessionForked, onSessionStatsPanelOpen, session?.relation?.kind]);
+  }, [activeLeafId, addNotice, data?.goal, ensureNewSession, isCompacting, loadModels, loadSession, loadSlashCommands, loadTools, onHandoffPrepared, onHandoffPreparingChange, onSideConversationRequested, promoteNewSession, onSessionForked, onSessionStatsPanelOpen, session?.relation?.kind, updateSessionGoal]);
 
   // Let AgentSession.prompt decide atomically whether to queue against the
   // current run or start a new turn if it settled while the request was in
@@ -2228,7 +2282,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     agentRunning, modelNames, modelList, modelError, modelScopeWarnings, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats,
-    slashCommands, slashCommandsLoading, queuedMessages,
+    slashCommands, slashCommandsLoading, queuedMessages, goal: data?.goal ?? null, updateSessionGoal,
     notices: noticeState.visible, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
     isAutoModelSelection: isNew && newSessionModel === null,
     agentPhase,
