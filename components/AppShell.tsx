@@ -132,9 +132,10 @@ export function AppShell() {
   }, []);
   const sessionsWithSelection = useMemo(() => {
     if (!selectedSession) return sessionCatalog;
+    const catalogSelection = sessionCatalog.find((session) => session.id === selectedSession.id);
     return [
       ...sessionCatalog.filter((session) => session.id !== selectedSession.id),
-      selectedSession,
+      catalogSelection ? { ...selectedSession, ...catalogSelection } : selectedSession,
     ];
   }, [selectedSession, sessionCatalog]);
   const activeSessionFamily = useMemo(

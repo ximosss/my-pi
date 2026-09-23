@@ -1047,28 +1047,60 @@ function ToolCallBlock({ block, result, duration, onOpenSession, onSubagentActio
   const subagentSessionId = subagent?.sessionId;
   const initialSubagentStatus = subagent?.status;
   useEffect(() => {
-    if (!subagentSessionId || !initialSubagentStatus) {
-      setLiveSubagent(null);
-      return;
-    }
+    setLiveSubagent(null);
+    const isActive = (status: SubagentToolDetails["status"]) => status === "queued" || status === "starting" || status === "running";
+    if (!subagentSessionId || !initialSubagentStatus || !isActive(initialSubagentStatus)) return;
+
     let stopped = false;
+    let polling = true;
+    let failures = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let requestController: AbortController | null = null;
+    const schedule = (delay: number) => {
+      if (stopped || !polling || timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        void load();
+      }, delay);
+    };
     const load = async () => {
+      if (stopped || !polling || requestController) return;
+      if (document.hidden) return;
+      requestController = new AbortController();
       try {
-        const response = await fetch(`/api/subagents/${encodeURIComponent(subagentSessionId)}`, { cache: "no-store" });
+        const response = await fetch(`/api/subagents/${encodeURIComponent(subagentSessionId)}`, {
+          cache: "no-store",
+          signal: requestController.signal,
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const body = await response.json() as { run?: { status?: SubagentToolDetails["status"]; result?: string } };
-        if (!stopped && response.ok && body.run?.status) {
-          setLiveSubagent({ status: body.run.status, ...(body.run.result ? { result: body.run.result } : {}) });
-          if (body.run.status === "queued" || body.run.status === "starting" || body.run.status === "running") {
-            timer = setTimeout(load, 2000);
-          }
-        }
-      } catch {
-        if (!stopped) timer = setTimeout(load, 3000);
+        if (!body.run?.status) throw new Error("Invalid subagent state response");
+        if (stopped) return;
+        failures = 0;
+        setLiveSubagent({ status: body.run.status, ...(body.run.result ? { result: body.run.result } : {}) });
+        polling = isActive(body.run.status);
+        if (polling) schedule(2000);
+      } catch (error) {
+        if (stopped || (error instanceof DOMException && error.name === "AbortError")) return;
+        failures += 1;
+        if (failures <= 4) schedule(Math.min(3000 * (2 ** (failures - 1)), 12000));
+        else polling = false;
+      } finally {
+        requestController = null;
       }
     };
-    if (initialSubagentStatus === "queued" || initialSubagentStatus === "starting" || initialSubagentStatus === "running") void load();
-    return () => { stopped = true; if (timer) clearTimeout(timer); };
+    const handleVisibilityChange = () => {
+      if (!document.hidden && polling && !timer) void load();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    void load();
+    return () => {
+      stopped = true;
+      polling = false;
+      if (timer) clearTimeout(timer);
+      requestController?.abort();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
   }, [initialSubagentStatus, subagentSessionId]);
   const subagentStatus = liveSubagent?.status ?? subagent?.status;
   const subagentResultText = liveSubagent?.result ?? resultText;
