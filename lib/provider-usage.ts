@@ -5,6 +5,8 @@ export { PROVIDER_USAGE_IDS, isProviderUsageId, type ProviderUsageId } from "./p
 
 // Query formats follow @narumitw/pi-usage (MIT, Copyright (c) 2026 narumiruna),
 // but this module deliberately has no runtime dependency on that extension.
+// Codex reset-credit endpoints and payloads mirror openai/codex's
+// backend-client/src/client/rate_limit_resets.rs implementation.
 
 export type UsageUnit = "percent" | "currency" | "count";
 
@@ -30,6 +32,10 @@ export interface UsageMetric {
   currency?: string;
 }
 
+export interface UsageResetCredits {
+  availableCount: number;
+}
+
 export interface UsageReport {
   providerId: ProviderUsageId;
   providerName: string;
@@ -37,11 +43,23 @@ export interface UsageReport {
   buckets: UsageBucket[];
   metrics: UsageMetric[];
   notes?: string[];
+  resetCredits?: UsageResetCredits;
 }
+
+export type CodexResetOutcome = "reset" | "nothing_to_reset" | "no_credit" | "already_redeemed";
 
 export type ProviderUsageResult =
   | { providerId: ProviderUsageId; status: "ready"; report: UsageReport }
   | { providerId: ProviderUsageId; status: "auth-unavailable" | "query-failed"; message: string };
+
+const CODEX_RESET_CREDITS_ENDPOINT = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
+const CODEX_RESET_CONSUME_ENDPOINT = `${CODEX_RESET_CREDITS_ENDPOINT}/consume`;
+
+type ResolvedProviderAuth = {
+  apiKey?: string;
+  headers?: Record<string, string | null>;
+  baseUrl?: string;
+};
 
 const ENDPOINTS: Record<ProviderUsageId, string> = {
   "openai-codex": "https://chatgpt.com/backend-api/wham/usage",
@@ -89,31 +107,29 @@ export async function queryProviderUsage(providerId: ProviderUsageId): Promise<P
   }
 
   try {
+    // Codex CLI fetches usage and detailed reset credits concurrently, then
+    // falls back to the reset-credit summary embedded in the usage response.
+    const resetCreditDetails = providerId === "openai-codex"
+      ? queryCodexResetCreditDetails(resolved.auth)
+      : null;
     const payload = await fetchJson(providerId, resolved.auth);
     const capturedAt = Date.now();
-    return {
-      providerId,
-      status: "ready",
-      report: normalize(providerId, payload, capturedAt),
-    };
+    const report = normalize(providerId, payload, capturedAt);
+    if (providerId === "openai-codex") {
+      const detailedCount = await resetCreditDetails;
+      report.resetCredits = { availableCount: detailedCount ?? report.resetCredits?.availableCount ?? 0 };
+    }
+    return { providerId, status: "ready", report };
   } catch {
     return { providerId, status: "query-failed", message: "The provider usage query failed." };
   }
 }
 
-async function fetchJson(providerId: ProviderUsageId, auth: {
-  apiKey?: string;
-  headers?: Record<string, string | null>;
-  baseUrl?: string;
-}): Promise<Record<string, unknown>> {
+async function fetchJson(providerId: ProviderUsageId, auth: ResolvedProviderAuth): Promise<Record<string, unknown>> {
   if (auth.baseUrl && !isOfficialProviderUsageOrigin(providerId, auth.baseUrl)) {
     throw new Error("A custom provider origin cannot be used for official usage queries.");
   }
-  const headers = new Headers();
-  for (const [name, value] of Object.entries(auth.headers ?? {})) {
-    if (typeof value === "string") headers.set(name, value);
-  }
-  if (!headers.has("authorization") && auth.apiKey) headers.set("Authorization", `Bearer ${auth.apiKey}`);
+  const headers = authHeaders(auth);
 
   let endpoint = ENDPOINTS[providerId];
   if (providerId === "minimax" || providerId === "minimax-cn") {
@@ -131,6 +147,76 @@ async function fetchJson(providerId: ProviderUsageId, auth: {
   const parsed: unknown = JSON.parse(body);
   if (!isRecord(parsed)) throw new Error("Usage response was not an object.");
   return parsed;
+}
+
+function authHeaders(auth: ResolvedProviderAuth): Headers {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(auth.headers ?? {})) {
+    if (typeof value === "string") headers.set(name, value);
+  }
+  if (!headers.has("authorization") && auth.apiKey) headers.set("Authorization", `Bearer ${auth.apiKey}`);
+  return headers;
+}
+
+async function queryCodexResetCreditDetails(
+  auth: ResolvedProviderAuth,
+): Promise<number | undefined> {
+  try {
+    const response = await fetch(CODEX_RESET_CREDITS_ENDPOINT, {
+      headers: authHeaders(auth),
+      redirect: "error",
+      signal: AbortSignal.timeout(5_000),
+    });
+    const body = await response.text();
+    if (!response.ok || body.length > 65_536) return undefined;
+    const parsed: unknown = JSON.parse(body);
+    if (!isRecord(parsed)) return undefined;
+    return resetCreditCount(parsed);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function consumeCodexRateLimitResetCredit(
+  idempotencyKey: string,
+): Promise<{ outcome: CodexResetOutcome; windowsReset: number }> {
+  if (!idempotencyKey) throw new Error("An idempotency key is required.");
+  const runtime = await ModelRuntime.create({ refreshOnCreate: false });
+  const provider = runtime.getProvider("openai-codex");
+  if (!provider || !isOfficialProviderUsageOrigin("openai-codex", provider.baseUrl)) {
+    throw new Error("OpenAI Codex authentication is unavailable.");
+  }
+  const resolved = await runtime.getAuth("openai-codex");
+  if (!resolved) throw new Error("Connect OpenAI Codex before resetting usage.");
+  if (resolved.auth.baseUrl && !isOfficialProviderUsageOrigin("openai-codex", resolved.auth.baseUrl)) {
+    throw new Error("A custom provider origin cannot be used for an official usage reset.");
+  }
+
+  const headers = authHeaders(resolved.auth);
+  headers.set("Content-Type", "application/json");
+  const response = await fetch(CODEX_RESET_CONSUME_ENDPOINT, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ redeem_request_id: idempotencyKey }),
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  const body = await response.text();
+  if (!response.ok || body.length > 65_536) throw new Error("The usage limit reset failed.");
+  const parsed: unknown = JSON.parse(body);
+  if (!isRecord(parsed)) throw new Error("The usage limit reset returned an invalid response.");
+  const outcome = parsed.code;
+  if (outcome !== "reset" && outcome !== "nothing_to_reset" && outcome !== "no_credit" && outcome !== "already_redeemed") {
+    throw new Error("The usage limit reset returned an unknown outcome.");
+  }
+  return {
+    outcome,
+    windowsReset: nonnegativeInteger(parsed.windows_reset) ?? 0,
+  };
+}
+
+function resetCreditCount(value: Record<string, unknown> | undefined): number | undefined {
+  return nonnegativeInteger(value?.available_count);
 }
 
 export function isOfficialProviderUsageOrigin(providerId: ProviderUsageId, baseUrl: string | undefined): boolean {
@@ -197,7 +283,15 @@ function normalizeCodex(payload: Record<string, unknown>, capturedAt: number): U
   if (credits?.unlimited === true) metrics.push({ id: "credits", label: "Credits", value: "Unlimited" });
   else if (number(credits?.balance) !== undefined) metrics.push({ id: "credits", label: "Credits", value: number(credits?.balance)!, unit: "count" });
   if (!buckets.length && !metrics.length) throw new Error("Codex returned no usage data.");
-  return { providerId: "openai-codex", providerName: PROVIDER_NAMES["openai-codex"], capturedAt, buckets, metrics };
+  const availableResetCredits = resetCreditCount(record(payload.rate_limit_reset_credits));
+  return {
+    providerId: "openai-codex",
+    providerName: PROVIDER_NAMES["openai-codex"],
+    capturedAt,
+    buckets,
+    metrics,
+    ...(availableResetCredits !== undefined ? { resetCredits: { availableCount: availableResetCredits } } : {}),
+  };
 }
 
 function normalizeDeepSeek(payload: Record<string, unknown>, capturedAt: number): UsageReport {

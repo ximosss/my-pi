@@ -28,6 +28,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { useChatAppearance } from "@/hooks/useChatAppearance";
 import type { ToolPreset } from "@/lib/tool-presets";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
+import { OpenAICodexUsageBadge } from "./OpenAICodexUsageBadge";
 
 export { filterModelOptions } from "./ModelSelector";
 
@@ -2331,6 +2332,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
               />
             )}
           </div>
+
+          {!isMobile && model?.provider === "openai-codex" && <OpenAICodexUsageBadge />}
 
           {/* spacer */}
           {!isMobile && <div style={{ flex: 1 }} />}

@@ -2,34 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
-import { isProviderUsageId } from "@/lib/provider-usage-ids";
+import { isProviderUsageId, type ProviderUsageId } from "@/lib/provider-usage-ids";
+import type { UsageBucket, UsageMetric, UsageReport } from "@/lib/provider-usage";
+import { readProviderUsageCache, writeProviderUsageCache } from "@/lib/provider-usage-cache";
 
-type UsageBucket = {
-  id: string;
-  label: string;
-  groupLabel?: string;
-  used?: number;
-  remaining?: number;
-  limit?: number;
-  unit: "percent" | "currency" | "count";
-  currency?: string;
-  windowMinutes?: number;
-  resetsAt?: number;
-  period?: string;
-};
-
-type UsageMetric = { id: string; label: string; value: number | string; unit?: string; currency?: string };
-type UsageReport = { capturedAt: number; buckets: UsageBucket[]; metrics: UsageMetric[]; notes?: string[] };
-type UsageResponse = { providerId: string; status: "ready" | "auth-unavailable" | "query-failed"; report?: UsageReport; message?: string };
-
-const STORAGE_PREFIX = "pi-web:provider-usage:";
+type UsageResponse = { providerId: ProviderUsageId; status: "ready" | "auth-unavailable" | "query-failed"; report?: UsageReport; message?: string };
 
 export function ProviderUsageSummary({ providerId, enabled }: { providerId: string; enabled: boolean }) {
   if (!isProviderUsageId(providerId)) return null;
   return <ProviderUsageContent providerId={providerId} enabled={enabled} />;
 }
 
-function ProviderUsageContent({ providerId, enabled }: { providerId: string; enabled: boolean }) {
+function ProviderUsageContent({ providerId, enabled }: { providerId: ProviderUsageId; enabled: boolean }) {
   const [snapshot, setSnapshot] = useState<UsageResponse | null>(null);
   const [querying, setQuerying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,17 +25,8 @@ function ProviderUsageContent({ providerId, enabled }: { providerId: string; ena
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     setRefreshDone(false);
     setSnapshot(null);
-    try {
-      const cached = localStorage.getItem(`${STORAGE_PREFIX}${providerId}`);
-      if (cached) {
-        const parsed = JSON.parse(cached) as UsageResponse;
-        if (parsed?.status === "ready" && parsed.report && Array.isArray(parsed.report.buckets) && Array.isArray(parsed.report.metrics)) {
-          setSnapshot(parsed);
-        }
-      }
-    } catch {
-      try { localStorage.removeItem(`${STORAGE_PREFIX}${providerId}`); } catch {}
-    }
+    const cached = readProviderUsageCache(providerId);
+    if (cached) setSnapshot(cached);
     setError(null);
     return () => {
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
@@ -69,9 +44,10 @@ function ProviderUsageContent({ providerId, enabled }: { providerId: string; ena
       });
       const result = await response.json() as UsageResponse & { error?: string };
       if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`);
-      if (result.status === "ready") {
-        setSnapshot(result);
-        try { localStorage.setItem(`${STORAGE_PREFIX}${providerId}`, JSON.stringify(result)); } catch {}
+      if (result.status === "ready" && result.report) {
+        const readyResult = { ...result, status: "ready" as const, report: result.report };
+        setSnapshot(readyResult);
+        writeProviderUsageCache(providerId, readyResult);
         setRefreshDone(true);
         if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
         refreshTimerRef.current = setTimeout(() => setRefreshDone(false), 2000);
