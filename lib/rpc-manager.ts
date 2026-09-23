@@ -702,18 +702,16 @@ export class AgentSessionWrapper {
           : HANDOFF_SUMMARY_PROMPT;
         const sourceAgent = this.inner.agent as Agent;
         const sourceMessages = [...sourceAgent.state.messages];
+        if (!sourceMessages.some((message) => message.role === "user" || message.role === "assistant")) {
+          throw new Error("Cannot hand off an empty session");
+        }
         this.pendingPromptCount += 1;
         try {
           const summary = await generateHandoffSummary(sourceAgent, prompt, sourceMessages);
           const visibleCommand = extraInstructions ? `/handoff ${extraInstructions}` : "/handoff";
-          this.inner.sessionManager.appendMessage({
-            role: "user",
-            content: visibleCommand,
-            timestamp: Date.now(),
-          });
-          sourceAgent.state.messages = this.inner.sessionManager.buildSessionContext().messages;
-          invalidateSessionListCache();
-          return { summary };
+          // Preparing is intentionally side-effect free. Persist the visible
+          // command only after the user confirms and the successor exists.
+          return { summary, visibleCommand };
         } finally {
           this.pendingPromptCount = Math.max(0, this.pendingPromptCount - 1);
           this.resetIdleTimer();

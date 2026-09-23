@@ -13,8 +13,17 @@ import type { SessionEntry } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 const MAX_HANDOFF_SUMMARY_CHARS = 100_000;
+const MAX_HANDOFF_COMMAND_CHARS = 10_000;
 const HANDOFF_START_PROMPT = "Continue the work described in the handoff context. Verify the current state, then proceed with the next appropriate step.";
 type RouteContext = { params: Promise<{ id: string }> };
+
+function hasHandoffContent(entries: readonly SessionEntry[]): boolean {
+  return entries.some((entry) => {
+    if (entry.type === "compaction") return true;
+    if (entry.type !== "message") return false;
+    return entry.message?.role === "user" || entry.message?.role === "assistant";
+  });
+}
 
 function latestThinkingLevel(entries: readonly SessionEntry[]): string | null {
   for (let index = entries.length - 1; index >= 0; index -= 1) {
@@ -30,13 +39,21 @@ export async function POST(req: Request, { params }: RouteContext) {
   const { id } = await params;
 
   try {
-    const body = await req.json() as { summary?: unknown };
+    const body = await req.json() as { summary?: unknown; command?: unknown };
     if (typeof body.summary !== "string" || !body.summary.trim()) {
       return NextResponse.json({ error: "Handoff summary is required" }, { status: 400 });
     }
     const summary = body.summary.trim();
     if (summary.length > MAX_HANDOFF_SUMMARY_CHARS) {
       return NextResponse.json({ error: "Handoff summary is too long" }, { status: 413 });
+    }
+    const command = body.command === undefined ? "/handoff" : body.command;
+    if (
+      typeof command !== "string"
+      || command.length > MAX_HANDOFF_COMMAND_CHARS
+      || !/^\/handoff(?:[ \t]+[^\r\n]*)?$/.test(command)
+    ) {
+      return NextResponse.json({ error: "Invalid handoff command" }, { status: 400 });
     }
 
     const rpc = getRpcSession(id);
@@ -49,6 +66,9 @@ export async function POST(req: Request, { params }: RouteContext) {
 
     const source = liveRpc?.inner.sessionManager ?? SessionManager.open(sourcePath);
     const sourceEntries = source.getEntries() as unknown as SessionEntry[];
+    if (!hasHandoffContent(sourceEntries)) {
+      return NextResponse.json({ error: "Cannot hand off an empty session" }, { status: 409 });
+    }
     const target = SessionManager.create(source.getCwd(), source.getSessionDir(), { parentSession: sourcePath });
     const targetPath = target.getSessionFile();
     if (!targetPath) throw new Error("Failed to create handoff session");
@@ -82,7 +102,12 @@ export async function POST(req: Request, { params }: RouteContext) {
     // assistant response exists. A handoff successor must be visible in the
     // sidebar before its background turn finishes, so materialize it explicitly.
     materializeHandoffSession(target, targetPath);
+    source.appendMessage({ role: "user", content: command, timestamp: Date.now() });
     appendHandoffRelation(source, "source", newSessionId, createdAt);
+    if (liveRpc) {
+      const liveAgent = liveRpc.inner.agent as unknown as { state: { messages: unknown[] } };
+      liveAgent.state.messages = source.buildSessionContext().messages;
+    }
     cacheSessionPath(newSessionId, targetPath);
     invalidateSessionListCache();
 

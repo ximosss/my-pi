@@ -154,7 +154,7 @@ export interface UseAgentSessionOptions {
   onAttentionNeeded?: (request: BlockingExtensionUiRequest) => void;
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
   onSessionForked?: (newSessionId: string) => void;
-  onHandoffPrepared?: (summary: string) => void;
+  onHandoffPrepared?: (summary: string, visibleCommand: string) => void;
   onHandoffPreparingChange?: (preparing: boolean) => void;
   onSideConversationRequested?: (prompt: string, leafId: string | null) => Promise<void>;
   onSubagentRequested?: (args: string) => void;
@@ -1859,9 +1859,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             content: visibleCommand,
             timestamp: Date.now(),
           }]);
-          let result: { summary?: string } | null;
+          let result: { summary?: string; visibleCommand?: string } | null;
           try {
-            result = await sendAgentCommand<{ summary?: string }>(sid, {
+            result = await sendAgentCommand<{ summary?: string; visibleCommand?: string }>(sid, {
               type: "prepare_handoff",
               ...(args ? { instructions: args } : {}),
             });
@@ -1874,7 +1874,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             return complete({ handled: true, error: "The agent did not produce a handoff summary" });
           }
           if (await loadSession(sid, true)) promoteNewSession();
-          onHandoffPrepared?.(result.summary);
+          onHandoffPrepared?.(result.summary, result.visibleCommand ?? visibleCommand);
           return complete({ handled: true, message: "Handoff summary ready" });
         }
 
@@ -2306,8 +2306,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     handleRecallQueue,
     handleBuiltinSlashCommand,
+    addNotice,
     setNoticePaused: setPausedNoticeId,
-    handleToolPresetChange, handleThinkingLevelChange, loadTools, loadSlashCommands, setActiveLeafId, setData, setMessages, loadContext,
+    handleToolPresetChange, handleThinkingLevelChange, loadTools, loadSlashCommands, setActiveLeafId, setData, setMessages, loadSession, loadContext,
     scrollToBottom, scrollUserMsgToTop, scrollToMessage,
     dispatch, setAgentRunning, setForkingEntryId,
     bashRunning, pendingBash,

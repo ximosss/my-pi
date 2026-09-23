@@ -13,7 +13,7 @@
 | 高风险操作审批守卫 | ✅ 完成 | 主智能体和内置 subagent 均强制接入，危险操作 fail-closed |
 | Projects + Recents v1 | ✅ 完成 | Project 数据层、Session 归属、侧边栏、移动与安全 fork |
 | Project v1 试用与修整 | 🚧 进行中 | 在 `127.0.0.1:30142` 保持测试实例并处理实际使用反馈 |
-| Handoff / Side / Goal 工作流 | 🚧 进行中 | 按 Handoff → Side → Goal 顺序实现 |
+| Handoff / Side / Goal / Subagent 工作流 | ✅ 完成 | Handoff、Side、Goal 与用户启动 Subagent 已实现；Handoff 已完成浏览器 E2E |
 | SSH connections | ⬜ 未开始 | 远程连接及连接管理 UI |
 | 可选 Sandbox | ⬜ 未开始 | 与 Project、Explorer 和 approval 边界整合 |
 | Idea radar 与定时日报 | ⬜ 未开始 | 定时任务、历史记录和通知 |
@@ -102,7 +102,7 @@ b26bf3ad feat: fork chats into projects
 - [x] 创建目标 Chat 并在后台自动继续工作；界面停留在源 Chat，源 Chat 保持可用。
 - [x] 保留 Project、cwd、模型、thinking level、工具和必要资源设置。
 - [x] 在后继 Chat 中显示交接卡片和来源 Chat 入口。
-- [ ] 覆盖运行中、空 Session、失败和取消路径。
+- [x] 覆盖运行中、空 Session、失败和取消路径，并增加真实浏览器 E2E。
 
 ### `/side`
 

@@ -28,6 +28,7 @@ const LONG = "e2e-long-session";
 const BRANCH = "e2e-branch-session";
 const RICH = "e2e-rich-session";
 const COMPACTED = "e2e-compacted-session";
+const HANDOFF = "e2e-handoff-source";
 const text = (i) => `E2E message ${String(i).padStart(4, "0")}`;
 const ids = (start, end) => Array.from({ length: end - start }, (_, i) => `e${start + i}`);
 
@@ -114,6 +115,10 @@ try {
     + "E2E compacted answer paragraph.\n\n".repeat(20),
   }]));
   writeSession(COMPACTED, compactedEntries);
+  writeSession(HANDOFF, [
+    message("handoff-user", null, "user", "Handoff source task"),
+    message("handoff-answer", "handoff-user", "assistant", "Handoff source answer"),
+  ]);
 
   const probe = createServer();
   probe.listen(0, "127.0.0.1");
@@ -144,7 +149,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, HANDOFF].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -354,6 +359,77 @@ try {
     }
     await checkExtensionDialogs(page, artifacts, viewport.width);
     if (viewport.width > 600) {
+      // Exercise the complete handoff UI and persistence path. Only summary
+      // generation is stubbed because E2E intentionally has no model credentials.
+      await page.route(`**/api/agent/${HANDOFF}`, async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        const body = route.request().postDataJSON();
+        if (body?.type !== "prepare_handoff") return route.continue();
+        await route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: { summary: "Generated handoff summary", visibleCommand: "/handoff verify next steps" } }),
+        });
+      });
+      await page.goto(`${base}/?session=${HANDOFF}`, { waitUntil: "domcontentloaded" });
+      await page.getByText("Handoff source answer", { exact: true }).waitFor();
+      const composer = page.getByPlaceholder("Message… Type / for commands, @ for files");
+
+      // Cancelling the preview must not create a successor or persist /handoff.
+      await composer.fill("/handoff verify next steps");
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      let dialog = page.getByRole("dialog", { name: "Continue in a new session" });
+      await dialog.waitFor();
+      assert.equal(await dialog.locator("textarea").inputValue(), "Generated handoff summary");
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await dialog.waitFor({ state: "detached" });
+      const sourceAfterCancel = await api(`/api/sessions/${HANDOFF}`);
+      assert.equal(sourceAfterCancel.context.messages.some((entry) => entry.role === "user" && entry.content === "/handoff verify next steps"), false);
+
+      // Confirming uses the edited summary, keeps the source selected, and
+      // creates a navigable successor with a source link.
+      await composer.fill("/handoff verify next steps");
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      dialog = page.getByRole("dialog", { name: "Continue in a new session" });
+      await dialog.waitFor();
+      await dialog.locator("textarea").fill("Edited E2E handoff summary");
+
+      // A creation race/failure keeps the dialog and the user's edits so the
+      // operation can be retried safely.
+      const handoffRoute = `**/api/sessions/${HANDOFF}/handoff`;
+      await page.route(handoffRoute, (route) => route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Source became busy" }),
+      }));
+      await dialog.getByRole("button", { name: "Create session", exact: true }).click();
+      await dialog.getByRole("alert").getByText("Source became busy", { exact: true }).waitFor();
+      assert.equal(await dialog.locator("textarea").inputValue(), "Edited E2E handoff summary");
+      await page.unroute(handoffRoute);
+
+      const createdResponse = page.waitForResponse((response) => (
+        new URL(response.url()).pathname === `/api/sessions/${HANDOFF}/handoff`
+        && response.request().method() === "POST"
+      ));
+      await dialog.getByRole("button", { name: "Create session", exact: true }).click();
+      const created = await createdResponse;
+      assert.equal(created.status(), 200);
+      const createdBody = await created.json();
+      assert.equal(typeof createdBody.newSessionId, "string");
+      await dialog.waitFor({ state: "detached" });
+      assert.equal(new URL(page.url()).searchParams.get("session"), HANDOFF);
+      const successor = await api(`/api/sessions/${createdBody.newSessionId}`);
+      assert.deepEqual(successor.info.relation, { kind: "handoff", sourceSessionId: HANDOFF });
+      assert.ok(JSON.stringify(successor.context.messages).includes("Edited E2E handoff summary"));
+      const sourceAfterCreate = await api(`/api/sessions/${HANDOFF}`);
+      assert.equal(sourceAfterCreate.context.messages.some((entry) => entry.role === "user" && entry.content === "/handoff verify next steps"), true);
+
+      await page.goto(`${base}/?session=${createdBody.newSessionId}`, { waitUntil: "domcontentloaded" });
+      await page.getByText("Handoff context", { exact: true }).waitFor();
+      await page.getByText("Edited E2E handoff summary", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Open source chat", exact: true }).click();
+      await page.waitForURL((url) => url.searchParams.get("session") === HANDOFF);
+      console.log("PASS: handoff preview cancellation, creation, persistence, and source navigation");
+
       await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
       await page.locator(".markdown-code-block pre").waitFor();
       await checkChatAppearance(page);

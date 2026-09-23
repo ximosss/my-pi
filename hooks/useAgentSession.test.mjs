@@ -131,8 +131,9 @@ test("handoff prepares a summary before creating its successor", () => {
   assert.match(source, /visibleCommand = args \? `\/handoff/);
   assert.match(source, /setMessages\(\(previous\) => \[\.\.\.previous/);
   assert.match(source, /commandName === "handoff"\) onHandoffPreparingChange\?\.\(false\)/);
-  assert.match(source, /onHandoffPrepared\?\.\(result\.summary\)/);
+  assert.match(source, /onHandoffPrepared\?\.\(result\.summary, result\.visibleCommand \?\? visibleCommand\)/);
   assert.match(chatWindowSource, /<HandoffDialog/);
+  assert.match(chatWindowSource, /JSON\.stringify\(\{ summary, command: handoffCommand \}\)/);
   assert.match(chatWindowSource, /\/handoff`/);
   assert.match(chatWindowSource, /onHandoffCreated\?\.\(data\.newSessionId\)/);
   assert.match(chatWindowSource, /t\("chat\.preparingHandoff"\)/);

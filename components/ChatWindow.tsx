@@ -301,6 +301,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   });
   const [restoreAnchorReady, setRestoreAnchorReady] = useState(false);
   const [handoffSummary, setHandoffSummary] = useState<string | null>(null);
+  const [handoffCommand, setHandoffCommand] = useState("/handoff");
   const [handoffPreparing, setHandoffPreparing] = useState(false);
   const [handoffBusy, setHandoffBusy] = useState(false);
   const [handoffError, setHandoffError] = useState<string | null>(null);
@@ -311,7 +312,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages, goal, updateSessionGoal,
-    notices, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput, setNoticePaused,
+    notices, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput, addNotice, setNoticePaused,
     isAutoModelSelection,
     agentPhase,
     isNew,
@@ -322,10 +323,14 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     handleRecallQueue,
     handleBuiltinSlashCommand,
     handleToolPresetChange, handleThinkingLevelChange, loadSlashCommands, scrollUserMsgToTop,
-    loadContext, activeLeafId, scrollToBottom, scrollToMessage,
+    loadSession, loadContext, activeLeafId, scrollToBottom, scrollToMessage,
   } = useAgentSession({
     session, sessionRunning, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd: wrappedOnAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked,
-    onHandoffPrepared: (summary) => { setHandoffError(null); setHandoffSummary(summary); },
+    onHandoffPrepared: (summary, visibleCommand) => {
+      setHandoffError(null);
+      setHandoffCommand(visibleCommand);
+      setHandoffSummary(summary);
+    },
     onHandoffPreparingChange: setHandoffPreparing,
     onSideConversationRequested,
     onSubagentRequested,
@@ -342,19 +347,25 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       const response = await fetch(`/api/sessions/${encodeURIComponent(sourceSessionId)}/handoff`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ summary }),
+        body: JSON.stringify({ summary, command: handoffCommand }),
       });
-      const data = await response.json() as { newSessionId?: string; started?: boolean; warning?: string; error?: string };
+      const data = await response.json().catch(() => ({})) as { newSessionId?: string; started?: boolean; warning?: string; error?: string };
       if (!response.ok || !data.newSessionId) throw new Error(data.error ?? `HTTP ${response.status}`);
+      await loadSession(sourceSessionId, true).catch(() => false);
       setHandoffSummary(null);
-      if (data.warning) console.warn("[my-pi] handoff successor was created but did not start:", data.warning);
+      if (data.warning) {
+        addNotice({
+          type: "warning",
+          message: `The handoff session was created but could not start automatically: ${data.warning}`,
+        });
+      }
       onHandoffCreated?.(data.newSessionId);
     } catch (handoffCause) {
       setHandoffError(handoffCause instanceof Error ? handoffCause.message : String(handoffCause));
     } finally {
       setHandoffBusy(false);
     }
-  }, [onHandoffCreated, sessionIdRef]);
+  }, [addNotice, handoffCommand, loadSession, onHandoffCreated, sessionIdRef]);
   const [quotedSelection, setQuotedSelection] = useState<{
     text: string;
     top: number;
