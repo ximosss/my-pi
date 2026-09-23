@@ -153,6 +153,7 @@ export interface UseAgentSessionOptions {
   onSessionForked?: (newSessionId: string) => void;
   onHandoffPrepared?: (summary: string) => void;
   onHandoffPreparingChange?: (preparing: boolean) => void;
+  onSideConversationRequested?: (prompt: string, leafId: string | null) => Promise<void>;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
   onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void) => void;
@@ -280,7 +281,7 @@ type SlashCommandsResponse = {
 
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
-    session, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onHandoffPrepared, onHandoffPreparingChange,
+    session, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onHandoffPrepared, onHandoffPreparingChange, onSideConversationRequested,
     modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
   } = opts;
 
@@ -1709,7 +1710,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
     const [, commandName, rawArgs = ""] = match;
     const args = rawArgs.trim();
-    const requiresExistingSession = commandName === "handoff";
+    const requiresExistingSession = commandName === "handoff" || commandName === "side" || commandName === "btw";
     const sid = sessionIdRef.current ?? (requiresExistingSession ? null : await ensureNewSession());
     const complete = (result: BuiltinSlashCommandResult): BuiltinSlashCommandResult => {
       if (!result.handled) return result;
@@ -1750,6 +1751,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
 
         case "name": {
+          if (session?.relation?.kind === "side") return complete({ handled: true, error: "Side conversations are temporary and cannot be renamed" });
           if (!sid) return complete({ handled: true, error: "No active session to name" });
           if (!args) return complete({ handled: true, error: "Usage: /name <name>" });
           await sendAgentCommand(sid, { type: "set_session_name", name: args });
@@ -1777,6 +1779,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
 
         case "handoff": {
+          if (session?.relation?.kind === "side") return complete({ handled: true, error: "Handoff is unavailable in a side conversation" });
           if (!sid) return complete({ handled: true, error: "No active session to hand off" });
           if (agentRunningRef.current || bashRunningRef.current) {
             return complete({ handled: true, error: "Wait for the current response to finish before handoff" });
@@ -1807,7 +1810,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           return complete({ handled: true, message: "Handoff summary ready" });
         }
 
+        case "side":
+        case "btw": {
+          if (session?.relation?.kind === "side") return complete({ handled: true, error: "A side conversation is already open" });
+          if (!sid) return complete({ handled: true, error: "No active session for a side conversation" });
+          if (!onSideConversationRequested) return complete({ handled: true, error: "Side conversations are unavailable" });
+          if (agentRunningRef.current || bashRunningRef.current) {
+            return complete({ handled: true, error: "Wait for the current response to finish before starting a side conversation" });
+          }
+          await onSideConversationRequested(args, activeLeafId);
+          return complete({ handled: true, message: "Side conversation opened" });
+        }
+
         case "clone": {
+          if (session?.relation?.kind === "side") return complete({ handled: true, error: "Cloning is unavailable in a side conversation" });
           if (!sid) return complete({ handled: true, error: "No active session to clone" });
           if (agentRunningRef.current || bashRunningRef.current) {
             return complete({ handled: true, error: "Cannot clone while the session is running" });
@@ -1833,7 +1849,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (commandName === "compact") setIsCompacting(false);
       if (commandName === "handoff") onHandoffPreparingChange?.(false);
     }
-  }, [activeLeafId, addNotice, ensureNewSession, isCompacting, loadModels, loadSession, loadSlashCommands, loadTools, onHandoffPrepared, onHandoffPreparingChange, promoteNewSession, onSessionForked, onSessionStatsPanelOpen]);
+  }, [activeLeafId, addNotice, ensureNewSession, isCompacting, loadModels, loadSession, loadSlashCommands, loadTools, onHandoffPrepared, onHandoffPreparingChange, onSideConversationRequested, promoteNewSession, onSessionForked, onSessionStatsPanelOpen, session?.relation?.kind]);
 
   // Let AgentSession.prompt decide atomically whether to queue against the
   // current run or start a new turn if it settled while the request was in

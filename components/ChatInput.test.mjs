@@ -487,10 +487,12 @@ test("locks built-in command submission until it settles", async () => {
   assert.match(sourceText, /<fieldset\s+disabled=\{builtinCommandPending\}\s+aria-busy=\{builtinCommandPending\}/);
 });
 
-test("shows handoff only for an existing session", () => {
-  assert.equal(isBuiltinSlashCommandAvailable("handoff", false, false), false);
-  assert.equal(isBuiltinSlashCommandAvailable("handoff", false, true), true);
-  assert.equal(isBuiltinSlashCommandAvailable("handoff", true, true), false);
+test("shows persisted-session workflow commands only for an existing idle session", () => {
+  for (const command of ["handoff", "side", "btw"]) {
+    assert.equal(isBuiltinSlashCommandAvailable(command, false, false), false);
+    assert.equal(isBuiltinSlashCommandAvailable(command, false, true), true);
+    assert.equal(isBuiltinSlashCommandAvailable(command, true, true), false);
+  }
   assert.equal(isBuiltinSlashCommandAvailable("compact", false, false), true);
 });
 

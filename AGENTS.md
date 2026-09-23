@@ -132,9 +132,10 @@ hooks/
 
 **Fix**: `send("fork")` captures `newSessionId`, then calls `this.destroy()` before returning. The next request for the original session reloads a clean AgentSession from the original file.
 
-### Two kinds of branching — don't confuse them
+### Three kinds of branching — don't confuse them
 - **Fork** ("New session" on user message): creates a new independent `.jsonl` file. Shown as a child in the sidebar tree via `parentSession` header field.
 - **In-session branch** ("Edit from here" / BranchNavigator): calls `navigate_tree` within the same file. Multiple entries share the same `parentId`. Switching between them calls `/api/sessions/[id]/context?leafId=`.
+- **Side conversation** (`/side` or `/btw`): creates a temporary independent fork of the active branch and renders it in the right panel without replacing or modifying the main chat. `my-pi:side-relation` keeps it out of Projects/Recents; closing aborts and deletes it. Side wrappers exclude subagent control tools and do not inherit temporary approval grants. See `docs/adr/0004-side-conversations.md`.
 
 ### Session files can be fully rewritten
 `parentSession` in the header is **display metadata only** — has zero effect on chat content. Safe to `writeFileSync` the entire file (pi does this itself during migrations). Used when cascade-reparenting children on delete.

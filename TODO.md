@@ -108,10 +108,10 @@ b26bf3ad feat: fork chats into projects
 
 设计约束：移植 Codex CLI `/side` / `/btw` 的临时 fork 语义；UI 参考 Codex Mac App 的右侧并排面板并遵守 pi-web 风格；当前阶段不实现移动端布局。
 
-- [ ] 定义 side chat 与主 Chat 的关系。
-- [ ] 从当前上下文创建旁路 Chat，不替换主任务。
-- [ ] 支持在主 Chat 和 side chat 之间导航。
-- [ ] 明确 side chat 的 Project、cwd 和 subagent 继承规则。
+- [x] 定义 side chat 与主 Chat 的关系：临时独立 fork，以关系元数据关联来源，不出现在 Project/Recents 列表。
+- [x] 从当前分支上下文创建旁路 Chat，不修改或替换主任务；支持 `/side [问题]` 和 `/btw [问题]`。
+- [x] 在桌面端右侧并排面板中使用 side chat，并可返回主 Chat；关闭面板时中止并删除临时 fork。
+- [x] 继承 Project/Recent membership、cwd/worktree、模型、thinking 和有效工具；移除 subagent 控制工具且不继承临时 approval grant。
 
 ### `/compact`（⏸ 暂缓）
 

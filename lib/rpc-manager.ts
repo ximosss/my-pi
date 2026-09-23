@@ -20,6 +20,7 @@ import { notifySessionComplete } from "./web-push";
 import { appendSessionProjectMembership, readSessionProjectMembership } from "./session-project";
 import { hasActiveSessionLivenessProvider } from "./session-liveness";
 import { generateHandoffSummary } from "./session-handoff";
+import { readSideRelation } from "./session-side";
 import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import type { AgentSessionLike, ExtensionUiContextLike, ToolInfo } from "./pi-types";
 import type {
@@ -2021,11 +2022,11 @@ export async function startRpcSession(
     if (options.projectId !== undefined) appendSessionProjectMembership(sessionManager, options.projectId);
   }
   const sessionCwd = sessionManager.getCwd();
+  const sessionEntries = sessionManager.getEntries() as unknown as SessionEntry[];
   const subagentResources = sessionFile
-    ? readSubagentSessionResources(
-        sessionManager.getEntries() as unknown as SessionEntry[],
-      )
+    ? readSubagentSessionResources(sessionEntries)
     : null;
+  const sideRelation = sessionFile ? readSideRelation(sessionEntries) : null;
   const persistedToolNames = subagentResources
     ? undefined
     : readSessionToolSelection(sessionManager.getEntries() as unknown as SessionEntry[]);
@@ -2145,7 +2146,7 @@ export async function startRpcSession(
       ...(initial?.thinkingLevel ? { thinkingLevel: initial.thinkingLevel } : {}),
       ...(scope.scopedModels.length > 0 ? { scopedModels: [...scope.scopedModels] } : {}),
       ...(toolsOption !== undefined ? { tools: toolsOption } : {}),
-      ...(subagentResources ? { excludeTools: [...SUBAGENT_CONTROL_TOOL_NAMES] } : {}),
+      ...(subagentResources || sideRelation ? { excludeTools: [...SUBAGENT_CONTROL_TOOL_NAMES] } : {}),
     });
 
     const persistedPreferences = await persistExplicitStartupPreferences(
@@ -2190,7 +2191,7 @@ export async function startRpcSession(
           console.error("[pi-web] failed to send completion push:", error instanceof Error ? error.message : error);
         });
       },
-      suppressCompletionNotifications: Boolean(subagentResources),
+      suppressCompletionNotifications: Boolean(subagentResources || sideRelation),
     });
     const realSessionId = inner.sessionId as string;
     registerRpcWrapper(wrapper);

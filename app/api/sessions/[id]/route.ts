@@ -24,6 +24,7 @@ import { readSessionToolSelection } from "@/lib/session-tool-selection";
 import { jsonResponse } from "@/lib/json-response";
 import { appendSessionProjectMembership, readSessionProjectMembership } from "@/lib/session-project";
 import { readHandoffRelation } from "@/lib/session-handoff";
+import { readSideRelation } from "@/lib/session-side";
 import { getProject, isPathInProject, isProjectId } from "@/lib/projects";
 
 export async function GET(
@@ -77,6 +78,7 @@ export async function GET(
       ?? readSessionToolSelection(entries as never);
     const membership = readSessionProjectMembership(entries as never);
     const handoff = readHandoffRelation(entries as never, "successor");
+    const side = readSideRelation(entries as never);
     const info = header ? (await attachSessionProjectInfo([{
       path: filePath,
       id: header.id,
@@ -93,9 +95,11 @@ export async function GET(
         : "(no messages)",
       parentSessionId,
       ...(membership.explicit ? { projectId: membership.projectId } : {}),
-      ...(subagent
-        ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: liveRpc?.isRunning() ? "running" as const : subagent.status } }
-        : handoff
+      ...(side
+        ? { relation: { kind: "side" as const, sourceSessionId: side.sourceSessionId } }
+        : subagent
+          ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: liveRpc?.isRunning() ? "running" as const : subagent.status } }
+          : handoff
           ? { relation: { kind: "handoff" as const, sourceSessionId: handoff.peerSessionId } }
           : header.parentSession
             ? { relation: { kind: "fork" as const, ...(parentSessionId ? { originSessionId: parentSessionId } : {}) } }
@@ -204,10 +208,16 @@ export async function DELETE(
     );
     const childrenByParent = new Map<string, string[]>();
     for (const session of sessions) {
-      if (session.relation?.kind !== "subagent") continue;
-      const children = childrenByParent.get(session.relation.parentSessionId) ?? [];
+      const relation = session.relation;
+      const relationParentId = relation?.kind === "subagent"
+        ? relation.parentSessionId
+        : relation?.kind === "side"
+          ? relation.sourceSessionId
+          : null;
+      if (!relationParentId) continue;
+      const children = childrenByParent.get(relationParentId) ?? [];
       children.push(session.id);
-      childrenByParent.set(session.relation.parentSessionId, children);
+      childrenByParent.set(relationParentId, children);
     }
     const sessionPaths = new Map(sessions.map((session) => [session.id, session.path]));
     // Include local files even when the global catalogue is stale or incomplete.
@@ -311,7 +321,9 @@ export async function DELETE(
     for (const deletedId of [...deletedSessionIds].reverse()) {
       if (deletedId === id) continue;
       try { await abortSubagent(deletedId); } catch { /* idle or completed */ }
-      await getRpcSession(deletedId)?.shutdown();
+      const childRpc = getRpcSession(deletedId);
+      if (childRpc?.isRunning()) await childRpc.send({ type: "abort" }).catch(() => {});
+      await childRpc?.shutdown();
     }
     try { await abortSubagent(id); } catch { /* ordinary session */ }
     await getRpcSession(id)?.shutdown();

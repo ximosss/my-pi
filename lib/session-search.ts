@@ -38,7 +38,7 @@ export async function searchSessionContents(
   const timeout = AbortSignal.timeout(TIME_BUDGET_MS);
   const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
   const candidates = sessions
-    .filter((session) => !session.transient && session.path)
+    .filter((session) => !session.transient && session.relation?.kind !== "side" && session.path)
     .sort((a, b) => b.modified.localeCompare(a.modified));
 
   for (const [index, session] of candidates.entries()) {

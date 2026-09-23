@@ -10,6 +10,7 @@ import { createInterface } from "node:readline";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { writePrivateFileAtomicSync } from "./atomic-file";
 import { PROJECT_MEMBERSHIP_TYPE } from "./session-project";
+import { SIDE_RELATION_TYPE } from "./session-side";
 import { isProjectId } from "./projects";
 
 export interface ScannedSessionInfo {
@@ -24,6 +25,8 @@ export interface ScannedSessionInfo {
 	parentSessionPath?: string;
 	/** undefined is a legacy session; null is an explicitly unassigned chat. */
 	projectId?: string | null;
+	/** Present only for an ephemeral side-conversation fork. */
+	sideSourceSessionId?: string;
 }
 
 interface Fingerprint {
@@ -42,7 +45,7 @@ function isRecord(value: unknown): value is RawEntry {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-const INDEX_FORMAT_VERSION = 2;
+const INDEX_FORMAT_VERSION = 3;
 
 declare global {
 	var __piWebScanIndex: Map<string, IndexEntry> | undefined;
@@ -103,6 +106,7 @@ export async function scanSessionFileInfo(
 		let firstMessage = "";
 		let lastActivityTime: number | undefined;
 		let projectId: string | null | undefined;
+		let sideSourceSessionId: string | undefined;
 
 		const rl = createInterface({
 			input: createReadStream(filePath, { encoding: "utf8" }),
@@ -129,6 +133,12 @@ export async function scanSessionFileInfo(
 				const data = entry.data;
 				if (isRecord(data) && data.version === 1 && (data.projectId === null || isProjectId(data.projectId))) {
 					projectId = data.projectId as string | null;
+				}
+			}
+			if (entry.type === "custom" && entry.customType === SIDE_RELATION_TYPE) {
+				const data = entry.data;
+				if (isRecord(data) && data.version === 1 && data.role === "side" && typeof data.sourceSessionId === "string") {
+					sideSourceSessionId = data.sourceSessionId;
 				}
 			}
 			if (entry.type !== "message") continue;
@@ -182,6 +192,7 @@ export async function scanSessionFileInfo(
 			messageCount,
 			firstMessage: firstMessage || "(no messages)",
 			...(projectId !== undefined ? { projectId } : {}),
+			...(sideSourceSessionId ? { sideSourceSessionId } : {}),
 		};
 	} catch {
 		return null;
@@ -259,6 +270,7 @@ function loadPersistedIndex(): void {
 				(info.name !== undefined && typeof info.name !== "string") ||
 				(info.parentSessionPath !== undefined && typeof info.parentSessionPath !== "string") ||
 				(info.projectId !== undefined && info.projectId !== null && !isProjectId(info.projectId)) ||
+				(info.sideSourceSessionId !== undefined && typeof info.sideSourceSessionId !== "string") ||
 				typeof info.messageCount !== "number" || !Number.isSafeInteger(info.messageCount) || info.messageCount < 0 ||
 				typeof info.created !== "string" || typeof info.modified !== "string"
 			) continue;
@@ -274,6 +286,7 @@ function loadPersistedIndex(): void {
 					name: info.name,
 					parentSessionPath: info.parentSessionPath,
 					...(info.projectId !== undefined ? { projectId: info.projectId as string | null } : {}),
+					...(typeof info.sideSourceSessionId === "string" ? { sideSourceSessionId: info.sideSourceSessionId } : {}),
 					firstMessage: info.firstMessage,
 					messageCount: info.messageCount,
 					created,

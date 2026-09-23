@@ -480,7 +480,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
       // is intentionally silent even if an older client marked them unread.
       const unreadEligibleIds = new Set(
         data.sessions
-          .filter((session) => session.relation?.kind !== "subagent")
+          .filter((session) => session.relation?.kind !== "subagent" && session.relation?.kind !== "side")
           .map((session) => session.id),
       );
       setUnreadSessionIds((prev) => {
@@ -610,13 +610,13 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   useEffect(() => {
     const previous = previousRunningSessionIdsRef.current;
     const completedInBackground = [...previous].filter((id) => !runningSessionIds.has(id) && id !== selectedSessionId);
-    const knownSubagentIds = new Set(
+    const silentAuxiliarySessionIds = new Set(
       allSessions
-        .filter((session) => session.relation?.kind === "subagent")
+        .filter((session) => session.relation?.kind === "subagent" || session.relation?.kind === "side")
         .map((session) => session.id),
     );
     const completedWithNotifications = completedInBackground.filter(
-      (id) => !previousSuppressedCompletionSessionIdsRef.current.has(id) && !knownSubagentIds.has(id),
+      (id) => !previousSuppressedCompletionSessionIdsRef.current.has(id) && !silentAuxiliarySessionIds.has(id),
     );
     const newlyRunning = [...runningSessionIds].filter((id) => !previous.has(id));
 
@@ -641,7 +641,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     previousRunningSessionIdsRef.current = runningSessionIds;
     previousSuppressedCompletionSessionIdsRef.current = new Set(
       [...runningSessionIds].filter(
-        (id) => currentSuppressedCompletionSessionIdsRef.current.has(id) || knownSubagentIds.has(id),
+        (id) => currentSuppressedCompletionSessionIdsRef.current.has(id) || silentAuxiliarySessionIds.has(id),
       ),
     );
   }, [runningSessionIds, selectedSessionId, allSessions, loadSessions, onBackgroundTaskDone]);

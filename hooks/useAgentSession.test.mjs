@@ -142,6 +142,15 @@ test("handoff prepares a summary before creating its successor", () => {
   );
 });
 
+test("side commands create a separate panel fork without changing the main session", () => {
+  assert.match(source, /case "side":\s*case "btw"/);
+  assert.match(source, /onSideConversationRequested\(args, activeLeafId\)/);
+  assert.match(appShellSource, /\/api\/sessions\/\$\{encodeURIComponent\(selectedSession\.id\)\}\/side/);
+  assert.match(appShellSource, /kind: "side"/);
+  assert.match(appShellSource, /activeSideTab\?\.session/);
+  assert.match(chatWindowSource, /session\?\.relation\?\.kind === "side" \? undefined : handleEditContent/);
+});
+
 test("fresh sessions preserve explicit Project or Recent membership", () => {
   assert.match(source, /newSessionProjectId !== undefined \? \{ projectId: newSessionProjectId \} : \{\}/);
   assert.match(source, /projectId: newSessionProjectId/);
@@ -183,7 +192,7 @@ test("first user messages expose both branch actions and edit before their own e
     source.indexOf("  const handleLeafChange = useCallback"),
   );
 
-  assert.match(chatWindowSource, /onFork=\{sessionBusy \|\| isNew \? undefined : handleFork\}/);
+  assert.match(chatWindowSource, /onFork=\{sessionBusy \|\| isNew \|\| session\?\.relation\?\.kind === "side" \? undefined : handleFork\}/);
   assert.doesNotMatch(chatWindowSource, /idx === 0 && msg\.role === "user"/);
   assert.doesNotMatch(chatWindowSource, /prevAssistantEntryId/);
   assert.match(navigateSource, /type: "navigate_tree",\s*targetId: entryId/);

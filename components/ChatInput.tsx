@@ -227,6 +227,8 @@ const BUILTIN_SLASH_COMMANDS: BuiltinSlashCommand[] = [
   { name: "copy", description: "chat.commandCopy", source: "builtin", availableWhileStreaming: true },
   { name: "clone", description: "chat.commandClone", source: "builtin" },
   { name: "handoff", description: "chat.commandHandoff", source: "builtin", requiresActiveSession: true },
+  { name: "side", description: "chat.commandSide", source: "builtin", requiresActiveSession: true },
+  { name: "btw", description: "chat.commandBtw", source: "builtin", requiresActiveSession: true },
 ];
 
 function getBuiltinSlashCommand(message: string): BuiltinSlashCommand | undefined {

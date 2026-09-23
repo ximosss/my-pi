@@ -288,6 +288,9 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     if ((message as CustomMessage).customType === "my-pi:handoff-context") {
       return <HandoffMessageView message={message as CustomMessage} onOpenSession={onOpenSession} />;
     }
+    if ((message as CustomMessage).customType === "my-pi:side-boundary") {
+      return <SideBoundaryMessageView message={message as CustomMessage} onOpenSession={onOpenSession} />;
+    }
     return <CustomMessageView message={message as CustomMessage} cwd={cwd} onOpenFile={onOpenFile} />;
   }
   if (message.role === "bashExecution") {
@@ -1539,6 +1542,25 @@ function HandoffMessageView({ message, onOpenSession }: { message: CustomMessage
         )}
       </div>
       <div style={{ padding: "9px 11px" }}><MarkdownBody className="markdown-custom-message">{summary}</MarkdownBody></div>
+    </div>
+  );
+}
+
+function SideBoundaryMessageView({ message, onOpenSession }: { message: CustomMessage; onOpenSession?: (sessionId: string) => void }) {
+  const { t } = useI18n();
+  const sourceSessionId = message.details && typeof message.details === "object" && !Array.isArray(message.details)
+    ? (message.details as { sourceSessionId?: unknown }).sourceSessionId
+    : undefined;
+  return (
+    <div style={{ marginBottom: 16, padding: "9px 11px", border: "1px solid color-mix(in srgb, var(--accent) 28%, var(--border))", borderRadius: 8, background: "color-mix(in srgb, var(--accent) 5%, var(--bg-panel))", color: "var(--text-muted)", fontSize: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" /></svg>
+        <strong style={{ color: "var(--text)" }}>{t("side.boundaryTitle")}</strong>
+        {typeof sourceSessionId === "string" && onOpenSession && (
+          <button type="button" onClick={() => onOpenSession(sourceSessionId)} style={{ marginLeft: "auto", padding: 0, border: 0, background: "none", color: "var(--accent)", cursor: "pointer", fontSize: 11 }}>{t("side.openMain")}</button>
+        )}
+      </div>
+      <div style={{ marginTop: 5 }}>{t("side.boundaryDescription")}</div>
     </div>
   );
 }

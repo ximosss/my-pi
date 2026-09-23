@@ -319,11 +319,12 @@ export interface SessionInfo {
   messageCount: number;
   firstMessage: string;
   parentSessionId?: string; // source session for a fork, or parent session for a subagent
-  /** How this session relates to another session. Forks remain top-level in the
-   *  UI; only subagent relations form a visible parent/child tree. */
+  /** How this session relates to another session. Forks remain top-level,
+   *  subagents form a parent/child tree, and temporary side forks stay hidden. */
   relation?:
     | { kind: "fork"; originSessionId?: string }
     | { kind: "handoff"; sourceSessionId: string }
+    | { kind: "side"; sourceSessionId: string }
     | {
         kind: "subagent";
         parentSessionId: string;

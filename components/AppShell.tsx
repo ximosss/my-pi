@@ -239,6 +239,7 @@ export function AppShell() {
     reclampRightPanelWidth();
   }, [reclampRightPanelWidth, reclampSidebarWidth, rightPanelOpen]);
   const chatInputRef = useRef<ChatInputHandle | null>(null);
+  const sideChatInputRef = useRef<ChatInputHandle | null>(null);
   const [pendingQuotePrompt, setPendingQuotePrompt] = useState<{ sessionId: string; text: string } | null>(null);
   const topBarRef = useRef<HTMLDivElement>(null);
   const mobileToolbarRef = useRef<HTMLDivElement>(null);
@@ -436,16 +437,37 @@ export function AppShell() {
 
   // Files unmount when inactive; workspace terminals stay mounted until closed.
   const [fileTabs, setFileTabs] = useState<Tab[]>([]);
+  const [sideTabs, setSideTabs] = useState<Tab[]>([]);
+  const dismissedSideSessionIdsRef = useRef(new Set<string>());
   const [activeFileTabId, setActiveFileTabId] = useState<string | null>(null);
   const [terminalTabs, setTerminalTabs] = useState<TerminalTab[]>([]);
   const [terminalsRestored, setTerminalsRestored] = useState(false);
-  const panelTabs: Tab[] = [...fileTabs, ...terminalTabs.map((tab) => ({
+  useEffect(() => {
+    if (!selectedSession || sideTabs.length > 0) return;
+    const side = sessionCatalog
+      .filter((candidate) => candidate.relation?.kind === "side" && candidate.relation.sourceSessionId === selectedSession.id)
+      .filter((candidate) => !dismissedSideSessionIdsRef.current.has(candidate.id))
+      .sort((a, b) => b.modified.localeCompare(a.modified))[0];
+    if (!side) return;
+    const tab: Tab = {
+      id: `side:${side.id}`,
+      label: side.name?.replace(/^Side:\s*/, "") || translate("side.title"),
+      filePath: "",
+      kind: "side",
+      session: side,
+    };
+    setSideTabs([tab]);
+    setActiveFileTabId(tab.id);
+    setRightPanelOpen(true);
+  }, [selectedSession, sessionCatalog, sideTabs.length, translate]);
+
+  const panelTabs: Tab[] = useMemo(() => [...fileTabs, ...terminalTabs.map((tab) => ({
     id: tab.id,
     label: getFileName(tab.cwd) || tab.cwd,
     filePath: tab.cwd,
     kind: "terminal" as const,
     closing: Boolean(tab.closing),
-  }))];
+  })), ...sideTabs], [fileTabs, sideTabs, terminalTabs]);
 
   useEffect(() => {
     try {
@@ -940,6 +962,38 @@ export function AppShell() {
     setRefreshKey((key) => key + 1);
   }, []);
 
+  const handleSideConversationRequested = useCallback(async (prompt: string, leafId: string | null) => {
+    if (isMobile) throw new Error("Side conversations are currently available on desktop only");
+    if (!selectedSession) throw new Error("No active session for a side conversation");
+    if (sideTabs.length > 0) {
+      const existing = sideTabs[0];
+      setActiveFileTabId(existing.id);
+      setRightPanelOpen(true);
+      throw new Error("A side conversation is already open");
+    }
+    const response = await fetch(`/api/sessions/${encodeURIComponent(selectedSession.id)}/side`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, ...(leafId ? { leafId } : {}) }),
+    });
+    const data = await response.json() as { newSessionId?: string; error?: string };
+    if (!response.ok || !data.newSessionId) throw new Error(data.error ?? `HTTP ${response.status}`);
+    const sessionResponse = await fetch(`/api/sessions/${encodeURIComponent(data.newSessionId)}`, { cache: "no-store" });
+    const sessionData = await sessionResponse.json() as { info?: SessionInfo; error?: string };
+    if (!sessionResponse.ok || !sessionData.info) throw new Error(sessionData.error ?? `HTTP ${sessionResponse.status}`);
+    const tab: Tab = {
+      id: `side:${data.newSessionId}`,
+      label: prompt ? prompt.slice(0, 32) : translate("side.title"),
+      filePath: "",
+      kind: "side",
+      session: sessionData.info,
+    };
+    setSideTabs([tab]);
+    setActiveFileTabId(tab.id);
+    setRightPanelOpen(true);
+    setRefreshKey((key) => key + 1);
+  }, [isMobile, selectedSession, sideTabs, translate]);
+
   const handleAskInNewChat = useCallback(async (
     prompt: string,
     sourceSessionId: string,
@@ -1029,17 +1083,22 @@ export function AppShell() {
       setTerminalTabs((tabs) => tabs.map((tab) => tab.id === tabId && !tab.closing ? { ...tab, closing: "close" } : tab));
       return;
     }
-    setFileTabs((prev) => {
-      const next = prev.filter((t) => t.id !== tabId);
-      if (next.length === 0 && terminalTabs.length === 0) setRightPanelOpen(false);
-      return next;
-    });
+    const sideTab = sideTabs.find((tab) => tab.id === tabId);
+    if (sideTab?.session) {
+      dismissedSideSessionIdsRef.current.add(sideTab.session.id);
+      setSideTabs((tabs) => tabs.filter((tab) => tab.id !== tabId));
+      void fetch(`/api/sessions/${encodeURIComponent(sideTab.session.id)}/side`, { method: "DELETE" })
+        .finally(() => setRefreshKey((key) => key + 1));
+    } else {
+      setFileTabs((prev) => prev.filter((tab) => tab.id !== tabId));
+    }
     setActiveFileTabId((cur) => {
       if (cur !== tabId) return cur;
-      const remaining = fileTabs.filter((t) => t.id !== tabId);
-      return remaining.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? null;
+      const remaining = panelTabs.filter((tab) => tab.id !== tabId);
+      return remaining.at(-1)?.id ?? null;
     });
-  }, [fileTabs, terminalTabs]);
+    if (panelTabs.length <= 1) setRightPanelOpen(false);
+  }, [panelTabs, sideTabs, terminalTabs]);
 
   const handleViewFullHistory = useCallback(() => {
     if (!selectedSession) return;
@@ -1109,6 +1168,7 @@ export function AppShell() {
   }, [projectTrustBusy, projectTrustCwd]);
 
   const activeFileTab = fileTabs.find((tab) => tab.id === activeFileTabId) ?? null;
+  const activeSideTab = sideTabs.find((tab) => tab.id === activeFileTabId) ?? null;
   const activeCwdName = activeCwd ? getFileName(activeCwd) || activeCwd : null;
   const windowTitle = activeCwdName ? `${activeCwdName} - Pi Web` : "Pi Web";
 
@@ -2271,6 +2331,7 @@ export function AppShell() {
               onSessionCreated={handleSessionCreated}
               onSessionForked={handleSessionForked}
               onHandoffCreated={handleHandoffCreated}
+              onSideConversationRequested={handleSideConversationRequested}
               modelsRefreshKey={modelsRefreshKey}
               chatInputRef={chatInputRef}
               onBranchDataChange={handleBranchDataChange}
@@ -2405,7 +2466,26 @@ export function AppShell() {
 
         {/* Only the active viewer is mounted. Lightweight per-tab state is restored on activation. */}
         <div style={{ flex: 1, minHeight: 0, overflow: "hidden", paddingBottom: "env(safe-area-inset-bottom)" }}>
-          {activeFileTab?.filePath ? (
+          {activeSideTab?.session ? (
+            <ChatWindow
+              key={activeSideTab.session.id}
+              session={activeSideTab.session}
+              sessionRunning={runningSessionIds.has(activeSideTab.session.id)}
+              newSessionCwd={null}
+              newSessionProjectId={activeSideTab.session.projectId}
+              newSessionDraftKey={null}
+              onAgentEnd={handleAgentEnd}
+              onAttentionNeeded={handleAttentionNeeded}
+              modelsRefreshKey={modelsRefreshKey}
+              chatInputRef={sideChatInputRef}
+              onOpenFile={handleOpenLinkedFile}
+              onOpenSession={handleOpenSession}
+              soundEnabled={soundEnabled}
+              onSoundToggle={onSoundToggle}
+              playDoneSound={playDoneSound}
+              unlockAudio={unlockAudio}
+            />
+          ) : activeFileTab?.filePath ? (
             <FileViewer
               key={`${activeFileTab.id}:${activeFileTab.viewerRevision ?? 0}`}
               filePath={activeFileTab.filePath}

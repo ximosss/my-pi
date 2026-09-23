@@ -12,7 +12,8 @@ test("offers compact quoting controls and sends branch questions through the mai
   assert.match(chatSource, /onAskInNewChat\([\s\S]*?sourceSessionId,[\s\S]*?quotedSelection\.sourceEntryId/);
   assert.match(shellSource, /type: "fork_branch"/);
   assert.match(shellSource, /initialPrompt=\{pendingQuotePrompt\?\.sessionId === selectedSession\?\.id/);
-  assert.equal((shellSource.match(/<ChatWindow\b/g) ?? []).length, 1);
+  assert.equal((shellSource.match(/<ChatWindow\b/g) ?? []).length, 2);
+  assert.match(shellSource, /activeSideTab\?\.session/);
   assert.match(chatSource, /onInitialPromptConsumed\?\.\(\);\s*void handleSend\(initialPrompt\)/);
   assert.match(chatSource, /role=\{quoteInputOpen \? "dialog" : "toolbar"\}/);
 });

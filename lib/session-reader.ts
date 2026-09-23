@@ -151,7 +151,7 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
     const originSessionId = s.parentSessionPath ? pathToId.get(sessionPathKey(s.parentSessionPath)) : undefined;
     let subagent = null;
     let handoff = null;
-    if (s.parentSessionPath) {
+    if (s.parentSessionPath && !s.sideSourceSessionId) {
       try {
         const relationEntries = readSessionRelationEntries(s.path);
         subagent = readSubagentRun(relationEntries, s.id, s.path);
@@ -169,9 +169,11 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
       firstMessage: s.firstMessage || "(no messages)",
       parentSessionId: originSessionId,
       ...(s.projectId !== undefined ? { projectId: s.projectId } : {}),
-      ...(subagent
-        ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: subagent.status } }
-        : handoff
+      ...(s.sideSourceSessionId
+        ? { relation: { kind: "side" as const, sourceSessionId: s.sideSourceSessionId } }
+        : subagent
+          ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: subagent.status } }
+          : handoff
           ? { relation: { kind: "handoff" as const, sourceSessionId: handoff.peerSessionId } }
           : s.parentSessionPath
             ? { relation: { kind: "fork" as const, ...(originSessionId ? { originSessionId } : {}) } }
