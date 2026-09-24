@@ -11,7 +11,7 @@ test("subagent launch dialog uses effective profiles and existing runtime option
   assert.match(source, /Unknown or disabled subagent profile/);
   assert.match(source, /inheritContext/);
   assert.match(source, /runInBackground/);
-  assert.match(source, /fetch\("\/api\/subagents"/);
+  assert.match(source, /fetch\(`\/api\/subagents\?sessionId=/);
   assert.match(source, /background: "var\(--accent\)", color: "var\(--accent-contrast\)"/);
   assert.doesNotMatch(source, /background: "var\(--accent\)", color: "white"/);
 });

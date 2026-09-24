@@ -40,11 +40,11 @@ export function SubagentLaunchDialog({ open, parentSessionId, cwd, initialArgs, 
   const selectedProfile = useMemo(() => profiles.find((profile) => profile.name === profileName), [profileName, profiles]);
 
   useEffect(() => {
-    if (!open || !cwd) return;
+    if (!open || !cwd || !parentSessionId) return;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    void fetch(`/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}&effective=1`, {
+    void fetch(`/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}&effective=1&sessionId=${encodeURIComponent(parentSessionId)}`, {
       cache: "no-store",
       signal: controller.signal,
     }).then(async (response) => {
@@ -74,7 +74,7 @@ export function SubagentLaunchDialog({ open, parentSessionId, cwd, initialArgs, 
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [cwd, initialArgs, open]);
+  }, [cwd, initialArgs, open, parentSessionId]);
 
   useEffect(() => {
     if (!open || !parentSessionId) return;
@@ -100,7 +100,7 @@ export function SubagentLaunchDialog({ open, parentSessionId, cwd, initialArgs, 
     setSubmitting(true);
     setError(null);
     try {
-      const response = await fetch("/api/subagents", {
+      const response = await fetch(`/api/subagents?sessionId=${encodeURIComponent(parentSessionId)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

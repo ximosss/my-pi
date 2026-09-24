@@ -24,7 +24,7 @@ function remoteSessionApiRewrite(request: NextRequest): NextResponse | null {
     url.searchParams.set("sessionId", queryOrigin[2]);
     return NextResponse.rewrite(url);
   }
-  const match = request.nextUrl.pathname.match(/^\/api\/(agent|sessions)\/([^/]+)(\/.*)?$/);
+  const match = request.nextUrl.pathname.match(/^\/api\/(agent|sessions|subagents)\/([^/]+)(\/.*)?$/);
   if (!match) return null;
   let decoded: string;
   try { decoded = decodeURIComponent(match[2]); } catch { return null; }

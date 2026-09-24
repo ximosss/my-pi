@@ -14,7 +14,7 @@
 | Projects + Recents v1 | ✅ 完成 | Project 数据层、Session 归属、侧边栏、移动与安全 fork |
 | Project v1 试用与修整 | 🚧 进行中 | 已进入日常试用，持续处理 Sandbox 与 composer 等实际使用反馈 |
 | Handoff / Side / Goal / Subagent 工作流 | ✅ 完成 | Handoff、Side、Goal 与用户启动 Subagent 已实现；Handoff 已完成浏览器 E2E |
-| SSH connections | 🚧 进行中 | 已实现 SSH registry、隧道、握手和连接 UI；正在接入统一 Projects / Sessions |
+| SSH connections | 🚧 进行中 | 远端 Projects / Sessions 已接入统一 AppShell；正在补齐工作流审计、浏览器验收与断线恢复 |
 | 可选 Sandbox | ✅ 完成 | 功能实现完成；Linux Bubblewrap 与 macOS Seatbelt 均已实机验证 |
 | Idea radar 与定时日报 | ⬜ 未开始 | 定时任务、历史记录和通知 |
 | My pi 稳定版部署 | 🚧 进行中 | macOS launchd + Safari Web App 已接管默认端口，正在观察并补齐备份、回滚与 E2E |
@@ -154,8 +154,13 @@ b26bf3ad feat: fork chats into projects
 - [x] Connection 不自动导入内容；只有显式关联的远端 Project 写入本地 `remote-projects.json` 并显示在主侧边栏，不能单独关联 Session。
 - [x] 将显式关联 Project 的远端 Sessions 以 connection-qualified ID 合并到主侧边栏，不导入远端 Recents。
 - [x] 在主 AppShell 中创建、恢复和使用远端 Chat；Session API、Agent command、SSE、Explorer、Git/worktree 与 Terminal 按 Session origin 经 allowlist proxy 路由。
-- [ ] 将远端 approval UI、Sandbox、Handoff、Side、Goal 和 Subagent 完整接入主 AppShell。
+- [x] Session URL 或 `sessionId` 驱动的 Sandbox、Handoff、Side、Goal 与 approval 交互按远端 origin 代理；仍需浏览器实测完整流程。
+- [x] 修正 `/api/subagents/...` 控制请求：profile/launch 按 parent Session origin 路由，child 状态、steer、abort 与 resume 按 connection-qualified Session ID 路由，请求 JSON 在 relay 边界去除 origin qualifier。
+- [ ] 验证跨 origin Project 操作及尚未创建 Session 的远端 Project worktree composer，不得把本地 Project/link ID 直接发送到远端。
+- [ ] 明确远端 Chat 打开时 Models/Auth/Plugins/Skills 等全局 Settings 的 origin 语义；当前全局设置仍属于 Mac 本地控制面。
 - [ ] 增加 SSH 中断、host key 变化、运行中重连和多服务器 ID 冲突的浏览器 E2E。
+- [ ] 完成 Settings → Connections 与显式 Project 关联后的浏览器视觉/交互验收（含刷新、创建新 Chat 和窄窗口）；不得自动关联远端 Project。
+- [ ] 改进首次 host key onboarding、错误分类与指数退避/网络恢复重连；继续保持未知或变化的 host key fail-closed。
 
 ## 5. 可选 Sandbox
 
@@ -185,7 +190,11 @@ b26bf3ad feat: fork chats into projects
 - [x] 在独立目录使用生产构建，通过 launchd 常驻并仅监听 `127.0.0.1:30141`。
 - [x] 安装 Safari Web App；关闭窗口后服务继续运行，登录后由 launchd 自动恢复。
 - [x] 默认端口实例已切换为 My pi 生产服务，并完成 HTTP、launchd 与构建产物检查。
-- [x] 稳定版部署前再次执行依赖审计和完整回归（`npm audit` 0；1118 tests、TypeScript、ESLint passed）。
+- [x] `ximo_home_1` 已部署同一版本的生产服务（systemd user service，仅监听 `127.0.0.1:30141`），并通过 SSH tunnel 验证 handshake、Projects/Sessions、Bubblewrap 与 Codex usage。
+- [x] 为远端 systemd 服务配置权限为 `0600` 的专用 proxy environment file；当前为 shell 代理变量快照。
+- [x] 稳定版部署前再次执行依赖审计和完整回归（`npm audit` 0；1128 tests、TypeScript、ESLint passed）。
+- [ ] 决定是否为远端用户启用 systemd linger；当前 `Linger=no`，无人登录的主机重启后不会立即启动服务。
+- [ ] 为远端 proxy environment file 提供受控更新流程；代理地址变化后目前需手动重新生成并重启服务。
 - [ ] 为 Project 关键交互增加浏览器级 E2E 测试。
 - [ ] 增加 registry 和 Session membership 的备份/恢复说明。
 - [ ] 完善 My pi 中英文 README。
@@ -196,7 +205,7 @@ b26bf3ad feat: fork chats into projects
 ## 当前验证基线
 
 ```text
-完整测试：1128 passed
+完整测试：1129 passed
 TypeScript：passed
 ESLint：passed
 Linux Bubblewrap capability/API smoke test：passed
@@ -210,7 +219,7 @@ Git working tree：clean（写入本文件前）
 http://127.0.0.1:30141
 ```
 
-当前默认端口 `30141` 由 macOS launchd 管理的 My pi 生产构建提供；Safari Web App 已安装。
+当前默认端口 `30141` 由 macOS launchd 管理的 My pi 生产构建提供；Safari Web App 已安装。Mac 与 `ximo_home_1` 的生产部署均为 `2651468`。远端由 enabled/active 的 systemd user service 管理并仅监听 `127.0.0.1:30141`；旧 `30142` 开发服务已停止。远端当前 `Linger=no`。
 
 ## 不变原则
 

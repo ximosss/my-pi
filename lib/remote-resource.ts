@@ -54,3 +54,21 @@ export function transformRemoteSessionReferences(value: unknown, connectionId: s
     transformRemoteSessionReferences(childValue, connectionId, childKey),
   ]));
 }
+
+/** Remove this relay's origin qualifier before forwarding session-id fields to the remote server. */
+export function unwrapRemoteSessionReferences(value: unknown, connectionId: string, key = ""): unknown {
+  if (typeof value === "string") {
+    if (!/(?:^|_)session_?id$/i.test(key) && !/SessionId$/.test(key)) return value;
+    const origin = parseRemoteSessionId(value);
+    return origin?.connectionId.toLowerCase() === connectionId.toLowerCase() ? origin.sessionId : value;
+  }
+  if (Array.isArray(value)) {
+    const sessionIds = /sessionIds$/i.test(key);
+    return value.map((item) => unwrapRemoteSessionReferences(item, connectionId, sessionIds ? "sessionId" : ""));
+  }
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([childKey, childValue]) => [
+    childKey,
+    unwrapRemoteSessionReferences(childValue, connectionId, childKey),
+  ]));
+}

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { remoteFetch } from "@/lib/connection-manager";
 import { getConnection } from "@/lib/connections";
 import { isApiRequestAllowed } from "@/lib/request-security";
-import { transformRemoteSessionReferences } from "@/lib/remote-resource";
+import { transformRemoteSessionReferences, unwrapRemoteSessionReferences } from "@/lib/remote-resource";
 
 export const dynamic = "force-dynamic";
 
@@ -61,10 +61,24 @@ async function proxyRequest(req: Request, params: Promise<{ id: string; path: st
       if (value) headers.set(name, value);
     }
     const method = req.method.toUpperCase();
+    let body: BodyInit | undefined;
+    if (method !== "GET" && method !== "HEAD") {
+      const rawBody = await req.arrayBuffer();
+      if ((req.headers.get("content-type") ?? "").includes("application/json") && rawBody.byteLength > 0) {
+        try {
+          const json = JSON.parse(new TextDecoder().decode(rawBody));
+          body = JSON.stringify(unwrapRemoteSessionReferences(json, id));
+        } catch {
+          body = rawBody;
+        }
+      } else {
+        body = rawBody;
+      }
+    }
     const response = await remoteFetch(id, remotePath, {
       method,
       headers,
-      body: method === "GET" || method === "HEAD" ? undefined : await req.arrayBuffer(),
+      body,
       redirect: "manual",
     });
     if (method === "GET" && response.status === 404 && apiPath.length === 3
