@@ -110,7 +110,12 @@ const TOOL_PRESET_MAP: Record<ToolPresetLabel, ToolPreset> = {
   full: "full",
 };
 const COMPOSITION_END_ENTER_GRACE_MS = 100;
+const COMPACT_COMPOSER_MAX_WIDTH = 860;
 const TEXT_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+export function shouldUseCompactComposerLayout(width: number | null, isMobile: boolean): boolean {
+  return isMobile || (width !== null && width < COMPACT_COMPOSER_MAX_WIDTH);
+}
 const ANCHORED_MENU_GAP = 8;
 
 export function getUpwardMenuMaxHeight(menuBottom: number, visibleTop: number, gap = ANCHORED_MENU_GAP): number {
@@ -566,7 +571,7 @@ export function ModelScopeWarningBanner({ warnings }: { warnings?: string[] }) {
 
 export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   onSend, onAbort, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, modelScopeWarnings, onModelChange, modelSwitching,
-  onCompact, onAbortCompaction, isCompacting, compactError, compactResult, toolPreset, onToolPresetChange,
+  onAbortCompaction, isCompacting, compactError, compactResult, toolPreset, onToolPresetChange,
   sandbox, sandboxChanging = false, sandboxError, onSandboxChange,
   thinkingLevel, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
@@ -589,6 +594,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const [thinkingDropdownOpen, setThinkingDropdownOpen] = useState(false);
   const [sandboxDropdownOpen, setSandboxDropdownOpen] = useState(false);
   const [controlsMenuOpen, setControlsMenuOpen] = useState(false);
+  const [composerWidth, setComposerWidth] = useState<number | null>(null);
   const [attachedImages, setAttachedImages] = useState<AttachedImage[]>(() => (
     draftKey ? draftImagesToAttachedImages(getDraft(draftKey)?.images) : []
   ));
@@ -618,6 +624,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     ? skillDormancyState.values
     : {};
 
+  const composerRef = useRef<HTMLFieldSetElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const toolDropdownRef = useRef<HTMLDivElement>(null);
   const thinkingDropdownRef = useRef<HTMLDivElement>(null);
@@ -635,6 +642,30 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const historyItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const fileIndexMetaRef = useRef<{ cwd: string; fetchedAt: number } | null>(null);
   const fileIndexFetchingRef = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    const node = composerRef.current;
+    if (!node || compact) return;
+
+    const updateWidth = (width: number) => {
+      setComposerWidth((current) => current === width ? current : width);
+    };
+    const measure = () => updateWidth(Math.round(node.getBoundingClientRect().width));
+    measure();
+
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+
+    const observer = new ResizeObserver(() => {
+      measure();
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [compact]);
+  const compactComposerLayout = shouldUseCompactComposerLayout(composerWidth, isMobile);
+  const veryNarrowComposerLayout = composerWidth !== null && composerWidth < 420;
 
   useEffect(() => {
     setFileIndex(null);
@@ -1567,7 +1598,14 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     return thinkingLevelMap[lvl] ?? lvl;
   })();
   const rawToolPresetLabel = Object.entries(TOOL_PRESET_MAP).find(([, v]) => v === (toolPreset ?? "default"))?.[0] ?? "default";
-  const toolPresetLabel = rawToolPresetLabel === "chat-only" ? t("chat.chatOnly") : rawToolPresetLabel;
+  const toolPresetLabel = rawToolPresetLabel === "chat-only"
+    ? t("chat.chatOnly")
+    : rawToolPresetLabel === "default"
+      ? t("chat.toolPresetDefault")
+      : rawToolPresetLabel === "full"
+        ? t("chat.toolPresetFull")
+        : rawToolPresetLabel;
+  const sandboxDisplayLabel = sandbox ? t(`sandbox.shortMode.${sandbox.effective.mode}`) : "";
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -1593,13 +1631,14 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   }, []);
 
   useEffect(() => {
-    if (!isMobile) setControlsMenuOpen(false);
-  }, [isMobile]);
+    if (!isMobile || isCompacting) setControlsMenuOpen(false);
+  }, [isCompacting, isMobile]);
 
 
 
   return (
     <fieldset
+      ref={composerRef}
       disabled={builtinCommandPending}
       aria-busy={builtinCommandPending}
       style={{
@@ -1609,7 +1648,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         border: 0,
         background: "transparent",
         padding: compact ? 0 : "0 16px 8px",
-        paddingRight: compact ? 0 : isMobile ? 16 : 52, // desktop: 16px base + 36px for ChatMinimap alignment
+        paddingRight: compact ? 0 : compactComposerLayout ? 16 : 52, // wide desktop aligns with ChatMinimap; narrow split panes reclaim that space
         opacity: builtinCommandPending ? 0.5 : 1,
         transition: "opacity 0.15s",
       }}
@@ -2310,10 +2349,12 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
           gridTemplateColumns: isMobile ? "minmax(0, 1fr) auto" : undefined,
           alignItems: "center",
           gap: 6,
+          minWidth: 0,
+          maxWidth: "100%",
         }}>
 
           {/* LEFT: attach + model selector (idle) or steer/followup toggle (streaming) */}
-          <div style={{ flex: isMobile ? "1 1 auto" : "0 0 auto", minWidth: 0, display: "flex", alignItems: "center", gap: 2 }}>
+          <div style={{ flex: isMobile ? "1 1 auto" : compactComposerLayout ? "1 1 0" : "0 1 auto", minWidth: 0, maxWidth: "100%", display: "flex", alignItems: "center", gap: 2, overflow: "hidden" }}>
             <button
               onClick={() => fileInputRef.current?.click()}
              title={t("chat.attachImage")}
@@ -2358,22 +2399,23 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
           {!isMobile && model?.provider === "openai-codex" && <OpenAICodexUsageBadge />}
 
           {/* spacer */}
-          {!isMobile && <div style={{ flex: 1 }} />}
+          {!compactComposerLayout && <div style={{ flex: 1 }} />}
 
-          {/* RIGHT: thinking + tools preset + compact + sound (idle) | Stop + sound (streaming) */}
+          {/* RIGHT: direct controls when wide, one labeled menu when narrow. */}
           <div ref={controlsMenuRef} style={{
             flex: "0 0 auto",
+            minWidth: 0,
             display: "flex",
             alignItems: "center",
             justifyContent: "flex-end",
             position: "relative",
-            marginLeft: isMobile ? 0 : "auto",
+            marginLeft: "auto",
           }}>
-            {isMobile && (
+            {compactComposerLayout && !isCompacting && (
               <button
                 type="button"
-                 title={controlsMenuOpen ? undefined : t("chat.moreControls")}
-                 aria-label={t("chat.moreControls")}
+                 title={controlsMenuOpen ? undefined : t("chat.controls")}
+                 aria-label={t("chat.controls")}
                 aria-expanded={controlsMenuOpen}
                 aria-hidden={controlsMenuOpen || undefined}
                 tabIndex={controlsMenuOpen ? -1 : undefined}
@@ -2384,9 +2426,9 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  width: "100%",
+                  width: veryNarrowComposerLayout ? 32 : "auto",
                   height: 32,
-                  padding: "8px 10px",
+                  padding: veryNarrowComposerLayout ? 0 : "8px 10px",
                   background: "none",
                   border: "none",
                   borderRadius: 9,
@@ -2409,41 +2451,56 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                   e.currentTarget.style.color = "var(--text-muted)";
                 }}
               >
-                {t("chat.moreControls")}
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <line x1="4" y1="7" x2="20" y2="7" /><circle cx="9" cy="7" r="2" />
+                  <line x1="4" y1="17" x2="20" y2="17" /><circle cx="15" cy="17" r="2" />
+                </svg>
+                {!veryNarrowComposerLayout && <span style={{ marginLeft: 6 }}>{t("chat.controls")}</span>}
+              </button>
+            )}
+            {compactComposerLayout && isCompacting && onAbortCompaction && (
+              <button
+                type="button"
+                onClick={onAbortCompaction}
+                title={t("chat.stopCompaction")}
+                aria-label={t("chat.stopCompaction")}
+                style={{ display: "flex", alignItems: "center", gap: 6, height: 32, padding: "0 10px", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 9, background: "rgba(239,68,68,0.08)", color: "#ef4444", cursor: "pointer", fontSize: 12, whiteSpace: "nowrap" }}
+              >
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="2" y="2" width="6" height="6" rx="1" fill="currentColor" /></svg>
+                {!veryNarrowComposerLayout && t("chat.stopCompaction")}
               </button>
             )}
             <div style={{
-              display: isMobile ? (controlsMenuOpen ? "flex" : "none") : "flex",
-              alignItems: "center",
-              gap: isMobile ? 1 : 2,
-              ...(isMobile ? {
+              display: compactComposerLayout ? (controlsMenuOpen ? "flex" : "none") : "flex",
+              alignItems: compactComposerLayout ? "stretch" : "center",
+              gap: compactComposerLayout ? 2 : 2,
+              ...(compactComposerLayout ? {
                 position: "absolute",
                 right: 0,
-                bottom: 0,
+                bottom: "calc(100% + 6px)",
                 zIndex: 60,
-                padding: 1,
-                width: "max-content",
-                maxWidth: "calc(100vw - 32px)",
-                flexWrap: "nowrap",
-                justifyContent: "flex-end",
+                padding: 6,
+                width: 220,
+                maxWidth: "calc(100vw - 16px)",
+                flexDirection: "column" as const,
                 border: "1px solid color-mix(in srgb, var(--border) 72%, transparent)",
                 borderRadius: 10,
-                background: "color-mix(in srgb, var(--bg-panel) 92%, var(--bg))",
-                boxShadow: "0 8px 24px rgba(0,0,0,0.14)",
+                background: "color-mix(in srgb, var(--bg-panel) 96%, var(--bg))",
+                boxShadow: "0 -8px 24px rgba(0,0,0,0.14)",
                 backdropFilter: "blur(10px)",
               } : null),
             }}>
             {!isStreaming && onThinkingLevelChange && (
-              <div ref={thinkingDropdownRef} style={{ position: "relative" }}>
+              <div ref={thinkingDropdownRef} style={{ position: "relative", width: compactComposerLayout ? "100%" : undefined }}>
                 <button
                   onClick={() => !isStreaming && setThinkingDropdownOpen((v) => !v)}
                   disabled={isStreaming}
                    title={t("chat.changeReasoning", { level: thinkingDisplayLabel })}
                    aria-label={t("chat.changeReasoningLabel")}
                   style={{
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-                    padding: isMobile ? "0 6px" : "8px 12px",
-                    width: isMobile ? "auto" : undefined,
+                    display: "flex", alignItems: "center", justifyContent: compactComposerLayout ? "flex-start" : "center", gap: 5,
+                    padding: compactComposerLayout ? "0 8px" : "8px 12px",
+                    width: compactComposerLayout ? "100%" : undefined,
                     height: 32,
                     background: thinkingDropdownOpen ? "var(--bg-hover)" : "none",
                     border: "none",
@@ -2469,12 +2526,12 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                     <line x1="7" y1="18" x2="12" y2="18" />
                     <line x1="8" y1="21" x2="11" y2="21" />
                   </svg>
-                  {(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{thinkingDisplayLabel}</span>}
+                  {(!compactComposerLayout || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{t("chat.reasoning")}: {thinkingDisplayLabel}</span>}
                 </button>
                 {thinkingDropdownOpen && (
                   <div style={{
                     position: "absolute", bottom: "calc(100% + 6px)",
-                    ...(isMobile ? { left: 0 } : { right: 0 }),
+                    ...(compactComposerLayout ? { right: 0 } : isMobile ? { left: 0 } : { right: 0 }),
                     zIndex: 100, background: "var(--bg)", border: "1px solid var(--border)",
                     borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
                     overflow: "hidden", minWidth: 180,
@@ -2522,16 +2579,16 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
               </div>
             )}
             {!isStreaming && onToolPresetChange && (
-              <div ref={toolDropdownRef} style={{ position: "relative" }}>
+              <div ref={toolDropdownRef} style={{ position: "relative", width: compactComposerLayout ? "100%" : undefined }}>
                 <button
                   onClick={() => !isStreaming && setToolDropdownOpen((v) => !v)}
                   disabled={isStreaming}
                   title={t("chat.changeToolPreset") + `: ${toolPresetLabel}`}
                   aria-label={t("chat.changeToolPreset")}
                   style={{
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-                    padding: isMobile ? "0 6px" : "8px 12px",
-                    width: isMobile ? "auto" : undefined,
+                    display: "flex", alignItems: "center", justifyContent: compactComposerLayout ? "flex-start" : "center", gap: 5,
+                    padding: compactComposerLayout ? "0 8px" : "8px 12px",
+                    width: compactComposerLayout ? "100%" : undefined,
                     height: 32,
                     background: toolDropdownOpen ? "var(--bg-hover)" : "none",
                     border: "none",
@@ -2555,14 +2612,14 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
                   </svg>
-                  {(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{toolPresetLabel}</span>}
+                  {(!compactComposerLayout || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{t("chat.tools")}: {toolPresetLabel}</span>}
                 </button>
                 {toolDropdownOpen && (
                   <div style={{
                     position: "absolute",
                     bottom: "calc(100% + 6px)",
-                    right: isMobile ? undefined : 0,
-                    left: isMobile ? 0 : undefined,
+                    right: compactComposerLayout || !isMobile ? 0 : undefined,
+                    left: compactComposerLayout || !isMobile ? undefined : 0,
                     zIndex: 100, background: "var(--bg)", border: "1px solid var(--border)",
                     borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
                     overflow: "hidden", minWidth: 120,
@@ -2606,7 +2663,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
             )}
 
             {!isStreaming && onSandboxChange && sandbox && (
-              <div ref={sandboxDropdownRef} style={{ position: "relative" }}>
+              <div ref={sandboxDropdownRef} style={{ position: "relative", width: compactComposerLayout ? "100%" : undefined }}>
                 <button
                   type="button"
                   aria-label={t("sandbox.chatOverride")}
@@ -2615,12 +2672,13 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                   title={sandboxError ?? t("sandbox.chatEffective", { mode: t(`sandbox.mode.${sandbox.effective.mode}`) })}
                   onClick={() => setSandboxDropdownOpen((open) => !open)}
                   style={{
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    width: 32, height: 32, padding: 0,
+                    display: "flex", alignItems: "center", justifyContent: compactComposerLayout ? "flex-start" : "center", gap: 5,
+                    width: compactComposerLayout ? "100%" : "auto", height: 32, padding: compactComposerLayout ? "0 8px" : "0 10px",
                     background: sandboxDropdownOpen ? "var(--bg-hover)" : "none",
                     border: "none", borderRadius: 9,
                     color: sandboxError ? "#ef4444" : sandbox.effective.mode === "off" ? "var(--text-muted)" : "var(--accent)",
                     cursor: sandboxChanging ? "wait" : "pointer",
+                    fontSize: 12,
                     opacity: sandboxChanging ? 0.55 : 1,
                     transition: "background 0.12s, color 0.12s",
                   }}
@@ -2635,11 +2693,12 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                     <path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z" />
                     <path d="m9 12 2 2 4-4" />
                   </svg>
+                  <span style={{ whiteSpace: "nowrap" }}>{t("chat.sandbox")}: {sandboxDisplayLabel}</span>
                 </button>
                 {sandboxDropdownOpen && (
                   <div style={{
                     position: "absolute", bottom: "calc(100% + 6px)",
-                    right: isMobile ? undefined : 0, left: isMobile ? 0 : undefined,
+                    right: compactComposerLayout || !isMobile ? 0 : undefined, left: compactComposerLayout || !isMobile ? undefined : 0,
                     zIndex: 100, minWidth: 190,
                     background: "var(--bg)", border: "1px solid var(--border)",
                     borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
@@ -2681,49 +2740,31 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
               </div>
             )}
 
-            {!isStreaming && onCompact && (
-              <div>
-                <button
-                  onClick={isCompacting ? onAbortCompaction : onCompact}
-                  disabled={isStreaming && !isCompacting}
-                  style={{
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-                    padding: isMobile ? "0 6px" : "8px 12px",
-                    width: isMobile ? "auto" : undefined,
-                    height: 32,
-                    background: isCompacting ? "rgba(239,68,68,0.08)" : "none",
-                    border: "none",
-                    borderRadius: 9,
-                    color: isCompacting ? "#ef4444" : "var(--text-muted)",
-                    cursor: (isStreaming && !isCompacting) ? "not-allowed" : "pointer",
-                    fontSize: 12, opacity: (isStreaming && !isCompacting) ? 0.5 : 1,
-                    transition: "background 0.12s, color 0.12s",
-                  }}
-                  onMouseEnter={(e) => {
-                    if (isStreaming && !isCompacting) return;
-                    e.currentTarget.style.background = isCompacting ? "rgba(239,68,68,0.16)" : "var(--bg-hover)";
-                    e.currentTarget.style.color = isCompacting ? "#ef4444" : "var(--text)";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = isCompacting ? "rgba(239,68,68,0.08)" : "none";
-                    e.currentTarget.style.color = isCompacting ? "#ef4444" : "var(--text-muted)";
-                  }}
-                   title={isCompacting ? t("chat.stopCompaction") : t("chat.compactContext")}
-                   aria-label={isCompacting ? t("chat.stopCompaction") : t("chat.compactContext")}
-                >
-                  {isCompacting ? (
-                    <><svg width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="2" y="2" width="6" height="6" rx="1" fill="currentColor" /></svg>{(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{t("chat.compacting")}</span>}</>
-                  ) : (
-                    <><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="4 14 10 14 10 20" /><polyline points="20 10 14 10 14 4" />
-                      <line x1="10" y1="14" x2="3" y2="21" /><line x1="21" y1="3" x2="14" y2="10" />
-                    </svg>{(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{t("chat.compact")}</span>}</>
-                  )}
-                </button>
-              </div>
+            {!compactComposerLayout && isCompacting && onAbortCompaction && (
+              <button
+                onClick={onAbortCompaction}
+                title={t("chat.stopCompaction")}
+                aria-label={t("chat.stopCompaction")}
+                style={{
+                  display: "flex", alignItems: "center", gap: 6,
+                  width: compactComposerLayout ? "100%" : undefined,
+                  padding: "8px 12px",
+                  height: 32,
+                  background: "rgba(239,68,68,0.08)",
+                  border: "1px solid rgba(239,68,68,0.3)",
+                  borderRadius: 9,
+                  color: "#ef4444",
+                  cursor: "pointer",
+                  fontSize: 12,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="2" y="2" width="6" height="6" rx="1" fill="currentColor" /></svg>
+                {t("chat.stopCompaction")}
+              </button>
             )}
 
-            {isStreaming && (
+            {isStreaming && !isCompacting && (
               <button
                 onClick={onAbort}
                  title={t("chat.stopAgent")}
@@ -2756,15 +2797,16 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                  title={soundEnabled ? t("chat.disableSound") : t("chat.enableSound")}
                  aria-label={soundEnabled ? t("chat.disableSound") : t("chat.enableSound")}
                 style={{
-                  display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-                  width: isMobile ? 32 : 32,
+                  display: "flex", alignItems: "center", justifyContent: compactComposerLayout ? "flex-start" : "center", gap: 5,
+                  width: compactComposerLayout ? "100%" : 32,
                   height: 32,
-                  padding: 0,
+                  padding: compactComposerLayout ? "0 8px" : 0,
                   background: "none",
                   border: "none",
                   borderRadius: 9,
                   color: soundEnabled ? "var(--text-muted)" : "var(--text-dim)",
                   cursor: "pointer",
+                  fontSize: 12,
                   opacity: soundEnabled ? 1 : 0.55,
                   transition: "background 0.12s, color 0.12s, opacity 0.12s",
                 }}
@@ -2792,46 +2834,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                     <line x1="17" y1="9" x2="23" y2="15" />
                   </svg>
                 )}
-              </button>
-            )}
-            {isMobile && controlsMenuOpen && (
-              <button
-                type="button"
-                 title={t("chat.collapseControls")}
-                 aria-label={t("chat.collapseControls")}
-                aria-expanded={true}
-                onClick={() => {
-                  setToolDropdownOpen(false);
-                  setThinkingDropdownOpen(false);
-                  setControlsMenuOpen(false);
-                }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: 36,
-                  height: 32,
-                  padding: 0,
-                  marginLeft: 0,
-                  background: "var(--bg-hover)",
-                  border: "none",
-                  borderLeft: "1px solid color-mix(in srgb, var(--border) 72%, transparent)",
-                  borderRadius: "0 9px 9px 0",
-                  color: "var(--text)",
-                  cursor: "pointer",
-                  transition: "background 0.12s, color 0.12s",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "var(--bg-selected)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "var(--bg-hover)";
-                }}
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
+                {compactComposerLayout && controlsMenuOpen && <span style={{ whiteSpace: "nowrap" }}>{t("chat.sound")}: {t(soundEnabled ? "chat.on" : "chat.off")}</span>}
               </button>
             )}
             </div>

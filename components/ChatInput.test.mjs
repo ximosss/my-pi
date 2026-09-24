@@ -11,7 +11,7 @@ const jiti = createJiti(import.meta.url, {
 });
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, canClearBuiltinCommandInput, canRestoreUserMessage, canRunBuiltinSlashCommandWhileStreaming, compressImageFile, cycleListIndex, filterModelOptions, getUpwardMenuMaxHeight, getUserMessageText, getUserMessageDraftImages, isBuiltinSlashCommandAvailable, isExactSlashCommand, modelSupportsImageInput, replaceLinksWithMarkdown, shouldCompressImageFile } = await jiti.import("./ChatInput.tsx");
+const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, canClearBuiltinCommandInput, canRestoreUserMessage, canRunBuiltinSlashCommandWhileStreaming, compressImageFile, cycleListIndex, filterModelOptions, getUpwardMenuMaxHeight, getUserMessageText, getUserMessageDraftImages, isBuiltinSlashCommandAvailable, isExactSlashCommand, modelSupportsImageInput, replaceLinksWithMarkdown, shouldCompressImageFile, shouldUseCompactComposerLayout } = await jiti.import("./ChatInput.tsx");
 const { ModelSelector } = await jiti.import("./ModelSelector.tsx");
 const { clearDraft, getDraft, mergeRestoredSubmissionDraft, mergeRestoredSubmissionText, rekeyDraft, setDraft } = await jiti.import("@/lib/draft-store.ts");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
@@ -253,7 +253,7 @@ test("renders the read-only tool preset as the active selection", () => {
   );
 
   assert.match(html, /title="Change tool preset: read-only"/);
-  assert.match(html, />read-only<\/span>/);
+  assert.match(html, />Tools: read-only<\/span>/);
 });
 
 test("renders the empty tool preset as Chat only", () => {
@@ -272,7 +272,37 @@ test("renders the empty tool preset as Chat only", () => {
   );
 
   assert.match(html, /title="Change tool preset: Chat only"/);
-  assert.match(html, />Chat only<\/span>/);
+  assert.match(html, />Tools: Chat only<\/span>/);
+});
+
+test("switches composer controls based on the composer width rather than only the viewport", () => {
+  assert.equal(shouldUseCompactComposerLayout(null, false), false);
+  assert.equal(shouldUseCompactComposerLayout(860, false), false);
+  assert.equal(shouldUseCompactComposerLayout(859, false), true);
+  assert.equal(shouldUseCompactComposerLayout(900, true), true);
+});
+
+test("keeps compaction command-only while preserving a transient stop action", () => {
+  const idleHtml = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {},
+      onAbort() {},
+      onCompact() {},
+      isStreaming: false,
+    })),
+  );
+  assert.doesNotMatch(idleHtml, />Compact<\/button>/);
+
+  const activeHtml = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {},
+      onAbort() {},
+      onAbortCompaction() {},
+      isCompacting: true,
+      isStreaming: true,
+    })),
+  );
+  assert.match(activeHtml, />Stop compaction<\/button>/);
 });
 
 test("renders the compact composer with the standard Send button and no session controls", () => {
@@ -484,7 +514,7 @@ test("locks built-in command submission until it settles", async () => {
   callback.resolve({ handled: true });
   assert.equal(await first, true);
   assert.deepEqual(callback.pendingStates, [true, false]);
-  assert.match(sourceText, /<fieldset\s+disabled=\{builtinCommandPending\}\s+aria-busy=\{builtinCommandPending\}/);
+  assert.match(sourceText, /<fieldset[\s\S]*?disabled=\{builtinCommandPending\}\s+aria-busy=\{builtinCommandPending\}/);
 });
 
 test("shows persisted-session workflow commands only for an existing idle session", () => {
