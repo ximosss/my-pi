@@ -105,6 +105,7 @@ npx @agegr/pi-web@latest
 - **共享配置**：模型面板使用 pi 的模型、设置和凭据存储，因此两种界面都能看到相关更改。
 - **文件访问边界**：文件浏览器仅能访问在 Pi Web 中选择过的工作目录，以及它已识别的项目或会话根目录；它不是通用的文件系统浏览器。
 - **Git worktree**：切换器何时显示、如何创建 worktree，以及删除会产生什么影响，见 [Pi Web 里的 Worktree](./docs/worktrees.zh-CN.md)。
+- **SSH Connections**：通过 SSH 私有隧道使用远端 My pi、Project 和 Session，见 [通过 SSH 使用远端 My pi](./docs/connections.zh-CN.md)。
 
 ## 开发
 

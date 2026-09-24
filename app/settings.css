@@ -396,6 +396,154 @@
   line-height: 1.35;
 }
 
+.remote-app-shell {
+  display: flex;
+  width: 100%;
+  height: 100dvh;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.remote-connection-bar {
+  display: flex;
+  height: 30px;
+  flex: 0 0 30px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.remote-connection-bar strong { color: var(--text-muted); }
+.remote-connection-bar form { margin-left: auto; }
+.remote-connection-bar button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+}
+.remote-app-content { --app-viewport-height: calc(100dvh - 30px); min-height: 0; flex: 1; }
+.remote-app-content > * { height: 100%; }
+
+.connections-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 10px 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.connections-sidebar-text small,
+.config-sidebar-text small {
+  display: block;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
+.connections-status-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+
+.connections-status-dot.is-connected { background: #22c55e; }
+.connections-status-dot.is-connecting { background: #eab308; }
+.connections-status-dot.is-error { background: #ef4444; }
+
+.connections-status {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.connections-status.is-connected { color: #16a34a; }
+.connections-status.is-error { color: #dc2626; }
+
+.connections-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.connections-form-grid input,
+.connections-project-add input {
+  min-width: 0;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.connections-form-grid input:focus,
+.connections-project-add input:focus {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.connections-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.connections-handshake {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.connections-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.connections-project-list > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.connections-project-list code {
+  overflow: hidden;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connections-project-add {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.5fr) minmax(180px, 1fr) auto;
+  gap: 7px;
+}
+
 .config-empty-state {
   display: grid;
   flex: 1;
@@ -1181,6 +1329,15 @@
 
   .settings-section-tabs {
     display: none;
+  }
+
+  .connections-form-grid,
+  .connections-project-add {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .remote-connection-bar {
+    padding: 0 8px;
   }
 
   .settings-mobile-section-picker {

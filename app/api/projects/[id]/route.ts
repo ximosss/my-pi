@@ -7,6 +7,7 @@ import { destroyRpcSessionsForProject, hasBusyRpcSessionForProject } from "@/lib
 import { killTerminalsWithinRoots } from "@/lib/terminal-manager";
 import { resolve } from "node:path";
 import { detectSandboxCapability } from "@/lib/sandbox/backend";
+import { getRemoteProject, unlinkRemoteProject, updateRemoteProject } from "@/lib/remote-projects";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,16 @@ export async function PATCH(req: Request, { params }: RouteContext) {
   if (!isProjectId(id)) return NextResponse.json({ error: "Invalid project id" }, { status: 400 });
   try {
     const body = await req.json() as { name?: unknown; pinned?: unknown; primaryRoot?: unknown; sandbox?: unknown };
+    const remote = getRemoteProject(id);
+    if (remote) {
+      if (body.primaryRoot !== undefined || body.sandbox !== undefined) {
+        return NextResponse.json({ error: "Remote Project roots and Sandbox are managed by the remote My pi" }, { status: 400 });
+      }
+      const project = updateRemoteProject(id, body);
+      return NextResponse.json({ project: project ? {
+        ...project, additionalRoots: [], sandbox: { mode: "off", network: false }, remote: true,
+      } : null });
+    }
     if (body.name === undefined && body.pinned === undefined && body.primaryRoot === undefined && body.sandbox === undefined) {
       return NextResponse.json({ error: "No project changes were provided" }, { status: 400 });
     }
@@ -67,6 +78,8 @@ export async function DELETE(req: Request, { params }: RouteContext) {
   const { id } = await params;
   if (!isProjectId(id)) return NextResponse.json({ error: "Invalid project id" }, { status: 400 });
   try {
+    const remote = unlinkRemoteProject(id);
+    if (remote) return NextResponse.json({ removed: remote, chatsDeleted: 0 });
     const project = deleteProject(id);
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
     invalidateAllowedFileRootsCache();

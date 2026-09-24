@@ -15,6 +15,30 @@ import {
   NONCE_REQUEST_HEADER,
 } from "@/lib/response-security";
 
+function remoteConnectionFromReferer(request: NextRequest): string | null {
+  if (!request.nextUrl.pathname.startsWith("/api/")
+    || ["/api/connections", "/api/remote", "/api/web-auth", "/api/push", "/api/app-update"].some((path) => (
+      request.nextUrl.pathname === path || request.nextUrl.pathname.startsWith(`${path}/`)
+    ))) return null;
+  const referer = request.headers.get("referer");
+  if (!referer) return null;
+  try {
+    const url = new URL(referer);
+    if (url.origin !== request.nextUrl.origin) return null;
+    return url.pathname.match(/^\/remote\/([0-9a-f-]+)(?:\/|$)/i)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function nextApiResponse(request: NextRequest): NextResponse {
+  const connectionId = remoteConnectionFromReferer(request);
+  if (!connectionId) return NextResponse.next();
+  const url = request.nextUrl.clone();
+  url.pathname = `/api/connections/${connectionId}/proxy${request.nextUrl.pathname}`;
+  return NextResponse.rewrite(url);
+}
+
 function nextPageResponse(request: NextRequest): NextResponse {
   const nonce = createRequestNonce();
   const requestHeaders = new Headers(request.headers);
@@ -50,7 +74,7 @@ export function proxy(request: NextRequest) {
     if (request.nextUrl.pathname === "/login") {
       return NextResponse.redirect(new URL("/", request.url));
     }
-    return isApiRequest ? NextResponse.next() : nextPageResponse(request);
+    return isApiRequest ? nextApiResponse(request) : nextPageResponse(request);
   }
 
   const authenticated = isValidWebSessionToken(request.cookies.get(PI_WEB_SESSION_COOKIE)?.value, password)
@@ -79,7 +103,7 @@ export function proxy(request: NextRequest) {
     });
   }
 
-  return isApiRequest ? NextResponse.next() : nextPageResponse(request);
+  return isApiRequest ? nextApiResponse(request) : nextPageResponse(request);
 }
 
-export const config = { matcher: ["/", "/login", "/api/:path*", "/_next/image"] };
+export const config = { matcher: ["/", "/remote/:path*", "/login", "/api/:path*", "/_next/image"] };

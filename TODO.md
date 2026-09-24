@@ -12,12 +12,12 @@
 | 本地控制面安全加固 | ✅ 完成 | localhost、CSP、认证保护、私有文件权限及依赖修复 |
 | 高风险操作审批守卫 | ✅ 完成 | 主智能体和内置 subagent 均强制接入，危险操作 fail-closed |
 | Projects + Recents v1 | ✅ 完成 | Project 数据层、Session 归属、侧边栏、移动与安全 fork |
-| Project v1 试用与修整 | 🚧 进行中 | 在 `127.0.0.1:30141` 保持测试实例并处理实际使用反馈 |
+| Project v1 试用与修整 | 🚧 进行中 | 已进入日常试用，持续处理 Sandbox 与 composer 等实际使用反馈 |
 | Handoff / Side / Goal / Subagent 工作流 | ✅ 完成 | Handoff、Side、Goal 与用户启动 Subagent 已实现；Handoff 已完成浏览器 E2E |
-| SSH connections | ⬜ 未开始 | 远程连接及连接管理 UI |
+| SSH connections | 🚧 进行中 | 已实现 SSH registry、隧道、握手和连接 UI；正在接入统一 Projects / Sessions |
 | 可选 Sandbox | ✅ 完成 | 功能实现完成；Linux Bubblewrap 与 macOS Seatbelt 均已实机验证 |
 | Idea radar 与定时日报 | ⬜ 未开始 | 定时任务、历史记录和通知 |
-| My pi 稳定版部署 | ⬜ 未开始 | 完成回归和迁移后再替换默认端口实例 |
+| My pi 稳定版部署 | 🚧 进行中 | macOS launchd + Safari Web App 已接管默认端口，正在观察并补齐备份、回滚与 E2E |
 
 ## 1. 安全基线
 
@@ -143,13 +143,19 @@ b26bf3ad feat: fork chats into projects
 
 ## 4. SSH connections
 
-- [ ] 设计私有 SSH connection registry。
-- [ ] 支持添加、编辑、测试和移除连接。
-- [ ] 不在浏览器或日志中暴露私钥和凭据。
-- [ ] 明确 host key 校验策略，默认拒绝不可信主机。
-- [ ] 支持在 SSH 工作区创建 Chat。
-- [ ] 将 approval guard 扩展到远程命令和远程文件操作。
-- [ ] 增加连接状态、断线和重连 UI。
+设计记录：`docs/adr/0008-ssh-remote-my-pi-connections.md`。远端运行完整 My pi backend，Mac 通过仅绑定回环地址的 OpenSSH tunnel 访问；Project 文件、Session、模型凭据、工具、Approval 和 Sandbox 均留在远端。
+
+- [x] 设计并实现私有 SSH connection registry（`0600`）。
+- [x] 支持添加、编辑、测试、连接、断开、重连和移除连接。
+- [x] 不在浏览器或日志中暴露私钥内容和凭据；复用 SSH config、SSH Agent 和可选 identity file。
+- [x] 使用 `BatchMode=yes` 与 `StrictHostKeyChecking=yes`，默认拒绝未知或变化的 host key。
+- [x] 增加版本化 remote handshake，并为尚无 handshake 的旧 My pi 提供受限 capability probe。
+- [x] 增加连接状态、错误、断线、重连、远端 Project 注册及打开远端 My pi 的 UI。
+- [x] Connection 不自动导入内容；只有显式关联的远端 Project 写入本地 `remote-projects.json` 并显示在主侧边栏，不能单独关联 Session。
+- [x] 点击主侧边栏中的 SSH Project 后，在远端 AppShell 创建、恢复和使用 Chat；Explorer、文件、Git/worktree、Terminal 与 SSE 均通过 allowlist proxy。
+- [ ] 在主侧边栏的远端 Project 下直接展开远端 Sessions（当前不导入远端 Recents，Sessions 在远端 AppShell 中显示）。
+- [ ] 将远端 approval UI、Sandbox、Handoff、Side、Goal 和 Subagent 完整接入主 AppShell。
+- [ ] 增加 SSH 中断、host key 变化、运行中重连和多服务器 ID 冲突的浏览器 E2E。
 
 ## 5. 可选 Sandbox
 
@@ -176,18 +182,21 @@ b26bf3ad feat: fork chats into projects
 
 ## 7. 发布与运维
 
+- [x] 在独立目录使用生产构建，通过 launchd 常驻并仅监听 `127.0.0.1:30141`。
+- [x] 安装 Safari Web App；关闭窗口后服务继续运行，登录后由 launchd 自动恢复。
+- [x] 默认端口实例已切换为 My pi 生产服务，并完成 HTTP、launchd 与构建产物检查。
+- [x] 稳定版部署前再次执行依赖审计和完整回归（`npm audit` 0；1118 tests、TypeScript、ESLint passed）。
 - [ ] 为 Project 关键交互增加浏览器级 E2E 测试。
 - [ ] 增加 registry 和 Session membership 的备份/恢复说明。
 - [ ] 完善 My pi 中英文 README。
-- [ ] 记录从原 pi-web 切换到 My pi 的启动和回滚步骤。
-- [ ] 稳定版部署前再次执行依赖审计和完整回归。
-- [ ] 确认 `PI_WEB_PASSWORD` 使用长随机密码。
-- [ ] 测试通过后再替换默认端口实例。
+- [ ] 补充从原 pi-web 切换到 My pi 的明确回滚步骤；现有 macOS 文档已覆盖安装、更新和服务管理。
+- [ ] 确认是否启用 `PI_WEB_PASSWORD`；如启用则使用长随机密码。当前仅监听回环地址且未配置密码。
+- [ ] 完成一段时间的默认端口日常使用观察后，将稳定版部署标记为完成。
 
 ## 当前验证基线
 
 ```text
-完整测试：1112 passed
+完整测试：1125 passed
 TypeScript：passed
 ESLint：passed
 Linux Bubblewrap capability/API smoke test：passed
@@ -195,13 +204,13 @@ macOS Seatbelt（macOS 15.6.1 arm64）实机验证：passed
 Git working tree：clean（写入本文件前）
 ```
 
-测试实例：
+当前实例：
 
 ```text
 http://127.0.0.1:30141
 ```
 
-当前 `my-pi` 测试实例使用默认端口 30141。
+当前默认端口 `30141` 由 macOS launchd 管理的 My pi 生产构建提供；Safari Web App 已安装。
 
 ## 不变原则
 

@@ -2,12 +2,21 @@ import { NextResponse } from "next/server";
 import { createProject, listProjects } from "@/lib/projects";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import { invalidateAllowedFileRootsCache } from "@/lib/allowed-roots";
+import { listRemoteProjects } from "@/lib/remote-projects";
+import { getSshConnectionStatus, publicConnectionStatus } from "@/lib/connection-manager";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    return NextResponse.json({ projects: listProjects() });
+    const remoteProjects = listRemoteProjects().map((project) => ({
+      ...project,
+      additionalRoots: [],
+      sandbox: { mode: "off" as const, network: false },
+      remote: true as const,
+      connectionStatus: publicConnectionStatus(getSshConnectionStatus(project.connectionId)),
+    }));
+    return NextResponse.json({ projects: [...listProjects(), ...remoteProjects] });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
   }

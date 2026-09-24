@@ -163,6 +163,9 @@ interface SidebarProject {
   pinned: boolean;
   createdAt: string;
   updatedAt: string;
+  remote?: boolean;
+  connectionId?: string;
+  connectionStatus?: { state?: string };
 }
 
 interface ValidatedProject {
@@ -973,6 +976,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   }, [makeTemporarySessionId, selectedCwd, onNewSession]);
 
   const handleNewProjectSession = useCallback((project: SidebarProject) => {
+    if (project.remote && project.connectionId) {
+      window.open(`/remote/${encodeURIComponent(project.connectionId)}?cwd=${encodeURIComponent(project.primaryRoot)}`, "_self");
+      return;
+    }
     setSelectedCwd(project.primaryRoot);
     onNewSession?.(makeTemporarySessionId(), project.primaryRoot, project.id);
   }, [makeTemporarySessionId, onNewSession]);
@@ -1923,6 +1930,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
                     <button
                       type="button"
                       onClick={() => {
+                        if (project.remote && project.connectionId) {
+                          window.open(`/remote/${encodeURIComponent(project.connectionId)}?cwd=${encodeURIComponent(project.primaryRoot)}`, "_self");
+                          return;
+                        }
                         setSelectedCwd(project.primaryRoot);
                         setExpandedProjectIds((current) => {
                           const next = new Set(current);
@@ -1933,9 +1944,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
                       title={project.primaryRoot}
                       style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 7, border: 0, background: "none", color: "var(--text)", cursor: "pointer", textAlign: "left", padding: "7px 4px", fontSize: 13 }}
                     >
-                      <span style={{ width: 12, color: "var(--text-dim)" }}>{expanded ? "⌄" : "›"}</span>
-                      <span aria-hidden="true">▱</span>
+                      <span style={{ width: 12, color: "var(--text-dim)" }}>{project.remote ? "↗" : expanded ? "⌄" : "›"}</span>
+                      <span aria-hidden="true">{project.remote ? "⌁" : "▱"}</span>
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{project.name}</span>
+                      {project.remote && <span title={project.connectionStatus?.state} style={{ width: 6, height: 6, flex: "0 0 auto", borderRadius: "50%", background: project.connectionStatus?.state === "connected" ? "#22c55e" : "var(--text-dim)" }} />}
                     </button>
                     <button type="button" onClick={() => handleNewProjectSession(project)} title={t("projects.newChat", { name: project.name })} aria-label={t("projects.newChat", { name: project.name })} style={{ border: 0, background: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 17, padding: "4px" }}>+</button>
                     <button type="button" onClick={() => setProjectMenuId((current) => current === project.id ? null : project.id)} title={t("projects.menu", { name: project.name })} aria-label={t("projects.menu", { name: project.name })} aria-expanded={projectMenuId === project.id} style={{ border: 0, background: projectMenuId === project.id ? "var(--bg-selected)" : "none", borderRadius: 5, color: "var(--text-dim)", cursor: "pointer", fontSize: 14, padding: "4px" }}>⋯</button>
@@ -1943,7 +1955,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
                       <div style={{ position: "absolute", zIndex: 80, top: 34, right: 6, width: 138, padding: 4, background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 7, boxShadow: "0 6px 20px rgba(0,0,0,0.18)" }}>
                         <button type="button" onClick={() => { setProjectMenuId(null); setProjectDialogError(null); setProjectDialog({ mode: "rename", project, initialName: project.name }); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{t("projects.rename")}</button>
                         <button type="button" onClick={() => { setProjectMenuId(null); void updateProject(project, { pinned: !project.pinned }).catch((pinError) => { setProjectDialogError(String(pinError)); setProjectDialog({ mode: "rename", project, initialName: project.name }); }); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{project.pinned ? t("projects.unpin") : t("projects.pin")}</button>
-                        <button type="button" onClick={() => { setProjectMenuId(null); setProjectDialogError(null); setSandboxProject(project); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{t("sandbox.menu")}</button>
+                        {!project.remote && <button type="button" onClick={() => { setProjectMenuId(null); setProjectDialogError(null); setSandboxProject(project); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{t("sandbox.menu")}</button>}
                         <div style={{ height: 1, margin: "3px 5px", background: "var(--border)" }} />
                         <button type="button" onClick={() => { setProjectMenuId(null); setProjectDialogError(null); setProjectDialog({ mode: "remove", project, initialName: project.name }); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "#f87171", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{t("projects.remove")}</button>
                       </div>
