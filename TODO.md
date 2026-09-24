@@ -12,10 +12,10 @@
 | 本地控制面安全加固 | ✅ 完成 | localhost、CSP、认证保护、私有文件权限及依赖修复 |
 | 高风险操作审批守卫 | ✅ 完成 | 主智能体和内置 subagent 均强制接入，危险操作 fail-closed |
 | Projects + Recents v1 | ✅ 完成 | Project 数据层、Session 归属、侧边栏、移动与安全 fork |
-| Project v1 试用与修整 | 🚧 进行中 | 在 `127.0.0.1:30142` 保持测试实例并处理实际使用反馈 |
+| Project v1 试用与修整 | 🚧 进行中 | 在 `127.0.0.1:30141` 保持测试实例并处理实际使用反馈 |
 | Handoff / Side / Goal / Subagent 工作流 | ✅ 完成 | Handoff、Side、Goal 与用户启动 Subagent 已实现；Handoff 已完成浏览器 E2E |
 | SSH connections | ⬜ 未开始 | 远程连接及连接管理 UI |
-| 可选 Sandbox | ✅ 已完成 | Linux Bubblewrap / macOS Seatbelt；Project 与 Chat 策略 |
+| 可选 Sandbox | 🚧 进行中 | 功能实现完成；Linux 已实测，待真实 macOS 验证 Seatbelt |
 | Idea radar 与定时日报 | ⬜ 未开始 | 定时任务、历史记录和通知 |
 | My pi 稳定版部署 | ⬜ 未开始 | 完成回归和迁移后再替换默认端口实例 |
 
@@ -89,7 +89,8 @@ b26bf3ad feat: fork chats into projects
 - [ ] 多根目录 Project；在 Sandbox 阶段统一设计。
 - [ ] 大量 Chat 的分段显示、按需加载或分组虚拟化。
 - [ ] 更完整的移动端专项测试。⏸ 当前阶段不考虑移动端。
-- [ ] Project 与 Sandbox 的目录映射。
+- [x] Project `primaryRoot` 与受管 worktree 的 Sandbox 目录映射。
+- [ ] Sandbox 支持任意 additional root 与外部 linked worktree。⏸ 当前版本 fail-closed，不自动暴露。
 
 ## 3. 下一阶段：Chat 工作流
 
@@ -159,8 +160,10 @@ b26bf3ad feat: fork chats into projects
 - [x] 与 Explorer、upload、terminal、Git、subagent 和 approval guard 整合。
 - [x] Sandbox 拒绝优先于 approval，approval 不能扩大 Sandbox 权限。
 - [x] policy 变更会重建 wrapper、关闭相关 terminal 并清理临时 backend 资源。
+- [x] Linux Bubblewrap shell、Terminal、Git/worktree 与 Explorer 路径已实机验证。
+- [ ] 在真实 macOS 上验证 Seatbelt：只读/写入、network off、Terminal PTY、Git/worktree、Unicode/引号路径与 cleanup。
 
-资源配额、容器 backend、自定义挂载和恶意第三方 extension 隔离不属于当前范围。
+资源配额、容器 backend、自定义挂载、任意 additional root 和恶意第三方 extension 隔离不属于当前版本范围。Package/plugin/skill 管理是用户主动 control-plane 操作，不受单个 Chat Sandbox 管辖。
 
 ## 6. Idea radar 与定时任务
 
@@ -184,20 +187,20 @@ b26bf3ad feat: fork chats into projects
 ## 当前验证基线
 
 ```text
-完整测试：1071 passed
+完整测试：1112 passed
 TypeScript：passed
 ESLint：passed
-Production build：passed
+Linux Bubblewrap capability/API smoke test：passed
 Git working tree：clean（写入本文件前）
 ```
 
 测试实例：
 
 ```text
-http://127.0.0.1:30142
+http://127.0.0.1:30141
 ```
 
-默认端口上的原 pi-web 保持不变。两个实例共享 `~/.pi/agent`，不要同时操作同一个运行中的 Chat。
+当前 `my-pi` 测试实例使用默认端口 30141。
 
 ## 不变原则
 
