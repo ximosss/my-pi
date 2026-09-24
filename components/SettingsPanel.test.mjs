@@ -12,6 +12,16 @@ const themeOptionsSource = await readFile(new URL("../lib/theme.ts", import.meta
 const enSource = await readFile(new URL("../lib/i18n/messages/en.ts", import.meta.url), "utf8");
 const zhSource = await readFile(new URL("../lib/i18n/messages/zh-CN.ts", import.meta.url), "utf8");
 const loginSource = await readFile(new URL("../app/login/page.tsx", import.meta.url), "utf8");
+const connectionsSource = await readFile(new URL("./ConnectionsConfig.tsx", import.meta.url), "utf8");
+
+test("keeps SSH connection setup focused and hides transport details by default", () => {
+  assert.match(connectionsSource, /connections-primary-fields/);
+  assert.match(connectionsSource, /connections-advanced-toggle/);
+  assert.match(connectionsSource, /advancedOpen && <div className="connections-advanced-panel">/);
+  assert.match(connectionsSource, /remotePort: ""/);
+  assert.doesNotMatch(connectionsSource, /blackwell-2/);
+  assert.match(connectionsSource, /connections\.addAndConnect/);
+});
 
 test("opens one settings panel from direct sidebar shortcuts", () => {
   assert.match(shellSource, /<SettingsPanel/);

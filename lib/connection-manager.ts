@@ -67,25 +67,53 @@ async function freeLoopbackPort(): Promise<number> {
   });
 }
 
-export function buildSshArgs(connection: SshConnection, localPort: number): string[] {
-  const target = connection.user ? `${connection.user}@${connection.host}` : connection.host;
+function sshTarget(connection: SshConnection): string {
+  return connection.user ? `${connection.user}@${connection.host}` : connection.host;
+}
+
+function sshConnectionArgs(connection: SshConnection): string[] {
   return [
-    "-N", "-T",
+    "-T",
+    "-o", "ExitOnForwardFailure=no",
+    "-o", "BatchMode=yes",
+    "-o", "StrictHostKeyChecking=yes",
+    "-o", "ConnectTimeout=10",
+    ...(connection.port === 22 ? [] : ["-p", String(connection.port)]),
+    ...(connection.identityFile ? ["-i", connection.identityFile] : []),
+  ];
+}
+
+export function buildSshArgs(connection: SshConnection, localPort: number): string[] {
+  return [
+    "-N",
+    ...sshConnectionArgs(connection),
     "-L", `127.0.0.1:${localPort}:127.0.0.1:${connection.remotePort}`,
     // Some SSH config aliases contain unrelated LocalForward entries. They may
     // already be owned by another SSH master; do not let those prevent this
     // dedicated My pi forward. Readiness probing still fails closed if our
     // requested loopback forward was not created.
-    "-o", "ExitOnForwardFailure=no",
-    "-o", "BatchMode=yes",
-    "-o", "StrictHostKeyChecking=yes",
-    "-o", "ConnectTimeout=10",
     "-o", "ServerAliveInterval=15",
     "-o", "ServerAliveCountMax=3",
-    ...(connection.port === 22 ? [] : ["-p", String(connection.port)]),
-    ...(connection.identityFile ? ["-i", connection.identityFile] : []),
-    target,
+    sshTarget(connection),
   ];
+}
+
+export async function discoverRemoteMyPiPort(connection: SshConnection): Promise<number | null> {
+  const command = "for p in 30141 30142 30143 30144 30145 30146 30147 30148 30149 30150; do if curl -fsS --max-time 1 http://127.0.0.1:$p/api/projects >/dev/null 2>&1; then printf '%s\\n' $p; exit 0; fi; done; exit 1";
+  return await new Promise((resolve) => {
+    const child = spawn("/usr/bin/ssh", [...sshConnectionArgs(connection), sshTarget(connection), command], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    let output = "";
+    const timer = setTimeout(() => child.kill("SIGTERM"), 15_000);
+    child.stdout.on("data", (chunk: Buffer) => { if (output.length < 32) output += chunk.toString("utf8"); });
+    child.once("error", () => { clearTimeout(timer); resolve(null); });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      const port = Number(output.trim().split(/\s+/)[0]);
+      resolve(code === 0 && Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null);
+    });
+  });
 }
 
 async function fetchHandshake(localPort: number, signal: AbortSignal): Promise<RemoteHandshake> {

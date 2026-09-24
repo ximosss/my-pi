@@ -41,7 +41,7 @@ interface Status {
 
 interface RemoteProject { id: string; name: string; primaryRoot: string; linkedProjectId?: string }
 
-const EMPTY_FORM = { name: "", host: "", user: "", port: "22", identityFile: "", remotePort: "30141", enabled: true };
+const EMPTY_FORM = { name: "", host: "", user: "", port: "22", identityFile: "", remotePort: "", enabled: true };
 
 export function ConnectionsConfig() {
   const { t } = useI18n();
@@ -54,6 +54,7 @@ export function ConnectionsConfig() {
   const [projects, setProjects] = useState<RemoteProject[]>([]);
   const [projectForm, setProjectForm] = useState({ name: "", primaryRoot: "" });
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const load = useCallback(async () => {
     const response = await fetch("/api/connections", { cache: "no-store" });
@@ -75,8 +76,10 @@ export function ConnectionsConfig() {
 
   useEffect(() => {
     setConfirmRemove(false);
-    if (selectedId === "new") setForm(EMPTY_FORM);
-    else if (selected) setForm({
+    if (selectedId === "new") {
+      setForm(EMPTY_FORM);
+      setAdvancedOpen(false);
+    } else if (selected) setForm({
       name: selected.name, host: selected.host, user: selected.user ?? "", port: String(selected.port),
       identityFile: selected.identityFile ?? "", remotePort: String(selected.remotePort), enabled: selected.enabled,
     });
@@ -101,7 +104,12 @@ export function ConnectionsConfig() {
       const response = await fetch(selected ? `/api/connections/${encodeURIComponent(selected.id)}` : "/api/connections", {
         method: selected ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, port: Number(form.port), remotePort: Number(form.remotePort) }),
+        body: JSON.stringify({
+          ...form,
+          name: form.name.trim() || form.host.trim(),
+          port: Number(form.port),
+          remotePort: form.remotePort.trim() ? Number(form.remotePort) : undefined,
+        }),
       });
       const data = await response.json() as { connection?: Connection; error?: string };
       if (!response.ok || !data.connection) throw new Error(data.error ?? `HTTP ${response.status}`);
@@ -183,7 +191,14 @@ export function ConnectionsConfig() {
         </ConfigSidebarList>
       </ConfigSidebar>
       <ConfigDetailStack>
-        {!selected && selectedId !== "new" ? <ConfigEmptyState>{t("connections.empty")}</ConfigEmptyState> : (
+        {!selected && selectedId !== "new" ? <ConfigEmptyState>
+          <div className="connections-empty-state">
+            <span className="connections-empty-icon" aria-hidden="true">⌁</span>
+            <strong>{t("connections.emptyTitle")}</strong>
+            <span>{t("connections.empty")}</span>
+            <ConfigButton onClick={() => setSelectedId("new")}>{t("connections.add")}</ConfigButton>
+          </div>
+        </ConfigEmptyState> : (
           <ConfigDetail>
             <ConfigDetailHeader>
               <ConfigDetailHeaderInfo>
@@ -195,16 +210,25 @@ export function ConnectionsConfig() {
                 {selected && <ConfigButton variant="secondary" disabled={busy} onClick={() => void action(status?.state === "connected" ? "reconnect" : "connect")}>{status?.state === "connected" ? t("connections.reconnect") : t("connections.connect")}</ConfigButton>}
               </ConfigDetailActions>
             </ConfigDetailHeader>
-            <ConfigSectionTitle>{t("connections.sshSettings")}</ConfigSectionTitle>
-            <div className="connections-form-grid">
-              <ConfigField label={t("connections.name")}><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></ConfigField>
-              <ConfigField label={t("connections.host")}><input value={form.host} onChange={(e) => setForm({ ...form, host: e.target.value })} placeholder="blackwell-2" /></ConfigField>
-              <ConfigField label={t("connections.user")}><input value={form.user} onChange={(e) => setForm({ ...form, user: e.target.value })} /></ConfigField>
-              <ConfigField label={t("connections.port")}><input inputMode="numeric" value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} /></ConfigField>
-              <ConfigField label={t("connections.identityFile")}><input value={form.identityFile} onChange={(e) => setForm({ ...form, identityFile: e.target.value })} placeholder="~/.ssh/config / SSH Agent" /></ConfigField>
-              <ConfigField label={t("connections.remotePort")}><input inputMode="numeric" value={form.remotePort} onChange={(e) => setForm({ ...form, remotePort: e.target.value })} /></ConfigField>
+            <div className="connections-editor">
+              <p className="connections-editor-description">{t("connections.description")}</p>
+              <div className="connections-primary-fields">
+                <ConfigField label={t("connections.host")}><input autoFocus={selectedId === "new"} value={form.host} onChange={(e) => setForm({ ...form, host: e.target.value })} placeholder="ximo_home_1" /></ConfigField>
+                <ConfigField label={t("connections.nameOptional")}><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={form.host || t("connections.namePlaceholder")} /></ConfigField>
+              </div>
+              <button type="button" className="connections-advanced-toggle" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((open) => !open)}>
+                <span>{advancedOpen ? "⌄" : "›"}</span>{t("connections.advanced")}
+              </button>
+              {advancedOpen && <div className="connections-advanced-panel">
+                <div className="connections-form-grid">
+                  <ConfigField label={t("connections.user")}><input value={form.user} onChange={(e) => setForm({ ...form, user: e.target.value })} /></ConfigField>
+                  <ConfigField label={t("connections.port")}><input inputMode="numeric" value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} /></ConfigField>
+                  <ConfigField label={t("connections.identityFile")}><input value={form.identityFile} onChange={(e) => setForm({ ...form, identityFile: e.target.value })} placeholder={t("connections.identityPlaceholder")} /></ConfigField>
+                  <ConfigField label={t("connections.remotePort")}><input inputMode="numeric" value={form.remotePort} onChange={(e) => setForm({ ...form, remotePort: e.target.value })} placeholder={t("connections.remotePortAuto")} /></ConfigField>
+                </div>
+                <div className="connections-switch-row"><span>{t("connections.autoConnect")}</span><ConfigSwitch checked={form.enabled} label={t("connections.autoConnect")} onChange={(enabled) => setForm({ ...form, enabled })} /></div>
+              </div>}
             </div>
-            <div className="connections-switch-row"><span>{t("connections.autoConnect")}</span><ConfigSwitch checked={form.enabled} label={t("connections.autoConnect")} onChange={(enabled) => setForm({ ...form, enabled })} /></div>
             {status?.handshake && <div className="connections-handshake">{status.handshake.hostname ?? selected?.host} · {status.handshake.platform ?? ""} · {status.handshake.legacy ? t("connections.legacy") : status.handshake.appVersion ?? "My pi"}</div>}
             {selected && status?.state === "connected" && <>
               <ConfigSectionTitle>{t("connections.remoteProjects")}</ConfigSectionTitle>
@@ -225,7 +249,7 @@ export function ConnectionsConfig() {
                 ? <><span className="config-status-error">{t("connections.removeConfirm", { name: selected.name })}</span><ConfigButton variant="danger" disabled={busy} onClick={() => void remove()}>{t("connections.remove")}</ConfigButton><ConfigButton variant="ghost" onClick={() => setConfirmRemove(false)}>×</ConfigButton></>
                 : <ConfigButton variant="danger" disabled={busy} onClick={() => setConfirmRemove(true)}>{t("connections.remove")}</ConfigButton>)}
               {selected && status?.state === "connected" && <ConfigButton variant="secondary" disabled={busy} onClick={() => void action("disconnect")}>{t("connections.disconnect")}</ConfigButton>}
-              <ConfigButton disabled={busy || !form.name || !form.host} onClick={() => void save()}>{t("common.save")}</ConfigButton>
+              <ConfigButton disabled={busy || !form.host.trim()} onClick={() => void save()}>{selected ? t("common.save") : t("connections.addAndConnect")}</ConfigButton>
             </ConfigFooter>
           </ConfigDetail>
         )}
