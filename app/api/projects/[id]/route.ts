@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
-import { deleteProject, isProjectId, updateProject } from "@/lib/projects";
+import { deleteProject, getProject, isProjectId, updateProject } from "@/lib/projects";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import { invalidateAllowedFileRootsCache } from "@/lib/allowed-roots";
+import { invalidateFileIndexCache } from "@/lib/file-index-cache";
+import { destroyRpcSessionsForProject, hasBusyRpcSessionForProject } from "@/lib/rpc-manager";
+import { killTerminalsWithinRoots } from "@/lib/terminal-manager";
+import { resolve } from "node:path";
+import { detectSandboxCapability } from "@/lib/sandbox/backend";
 
 export const dynamic = "force-dynamic";
 
@@ -13,13 +18,42 @@ export async function PATCH(req: Request, { params }: RouteContext) {
   const { id } = await params;
   if (!isProjectId(id)) return NextResponse.json({ error: "Invalid project id" }, { status: 400 });
   try {
-    const body = await req.json() as { name?: unknown; pinned?: unknown; primaryRoot?: unknown };
-    if (body.name === undefined && body.pinned === undefined && body.primaryRoot === undefined) {
+    const body = await req.json() as { name?: unknown; pinned?: unknown; primaryRoot?: unknown; sandbox?: unknown };
+    if (body.name === undefined && body.pinned === undefined && body.primaryRoot === undefined && body.sandbox === undefined) {
       return NextResponse.json({ error: "No project changes were provided" }, { status: 400 });
     }
+    const previous = getProject(id);
+    if (!previous) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    if (body.sandbox !== undefined && hasBusyRpcSessionForProject(id)) {
+      return NextResponse.json({ error: "Cannot change Sandbox while a Project Chat is running" }, { status: 409 });
+    }
+    if (
+      body.sandbox
+      && typeof body.sandbox === "object"
+      && !Array.isArray(body.sandbox)
+      && ((body.sandbox as { mode?: unknown }).mode === "read-only"
+        || (body.sandbox as { mode?: unknown }).mode === "workspace-write")
+    ) {
+      const capability = await detectSandboxCapability();
+      if (!capability.available) {
+        return NextResponse.json({
+          error: [capability.reason, capability.installHint].filter(Boolean).join(" ") || "Sandbox is unavailable",
+        }, { status: 409 });
+      }
+    }
+
     const project = updateProject(id, body);
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
     invalidateAllowedFileRootsCache();
+    if (body.sandbox !== undefined) {
+      await destroyRpcSessionsForProject(id);
+      killTerminalsWithinRoots(new Set([
+        previous.primaryRoot,
+        ...previous.additionalRoots,
+        `${resolve(previous.primaryRoot)}-worktrees`,
+      ]));
+      invalidateFileIndexCache();
+    }
     return NextResponse.json({ project });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

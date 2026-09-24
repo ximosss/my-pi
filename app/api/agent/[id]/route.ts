@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { resolveSessionPath } from "@/lib/session-reader";
-import { startRpcSession, getRpcSession, setRpcSessionTools } from "@/lib/rpc-manager";
+import { startRpcSession, getRpcSession, setRpcSessionSandbox, setRpcSessionTools } from "@/lib/rpc-manager";
+import { killTerminalsWithinRoots } from "@/lib/terminal-manager";
+import { sandboxReadRoots } from "@/lib/sandbox/policy";
+import { invalidateFileIndexCache } from "@/lib/file-index-cache";
 
 // POST /api/agent/[id] - Send a command to an existing session
 export async function POST(
@@ -25,10 +28,24 @@ export async function POST(
 
     // Fast path: already-running session
     const existing = getRpcSession(id);
-    if (body.type === "set_tools") {
+    if (body.type === "set_tools" || body.type === "set_sandbox") {
       const filePath = existing?.sessionFile || await resolveSessionPath(id) || undefined;
       if (!existing?.isAlive() && !filePath) {
         return NextResponse.json({ error: "Session not found" }, { status: 404 });
+      }
+      if (body.type === "set_sandbox") {
+        const changed = await setRpcSessionSandbox(id, filePath, body.override);
+        killTerminalsWithinRoots(sandboxReadRoots(changed.policy));
+        invalidateFileIndexCache();
+        return NextResponse.json({
+          success: true,
+          data: {
+            sessionId: changed.sessionId,
+            recreated: changed.recreated,
+            override: changed.override,
+            policy: changed.policy,
+          },
+        });
       }
       const changed = await setRpcSessionTools(id, filePath, toolNames);
       return NextResponse.json({

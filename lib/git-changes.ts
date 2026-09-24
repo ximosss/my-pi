@@ -1,25 +1,32 @@
-import { execFile } from "child_process";
 import fs from "fs";
 import path from "path";
-import { promisify } from "util";
 import { TEXT_PREVIEW_MAX_BYTES } from "./file-types";
 import type {
   GitFileDiffResponse,
   GitFileStatus,
   GitStatusResponse,
 } from "./git-types";
+import { execFileSandboxed } from "./sandbox/exec";
+import { SandboxUnavailableError } from "./sandbox/command";
+import type { SandboxPolicy } from "./sandbox/types";
 import {
   classifyGitStatus,
   parseGitPorcelainV1,
   type GitPorcelainEntry,
 } from "./git-status";
 
-const execFileAsync = promisify(execFile);
 const GIT_TIMEOUT_MS = 10_000;
 const GIT_STATUS_MAX_BUFFER = 8 * 1024 * 1024;
 
-async function git(cwd: string, args: string[], maxBuffer = GIT_STATUS_MAX_BUFFER): Promise<string> {
-  const { stdout } = await execFileAsync("git", ["-C", cwd, ...args], {
+async function git(
+  cwd: string,
+  args: string[],
+  policy: SandboxPolicy,
+  maxBuffer = GIT_STATUS_MAX_BUFFER,
+): Promise<string> {
+  const { stdout } = await execFileSandboxed("git", ["-C", cwd, ...args], {
+    cwd,
+    policy,
     timeout: GIT_TIMEOUT_MS,
     maxBuffer,
     env: { ...process.env, LC_ALL: "C" },
@@ -27,10 +34,11 @@ async function git(cwd: string, args: string[], maxBuffer = GIT_STATUS_MAX_BUFFE
   return stdout;
 }
 
-async function findRepositoryRoot(cwd: string): Promise<string | null> {
+async function findRepositoryRoot(cwd: string, policy: SandboxPolicy): Promise<string | null> {
   try {
-    return (await git(cwd, ["rev-parse", "--show-toplevel"])).trim() || null;
-  } catch {
+    return (await git(cwd, ["rev-parse", "--show-toplevel"], policy)).trim() || null;
+  } catch (error) {
+    if (error instanceof SandboxUnavailableError) throw error;
     return null;
   }
 }
@@ -44,19 +52,20 @@ function toGitPath(filePath: string): string {
   return filePath.split(path.sep).join("/");
 }
 
-async function readStatusEntries(repositoryRoot: string): Promise<GitPorcelainEntry[]> {
+async function readStatusEntries(repositoryRoot: string, policy: SandboxPolicy): Promise<GitPorcelainEntry[]> {
   const output = await git(repositoryRoot, [
     "status",
     "--porcelain=v1",
     "-z",
     "--untracked-files=all",
-  ]);
+  ], policy);
   return parseGitPorcelainV1(output);
 }
 
 async function readTrackedLineStats(
   repositoryRoot: string,
   cwd: string,
+  policy: SandboxPolicy,
 ): Promise<{ additions: number; deletions: number }> {
   const relativeCwd = toGitPath(path.relative(repositoryRoot, cwd));
   const pathspec = relativeCwd || ".";
@@ -69,7 +78,7 @@ async function readTrackedLineStats(
       "HEAD",
       "--",
       pathspec,
-    ]);
+    ], policy);
     let additions = 0;
     let deletions = 0;
     for (const line of output.split(/\r?\n/)) {
@@ -81,7 +90,8 @@ async function readTrackedLineStats(
       if (Number.isInteger(deletedCount)) deletions += deletedCount;
     }
     return { additions, deletions };
-  } catch {
+  } catch (error) {
+    if (error instanceof SandboxUnavailableError) throw error;
     return { additions: 0, deletions: 0 };
   }
 }
@@ -99,8 +109,11 @@ function countUntrackedTextLines(filePath: string): number {
   }
 }
 
-export async function getGitStatus(cwd: string): Promise<GitStatusResponse> {
-  const repositoryRoot = await findRepositoryRoot(cwd);
+export async function getGitStatus(
+  cwd: string,
+  policy: SandboxPolicy = { mode: "off", projectRoot: cwd, network: false },
+): Promise<GitStatusResponse> {
+  const repositoryRoot = await findRepositoryRoot(cwd, policy);
   if (!repositoryRoot) {
     return {
       isGitRepository: false,
@@ -112,8 +125,8 @@ export async function getGitStatus(cwd: string): Promise<GitStatusResponse> {
   }
 
   const [entries, trackedLineStats] = await Promise.all([
-    readStatusEntries(repositoryRoot),
-    readTrackedLineStats(repositoryRoot, cwd),
+    readStatusEntries(repositoryRoot, policy),
+    readTrackedLineStats(repositoryRoot, cwd, policy),
   ]);
   const files = entries.flatMap((entry): GitFileStatus[] => {
     const filePath = path.resolve(repositoryRoot, entry.path);
@@ -165,7 +178,8 @@ function createAddedFilePatch(gitPath: string, content: string): string {
 async function createTrackedFilePatch(
   repositoryRoot: string,
   relativePath: string,
-  originalPath?: string,
+  originalPath: string | undefined,
+  policy: SandboxPolicy,
 ): Promise<string | null> {
   const paths = originalPath && originalPath !== relativePath
     ? [originalPath, relativePath]
@@ -179,25 +193,30 @@ async function createTrackedFilePatch(
       "HEAD",
       "--",
       ...paths,
-    ], TEXT_PREVIEW_MAX_BYTES * 4);
-  } catch {
+    ], policy, TEXT_PREVIEW_MAX_BYTES * 4);
+  } catch (error) {
+    if (error instanceof SandboxUnavailableError) throw error;
     return null;
   }
 }
 
-export async function getGitFileDiff(cwd: string, filePath: string): Promise<GitFileDiffResponse> {
-  const repositoryRoot = await findRepositoryRoot(cwd);
+export async function getGitFileDiff(
+  cwd: string,
+  filePath: string,
+  policy: SandboxPolicy = { mode: "off", projectRoot: cwd, network: false },
+): Promise<GitFileDiffResponse> {
+  const repositoryRoot = await findRepositoryRoot(cwd, policy);
   if (!repositoryRoot || !isWithinPath(repositoryRoot, filePath)) return { supported: false };
 
   const resolvedFilePath = path.resolve(filePath);
   const relativePath = toGitPath(path.relative(repositoryRoot, resolvedFilePath));
-  const entries = await readStatusEntries(repositoryRoot);
+  const entries = await readStatusEntries(repositoryRoot, policy);
   const entry = entries.find((candidate) => candidate.path === relativePath);
   if (!entry) return { supported: false };
 
   const { status } = classifyGitStatus(entry);
   if (status === "deleted") {
-    const patch = await createTrackedFilePatch(repositoryRoot, relativePath, entry.originalPath);
+    const patch = await createTrackedFilePatch(repositoryRoot, relativePath, entry.originalPath, policy);
     if (!patch?.includes("\n@@ ")) return { supported: false };
     return { supported: true, status, patch };
   }
@@ -218,7 +237,7 @@ export async function getGitFileDiff(cwd: string, filePath: string): Promise<Git
   if (status === "untracked") {
     patch = createAddedFilePatch(relativePath, newContent);
   } else {
-    const trackedPatch = await createTrackedFilePatch(repositoryRoot, relativePath, entry.originalPath);
+    const trackedPatch = await createTrackedFilePatch(repositoryRoot, relativePath, entry.originalPath, policy);
     if (trackedPatch === null) {
       if (status !== "added") return { supported: false };
       patch = createAddedFilePatch(relativePath, newContent);

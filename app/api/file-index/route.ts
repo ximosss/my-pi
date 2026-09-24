@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { execFile } from "child_process";
-import { promisify } from "util";
 import fs from "fs";
 import path from "path";
 import {
@@ -10,8 +8,11 @@ import {
   isWindowsAbsolutePath,
 } from "@/lib/file-access";
 import { buildEntriesFromFiles, filterFileEntries, type FileIndexEntry } from "@/lib/file-fuzzy";
-
-const execFileAsync = promisify(execFile);
+import { execFileSandboxed } from "@/lib/sandbox/exec";
+import { SandboxUnavailableError } from "@/lib/sandbox/command";
+import { assertCanReadPath, SandboxPathError } from "@/lib/sandbox/path-policy";
+import { resolveRequestSandboxPolicy } from "@/lib/sandbox/request-policy";
+import type { SandboxPolicy } from "@/lib/sandbox/types";
 
 // Same skip lists as /api/files — only used for the non-git readdir fallback.
 // Git-tracked repos rely on .gitignore instead (matches the TUI's fd behavior).
@@ -59,25 +60,28 @@ function getIndexCache(): Map<string, CacheEntry> {
   return globalThis.__piFileIndexCache;
 }
 
-async function listWithGit(cwd: string): Promise<FileListing | null> {
+async function listWithGit(cwd: string, policy: SandboxPolicy): Promise<FileListing | null> {
   try {
-    const { stdout } = await execFileAsync(
+    const { stdout } = await execFileSandboxed(
       "git",
       ["-C", cwd, "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-      { timeout: 10_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, LC_ALL: "C" } },
+      { cwd, policy, timeout: 10_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, LC_ALL: "C" } },
     );
     const all = stdout.split("\0").filter(Boolean);
     if (all.length > GIT_HARD_CAP) {
       return { files: all.slice(0, GIT_HARD_CAP), hardTruncated: true };
     }
     return { files: all, hardTruncated: false };
-  } catch {
+  } catch (error) {
+    // Backend failures must never silently fall back to host filesystem work.
+    if (error instanceof SandboxUnavailableError) throw error;
     // Not a git repo (or git unavailable) — caller falls back to readdir walk.
     return null;
   }
 }
 
-function listWithWalk(cwd: string): FileListing {
+function listWithWalk(cwd: string, policy: SandboxPolicy): FileListing {
+  assertCanReadPath(policy, cwd);
   const files: string[] = [];
   // BFS so shallow files win when the cap truncates the listing.
   const queue: Array<{ abs: string; rel: string; depth: number }> = [{ abs: cwd, rel: "", depth: 0 }];
@@ -91,6 +95,13 @@ function listWithWalk(cwd: string): FileListing {
     }
     for (const d of dirents) {
       if (IGNORED_NAMES.has(d.name) || IGNORED_SUFFIXES.some((s) => d.name.endsWith(s))) continue;
+      const childPath = path.join(abs, d.name);
+      try {
+        assertCanReadPath(policy, childPath);
+      } catch (error) {
+        if (error instanceof SandboxPathError) continue;
+        throw error;
+      }
       const childRel = rel ? `${rel}/${d.name}` : d.name;
       if (d.isDirectory()) {
         if (depth + 1 <= MAX_WALK_DEPTH) {
@@ -121,6 +132,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "cwd must be an absolute path" }, { status: 400 });
     }
     const query = req.nextUrl.searchParams.get("q")?.slice(0, MAX_QUERY_LENGTH) ?? "";
+    const sessionId = req.nextUrl.searchParams.get("sessionId");
 
     const allowedRoots = await getAllowedFileRoots();
     if (!isFilePathAllowed(cwd, allowedRoots)) {
@@ -140,17 +152,21 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
 
+    const policy = await resolveRequestSandboxPolicy({ sessionId, scopePath: cwd });
+    assertCanReadPath(policy, cwd);
+
     const cache = getIndexCache();
     const now = Date.now();
-    let cached = cache.get(cwd);
+    const cacheKey = JSON.stringify([cwd, sessionId ?? "", policy]);
+    let cached = cache.get(cacheKey);
     if (!cached || cached.expiresAt <= now) {
-      const listing = (await listWithGit(cwd)) ?? listWithWalk(cwd);
+      const listing = (await listWithGit(cwd, policy)) ?? listWithWalk(cwd, policy);
       for (const [key, entry] of cache) {
         if (entry.expiresAt <= now) cache.delete(key);
       }
       if (cache.size >= CACHE_MAX_ENTRIES) cache.clear();
       cached = { listing, expiresAt: now + CACHE_TTL_MS };
-      cache.set(cwd, cached);
+      cache.set(cacheKey, cached);
     }
 
     if (query) {
@@ -164,6 +180,9 @@ export async function GET(req: NextRequest) {
       truncated: hardTruncated || files.length > MAX_FILES,
     });
   } catch (error) {
-    return NextResponse.json({ error: String(error) }, { status: 500 });
+    if (error instanceof SandboxPathError) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
+    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
   }
 }

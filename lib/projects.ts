@@ -5,12 +5,15 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { writePrivateFileAtomicSync } from "./atomic-file";
 import { projectIdentityKey } from "./project-identity";
 import { resolveProject } from "./worktree";
+import { DEFAULT_SANDBOX_SETTINGS, parseSandboxProjectSettings } from "./sandbox/policy";
+import type { SandboxProjectSettings } from "./sandbox/types";
 
 export interface MyPiProject {
   id: string;
   name: string;
   primaryRoot: string;
   additionalRoots: string[];
+  sandbox: SandboxProjectSettings;
   pinned: boolean;
   createdAt: string;
   updatedAt: string;
@@ -74,6 +77,7 @@ function parseProject(value: unknown): MyPiProject {
     name: validateName(raw.name),
     primaryRoot,
     additionalRoots,
+    sandbox: parseSandboxProjectSettings(raw.sandbox),
     pinned: raw.pinned,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
@@ -127,6 +131,7 @@ export function createProject(
     name: validateName(input.name),
     primaryRoot,
     additionalRoots: [],
+    sandbox: { ...DEFAULT_SANDBOX_SETTINGS },
     pinned: false,
     createdAt: now,
     updatedAt: now,
@@ -138,7 +143,7 @@ export function createProject(
 
 export function updateProject(
   id: string,
-  input: { name?: unknown; pinned?: unknown; primaryRoot?: unknown },
+  input: { name?: unknown; pinned?: unknown; primaryRoot?: unknown; sandbox?: unknown },
   registryPath = getProjectsPath(),
 ): MyPiProject | null {
   const registry = readProjectRegistry(registryPath);
@@ -154,6 +159,7 @@ export function updateProject(
     ...current,
     ...(input.name === undefined ? {} : { name: validateName(input.name) }),
     ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
+    ...(input.sandbox === undefined ? {} : { sandbox: parseSandboxProjectSettings(input.sandbox) }),
     primaryRoot,
     updatedAt: new Date().toISOString(),
   };

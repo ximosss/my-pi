@@ -75,6 +75,16 @@ My pi includes a host-level approval guard for agent tool calls. Ordinary reads 
 
 Approvals are scoped to an exact tool call and are never persisted across sessions. They reduce accidental damage but are not a sandbox; approved commands still run with the server user's permissions.
 
+### Optional Sandbox
+
+Sandbox is off by default. Open a Project's `…` menu and choose **Sandbox…** to select read-only or workspace-write access and optionally allow network access. An existing Chat can inherit the Project setting or select a stricter/different mode from its composer controls. Policy changes are rejected while the affected Chat is running and rebuild policy-bound runtimes; related terminals are closed.
+
+Linux uses Bubblewrap (`bwrap`). Install it with your distribution package manager, for example `sudo apt install bubblewrap` or `sudo dnf install bubblewrap`. macOS uses the system `/usr/bin/sandbox-exec`. Windows is not supported. Pi Web probes the backend before enabling Sandbox and fails closed when it is unavailable.
+
+Sandbox covers built-in shell/file tools, direct shell commands, terminals, Git/file-index/worktree operations, Explorer uploads, and built-in subagents. Package/plugin/skill administration is an explicit user-initiated control-plane operation and is not governed by a Chat Sandbox.
+
+> Sandbox protects built-in tools and commands. Third-party extensions execute in the Pi Web process and may not be fully isolated.
+
 ### HTTP Proxy
 
 Server-side model and API requests honor the standard `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` environment variables.

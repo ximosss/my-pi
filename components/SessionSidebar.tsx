@@ -13,6 +13,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { FileExplorer, type FileExplorerHandle } from "./FileExplorer";
 import { ProjectDialog } from "./ProjectDialog";
+import { SandboxSettingsDialog } from "./SandboxSettingsDialog";
 import { MoveChatDialog } from "./MoveChatDialog";
 import { SessionSearch } from "./SessionSearch";
 
@@ -158,6 +159,7 @@ interface SidebarProject {
   name: string;
   primaryRoot: string;
   additionalRoots: string[];
+  sandbox: { mode: "off" | "read-only" | "workspace-write"; network: boolean };
   pinned: boolean;
   createdAt: string;
   updatedAt: string;
@@ -404,6 +406,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   } | null>(null);
   const [projectDialogBusy, setProjectDialogBusy] = useState(false);
   const [projectDialogError, setProjectDialogError] = useState<string | null>(null);
+  const [sandboxProject, setSandboxProject] = useState<SidebarProject | null>(null);
   const [projectMenuId, setProjectMenuId] = useState<string | null>(null);
   const [moveChatSession, setMoveChatSession] = useState<SessionInfo | null>(null);
   const [moveChatBusy, setMoveChatBusy] = useState(false);
@@ -974,7 +977,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     onNewSession?.(makeTemporarySessionId(), project.primaryRoot, project.id);
   }, [makeTemporarySessionId, onNewSession]);
 
-  const updateProject = useCallback(async (project: SidebarProject, changes: { name?: string; pinned?: boolean }) => {
+  const updateProject = useCallback(async (project: SidebarProject, changes: { name?: string; pinned?: boolean; sandbox?: SidebarProject["sandbox"] }) => {
     const response = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -1186,6 +1189,30 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
           }}
           onSelect={(projectId) => void moveChat(projectId)}
           onFork={(projectId) => void forkChatIntoProject(projectId)}
+        />
+      )}
+      {sandboxProject && (
+        <SandboxSettingsDialog
+          projectName={sandboxProject.name}
+          initial={sandboxProject.sandbox}
+          busy={projectDialogBusy}
+          error={projectDialogError}
+          onCancel={() => {
+            if (projectDialogBusy) return;
+            setSandboxProject(null);
+            setProjectDialogError(null);
+          }}
+          onSubmit={(sandbox) => {
+            setProjectDialogBusy(true);
+            setProjectDialogError(null);
+            void updateProject(sandboxProject, { sandbox })
+              .then(() => {
+                window.dispatchEvent(new CustomEvent("pi-web:sandbox-changed"));
+                setSandboxProject(null);
+              })
+              .catch((cause) => setProjectDialogError(cause instanceof Error ? cause.message : String(cause)))
+              .finally(() => setProjectDialogBusy(false));
+          }}
         />
       )}
       {projectDialog && (
@@ -1916,6 +1943,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
                       <div style={{ position: "absolute", zIndex: 80, top: 34, right: 6, width: 138, padding: 4, background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 7, boxShadow: "0 6px 20px rgba(0,0,0,0.18)" }}>
                         <button type="button" onClick={() => { setProjectMenuId(null); setProjectDialogError(null); setProjectDialog({ mode: "rename", project, initialName: project.name }); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{t("projects.rename")}</button>
                         <button type="button" onClick={() => { setProjectMenuId(null); void updateProject(project, { pinned: !project.pinned }).catch((pinError) => { setProjectDialogError(String(pinError)); setProjectDialog({ mode: "rename", project, initialName: project.name }); }); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{project.pinned ? t("projects.unpin") : t("projects.pin")}</button>
+                        <button type="button" onClick={() => { setProjectMenuId(null); setProjectDialogError(null); setSandboxProject(project); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{t("sandbox.menu")}</button>
                         <div style={{ height: 1, margin: "3px 5px", background: "var(--border)" }} />
                         <button type="button" onClick={() => { setProjectMenuId(null); setProjectDialogError(null); setProjectDialog({ mode: "remove", project, initialName: project.name }); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "#f87171", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{t("projects.remove")}</button>
                       </div>
@@ -2077,6 +2105,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
               <FileExplorer
                 ref={fileExplorerRef}
                 cwd={selectedCwd ?? selectedCwdProp!}
+                sessionId={selectedSessionId}
                 onOpenFile={onOpenFile ?? (() => {})}
                 refreshKey={explorerKey}
                 onAtMention={onAtMention}

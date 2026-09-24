@@ -20,6 +20,7 @@ import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-prese
 import { getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type ToolPreset } from "@/lib/tool-presets";
 import type { SessionStatsInfo } from "@/lib/pi-types";
 import type { SessionGoal, SessionGoalAction } from "@/lib/session-goal";
+import type { SandboxOverride, SandboxPolicy } from "@/lib/sandbox/types";
 import { mergeSessionStats, type SessionFileStats } from "@/lib/session-stats";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { AgentEventConnection } from "@/lib/agent-event-connection";
@@ -82,6 +83,7 @@ type AgentStateResponse = {
   extensionStatuses?: ExtensionStatusItem[];
   extensionWidgets?: ExtensionWidgetItem[];
   queuedMessages?: { steering?: string[]; followUp?: string[] } | null;
+  sandbox?: { override: SandboxOverride; effective: SandboxPolicy };
 };
 
 export interface QueuedMessages {
@@ -314,6 +316,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [newSessionDefaultModel, setNewSessionDefaultModel] = useState<SelectedModel | null>(null);
   const [toolPreset, setToolPreset] = useState<ToolPreset>("default");
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelOption>("auto");
+  const [sandbox, setSandbox] = useState<{ override: SandboxOverride; effective: SandboxPolicy } | null>(null);
+  const [sandboxChanging, setSandboxChanging] = useState(false);
+  const [sandboxError, setSandboxError] = useState<string | null>(null);
   const [retryInfo, setRetryInfo] = useState<{ attempt: number; maxAttempts: number; errorMessage?: string } | null>(null);
   const [contextUsage, setContextUsage] = useState<{ percent: number | null; contextWindow: number; tokens: number | null } | null>(null);
   const [systemPrompt, setSystemPrompt] = useState<string | null>(null);
@@ -398,6 +403,30 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     if (!existingSessionId && (!isNew || sessionIdRef.current)) return;
     setToolPresetState(getPreferredToolPreset());
   }, [existingSessionId, isNew, setToolPresetState]);
+
+  useEffect(() => {
+    setSandboxError(null);
+    if (!existingSessionId) {
+      setSandbox(null);
+      return;
+    }
+    let active = true;
+    const loadSandbox = () => {
+      fetch(`/api/sessions/${encodeURIComponent(existingSessionId)}/sandbox`)
+        .then(async (response) => {
+          const body = await response.json() as { override?: SandboxOverride; effective?: SandboxPolicy; error?: string };
+          if (!response.ok || !body.override || !body.effective) throw new Error(body.error ?? `HTTP ${response.status}`);
+          if (active) setSandbox({ override: body.override, effective: body.effective });
+        })
+        .catch((cause) => { if (active) setSandboxError(cause instanceof Error ? cause.message : String(cause)); });
+    };
+    loadSandbox();
+    window.addEventListener("pi-web:sandbox-changed", loadSandbox);
+    return () => {
+      active = false;
+      window.removeEventListener("pi-web:sandbox-changed", loadSandbox);
+    };
+  }, [existingSessionId]);
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
     const container = scrollContainerRef.current;
@@ -530,6 +559,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (liveState.contextUsage !== undefined) setContextUsage(liveState.contextUsage ?? null);
           if (liveState.systemPrompt !== undefined) setSystemPrompt(liveState.systemPrompt ?? null);
           if (liveState.thinkingLevel !== undefined) setThinkingLevel((liveState.thinkingLevel as ThinkingLevelOption) ?? "auto");
+          if (liveState.sandbox !== undefined) setSandbox(liveState.sandbox);
           if (liveState.extensionStatuses !== undefined) setExtensionStatuses(liveState.extensionStatuses ?? []);
           if (liveState.extensionWidgets !== undefined) setExtensionWidgets(liveState.extensionWidgets ?? []);
           if (liveState.queuedMessages !== undefined) setQueuedMessages(normalizeQueuedMessages(liveState.queuedMessages));
@@ -2014,6 +2044,44 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
   }, [isNew]);
 
+  const handleSandboxChange = useCallback(async (override: SandboxOverride) => {
+    const sid = sessionIdRef.current;
+    if (!sid || agentRunningRef.current) return;
+    setSandboxChanging(true);
+    setSandboxError(null);
+    try {
+      if (override === "read-only" || override === "workspace-write") {
+        const capabilityResponse = await fetch("/api/sandbox/capability");
+        const capability = await capabilityResponse.json() as { available?: boolean; reason?: string; installHint?: string };
+        if (!capabilityResponse.ok || !capability.available) {
+          throw new Error([capability.reason, capability.installHint].filter(Boolean).join(" ") || "Sandbox is unavailable");
+        }
+      }
+      const result = await sendAgentCommand<{
+        sessionId?: string;
+        recreated?: boolean;
+        override: SandboxOverride;
+        policy: SandboxPolicy;
+      }>(sid, { type: "set_sandbox", override });
+      const activeSessionId = result.sessionId ?? sid;
+      cancelEventStreamGrace();
+      closeEvents();
+      sessionIdRef.current = activeSessionId;
+      if (sessionPropIdRef.current === activeSessionId) maintainEventsConnected(activeSessionId);
+      setSandbox({ override: result.override, effective: result.policy });
+      setSlashCommands([]);
+      setExtensionStatuses([]);
+      setExtensionWidgets([]);
+      await loadTools(activeSessionId);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setSandboxError(message);
+      throw cause;
+    } finally {
+      setSandboxChanging(false);
+    }
+  }, [cancelEventStreamGrace, closeEvents, loadTools, maintainEventsConnected]);
+
   const handleToolPresetChange = useCallback(async (preset: ToolPreset) => {
     const toolNames = getToolNamesForPreset(preset);
     setPreferredToolPreset(preset);
@@ -2142,6 +2210,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (agentState.state.contextUsage !== undefined) setContextUsage(agentState.state.contextUsage ?? null);
           if (agentState.state.systemPrompt !== undefined) setSystemPrompt(agentState.state.systemPrompt ?? null);
           if (agentState.state.thinkingLevel !== undefined) setThinkingLevel((agentState.state.thinkingLevel as ThinkingLevelOption) ?? "auto");
+          if (agentState.state.sandbox !== undefined) setSandbox(agentState.state.sandbox);
           if (agentState.state.extensionStatuses !== undefined) setExtensionStatuses(agentState.state.extensionStatuses ?? []);
           if (agentState.state.extensionWidgets !== undefined) setExtensionWidgets(agentState.state.extensionWidgets ?? []);
           if (agentState.state.queuedMessages !== undefined) setQueuedMessages(normalizeQueuedMessages(agentState.state.queuedMessages));
@@ -2290,6 +2359,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // State
     data, loading, error, activeLeafId, messages, activeToolResults, entryIds, historyCursor, hasEarlierMessages, streamState,
     agentRunning, modelNames, modelList, modelError, modelScopeWarnings, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
+    sandbox, sandboxChanging, sandboxError,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages, goal: data?.goal ?? null, updateSessionGoal,
@@ -2308,7 +2378,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     handleBuiltinSlashCommand,
     addNotice,
     setNoticePaused: setPausedNoticeId,
-    handleToolPresetChange, handleThinkingLevelChange, loadTools, loadSlashCommands, setActiveLeafId, setData, setMessages, loadSession, loadContext,
+    handleToolPresetChange, handleThinkingLevelChange, handleSandboxChange, loadTools, loadSlashCommands, setActiveLeafId, setData, setMessages, loadSession, loadContext,
     scrollToBottom, scrollUserMsgToTop, scrollToMessage,
     dispatch, setAgentRunning, setForkingEntryId,
     bashRunning, pendingBash,

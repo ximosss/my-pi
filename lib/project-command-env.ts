@@ -7,6 +7,8 @@ import {
   type LoadExtensionsResult,
 } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
+import { createSandboxedBashOperations } from "./sandbox/shell";
+import type { SandboxPolicy } from "./sandbox/types";
 
 const HOST_EXTENSION_NAME = "pi-web-project-command-environment";
 const HOST_EXTENSION_PATH = `<inline:${HOST_EXTENSION_NAME}>`;
@@ -21,6 +23,7 @@ type ProjectCommandBashOperationsOptions = {
   baseEnvironment?: NodeJS.ProcessEnv;
   localOperations?: BashOperations;
   platform?: NodeJS.Platform;
+  sandboxPolicy?: SandboxPolicy;
   shellPath?: string;
 };
 
@@ -65,9 +68,13 @@ export function createProjectCommandBashOperations(
   const {
     agentBinDir = join(getAgentDir(), "bin"),
     baseEnvironment = process.env,
-    localOperations = createLocalBashOperations({ shellPath: options.shellPath }),
     platform = process.platform,
   } = options;
+  const localOperations = options.localOperations ?? (
+    options.sandboxPolicy && options.sandboxPolicy.mode !== "off"
+      ? createSandboxedBashOperations({ policy: options.sandboxPolicy, shellPath: options.shellPath })
+      : createLocalBashOperations({ shellPath: options.shellPath })
+  );
 
   return {
     exec(command, cwd, executionOptions) {
@@ -87,6 +94,7 @@ export function createProjectCommandBashOperations(
 export function createProjectCommandBashExtension(options: {
   cwd: string;
   settings: ProjectShellSettings;
+  sandboxPolicy?: SandboxPolicy;
 }): InlineExtension {
   return {
     name: HOST_EXTENSION_NAME,
@@ -100,6 +108,7 @@ export function createProjectCommandBashExtension(options: {
             commandPrefix: options.settings.getShellCommandPrefix(),
             operations: createProjectCommandBashOperations({
               shellPath: options.settings.getShellPath(),
+              sandboxPolicy: options.sandboxPolicy,
             }),
           });
           return executionDefinition.execute(toolCallId, params, signal, onUpdate, context);

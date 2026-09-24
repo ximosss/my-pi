@@ -50,6 +50,7 @@ app/api/
   sessions/route.ts               GET  list all sessions
   sessions/[id]/route.ts          GET/PATCH/DELETE session
   sessions/[id]/context/route.ts  GET ?leafId= — context for a specific leaf
+  sessions/[id]/sandbox/route.ts  GET persisted/effective Chat Sandbox policy
   sessions/[id]/export/route.ts   GET exported HTML for a session
   agent/new/route.ts              POST { cwd, message, toolNames?, provider?, modelId? }
   agent/[id]/route.ts             GET state | POST any command
@@ -72,6 +73,7 @@ app/api/
   skills/route.ts                 GET/PATCH loaded skills and disable-model-invocation
   skills/install/route.ts         POST install skills through npx skills add
   skills/search/route.ts          GET/POST skills.sh search
+  sandbox/capability/route.ts     GET Bubblewrap/Seatbelt availability
   subagents/settings/route.ts     GET/PUT built-in subagent feature setting
   worktrees/route.ts              GET/POST/DELETE git worktrees
 
@@ -85,6 +87,8 @@ lib/
   pi-types.ts          local structural types for pi SDK objects
   rpc-manager.ts      AgentSessionWrapper + registry + startRpcSession
   session-reader.ts   SessionManager wrappers + path cache + buildSessionContext adapter
+  session-sandbox.ts  versioned pi-web:sandbox Chat policy snapshots
+  sandbox/            policy/path enforcement + Bubblewrap/Seatbelt command backends
   subagent-settings.ts  read/write ~/.pi/agent/agents/settings.json
   tool-presets.ts     PRESET_NONE/READ_ONLY/DEFAULT/FULL + getPresetFromTools()
   tool-preset-preference.ts  browser-persisted default for fresh sessions
@@ -201,6 +205,16 @@ Newer pi emits `compaction_start` / `compaction_end`; older versions emitted `au
 - OAuth/device-code/manual-code flows are streamed by `GET /api/auth/login/[provider]`; manual code responses POST back with a short-lived token stored in `globalThis.__piLoginCallbacks`.
 - API-key routes store and remove keys through `AuthStorage`. Status endpoints must never return the raw key.
 - The model test route is `app/api/models-config/test/route.ts`; `app/api/models/test/` is not a real route.
+
+### Optional Sandbox
+- Sandbox defaults off. Project settings provide the default mode/network policy; persisted Chat overrides can select inherit/off/read-only/workspace-write.
+- Linux uses Bubblewrap and macOS uses Seatbelt (`sandbox-exec`). Backend probing launches a real minimal sandbox; enabled policies fail closed when unavailable.
+- Policy changes are rejected during active runs, rebuild affected Agent wrappers, close related terminals, and invalidate file-index state.
+- Explorer/file APIs require the active `sessionId` so Chat overrides cannot be confused with Project defaults or lent across workspaces.
+- Approval is intersected with Sandbox policy and can never widen it. Built-in subagents inherit and isolated worktrees narrow the parent policy.
+- Package/plugin/skill administration is user-initiated control-plane work, not Chat Sandbox work.
+- Security statement: Sandbox protects built-in tools and commands. Third-party extensions execute in the Pi Web process and may not be fully isolated.
+- See `docs/adr/0007-project-and-chat-sandbox.md`.
 
 ### Completion sound
 - `hooks/useAudio.ts` stores the toggle in `localStorage` as `pi-sound-enabled` and reuses one `AudioContext`.

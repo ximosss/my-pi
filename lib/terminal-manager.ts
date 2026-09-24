@@ -1,7 +1,10 @@
 import { randomUUID } from "crypto";
+import { realpathSync } from "fs";
 import { homedir } from "os";
+import { isAbsolute, relative, resolve } from "path";
 import type { IPty } from "node-pty";
 import { samePath } from "./paths";
+import type { WrappedCommand } from "./sandbox/types";
 
 export type TerminalEvent =
   | { type: "output"; data: string; offset: number; reset?: boolean }
@@ -19,6 +22,8 @@ interface TerminalRecord {
   exited: boolean;
   exitCode: number | null;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
+  cleanup?: () => void | Promise<void>;
+  cleaned: boolean;
 }
 
 declare global {
@@ -69,9 +74,30 @@ function dimension(value: number, fallback: number): number {
   return Math.min(1000, Math.max(2, Number.isFinite(value) ? Math.floor(value) : fallback));
 }
 
-export function createTerminal(cwd: string, cols: number, rows: number, id: string = randomUUID()): string {
+function cleanupTerminalResources(record: TerminalRecord): void {
+  if (record.cleaned) return;
+  record.cleaned = true;
+  void Promise.resolve(record.cleanup?.()).catch((error) => {
+    console.error("[pi-web] failed to clean up terminal sandbox:", error);
+  });
+}
+
+export function getTerminalShell(): { command: string; args: string[] } {
+  return process.platform === "win32"
+    ? { command: process.env.ComSpec ?? "cmd.exe", args: [] }
+    : { command: process.env.SHELL || "/bin/sh", args: ["-l"] };
+}
+
+export function createTerminal(
+  cwd: string,
+  cols: number,
+  rows: number,
+  id: string = randomUUID(),
+  wrapped?: WrappedCommand,
+): string {
   const existing = registry().get(id);
   if (existing) {
+    void Promise.resolve(wrapped?.cleanup?.()).catch(() => {});
     if (!samePath(existing.cwd, cwd)) throw new Error("Terminal belongs to a different workspace");
     return id;
   }
@@ -81,6 +107,7 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     ({ spawn } = require("node-pty") as typeof import("node-pty"));
   } catch (error) {
+    void Promise.resolve(wrapped?.cleanup?.()).catch(() => {});
     throw new Error(
       `Cannot load the node-pty native terminal module for ${process.platform}-${process.arch}. ` +
       "The binary may be missing or incompatible. In the pi-web installation directory " +
@@ -90,17 +117,20 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
       { cause: error },
     );
   }
-  const shell = process.platform === "win32"
-    ? process.env.ComSpec ?? "cmd.exe"
-    : process.env.SHELL || "/bin/sh";
-  const args = process.platform === "win32" ? [] : ["-l"];
-  const pty = spawn(shell, args, {
-    name: "xterm-256color",
-    cols: dimension(cols, 80),
-    rows: dimension(rows, 24),
-    cwd: cwd || homedir(),
-    env: shellEnvironment(),
-  });
+  const shell = getTerminalShell();
+  let pty: IPty;
+  try {
+    pty = spawn(wrapped?.command ?? shell.command, wrapped?.args ?? shell.args, {
+      name: "xterm-256color",
+      cols: dimension(cols, 80),
+      rows: dimension(rows, 24),
+      cwd: cwd || homedir(),
+      env: { ...shellEnvironment(), ...wrapped?.env },
+    });
+  } catch (error) {
+    void Promise.resolve(wrapped?.cleanup?.()).catch(() => {});
+    throw error;
+  }
   const record: TerminalRecord = {
     pty,
     cwd,
@@ -110,6 +140,8 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
     exited: false,
     exitCode: null,
     cleanupTimer: null,
+    cleanup: wrapped?.cleanup,
+    cleaned: false,
   };
   registry().set(id, record);
   // Includes creations whose response or initial SSE connection never arrives.
@@ -125,6 +157,7 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
     record.cleanupTimer = null;
     record.exited = true;
     record.exitCode = exitCode;
+    cleanupTerminalResources(record);
     emit(record, { type: "exit", exitCode });
     scheduleCleanup(id, record);
   });
@@ -181,6 +214,24 @@ export function resizeTerminal(id: string, cols: number, rows: number): boolean 
   return true;
 }
 
+export function killTerminalsWithinRoots(roots: Set<string>): number {
+  const canonical = (value: string) => {
+    try { return realpathSync(resolve(value)); } catch { return resolve(value); }
+  };
+  const isWithinRoots = (cwd: string) => Array.from(roots).some((root) => {
+    const canonicalRoot = canonical(root);
+    const canonicalCwd = canonical(cwd);
+    if (samePath(canonicalRoot, canonicalCwd)) return true;
+    const rel = relative(canonicalRoot, canonicalCwd);
+    return rel !== ".." && !rel.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) && !isAbsolute(rel);
+  });
+  const ids = Array.from(registry())
+    .filter(([, record]) => isWithinRoots(record.cwd))
+    .map(([id]) => id);
+  for (const id of ids) killTerminal(id, true);
+  return ids.length;
+}
+
 export function killTerminal(id: string, force = false): boolean {
   const record = registry().get(id);
   if (!record) return false;
@@ -188,10 +239,13 @@ export function killTerminal(id: string, force = false): boolean {
   registry().delete(id);
   if (!record.exited) {
     record.pty.kill(force ? "SIGKILL" : undefined);
-    // A shell may trap SIGHUP; explicit close and lease expiry must still finish.
-    if (!force) {
+    if (force) {
+      cleanupTerminalResources(record);
+    } else {
+      // A shell may trap SIGHUP; explicit close and lease expiry must still finish.
       record.cleanupTimer = setTimeout(() => {
         if (!record.exited) record.pty.kill("SIGKILL");
+        cleanupTerminalResources(record);
       }, 2000);
       record.cleanupTimer.unref?.();
     }

@@ -3,6 +3,9 @@ import { existsSync } from "fs";
 import { addWorktree, findCurrentWorktreePath, listWorktrees, removeWorktree, resolveProject } from "@/lib/worktree";
 import { allowFileRoot, getAllowedFileRoots, isExistingFilePathAllowed, isFilePathAllowed } from "@/lib/file-access";
 import { projectIdentityKey } from "@/lib/project-identity";
+import { resolveProjectSandboxForCwd } from "@/lib/sandbox/effective-policy";
+import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
+import { SandboxUnavailableError } from "@/lib/sandbox/command";
 
 /** Same gate as /api/files: only session cwds / project roots / explicitly
  *  allowed dirs may be inspected or mutated through this endpoint. */
@@ -24,16 +27,18 @@ export async function GET(req: Request) {
     const denied = await checkCwdAllowed(cwd);
     if (denied) return denied;
 
-    const project = await resolveProject(cwd);
+    const policy = await resolveProjectSandboxForCwd(cwd);
+    const project = await resolveProject(cwd, policy);
     let worktrees: Awaited<ReturnType<typeof listWorktrees>> = [];
     let currentWorktreePath: string | null = null;
     let isGit = true;
     try {
       // For a removed-worktree cwd (session of a deleted worktree), fall back
       // to the inferred project root so the switcher still shows the project.
-      worktrees = await listWorktrees(existsSync(cwd) ? cwd : project.projectRoot);
+      worktrees = await listWorktrees(existsSync(cwd) ? cwd : project.projectRoot, policy);
       currentWorktreePath = findCurrentWorktreePath(worktrees, cwd);
-    } catch {
+    } catch (error) {
+      if (error instanceof SandboxUnavailableError) throw error;
       isGit = false;
     }
     // Every listed path is a git-verified worktree of this project; allow the
@@ -55,6 +60,8 @@ export async function GET(req: Request) {
 
 // POST /api/worktrees  body: { cwd, branch }  →  { path, branch }
 export async function POST(req: Request) {
+  if (!isApiRequestAllowed(req)) return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
+  if (!hasJsonContentType(req)) return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
   try {
     const body = await req.json() as { cwd?: string; branch?: string };
     if (!body.cwd || typeof body.cwd !== "string") {
@@ -69,7 +76,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: `Directory does not exist: ${body.cwd}` }, { status: 400 });
     }
 
-    const result = await addWorktree(body.cwd, body.branch);
+    const policy = await resolveProjectSandboxForCwd(body.cwd);
+    const result = await addWorktree(body.cwd, body.branch, policy);
     return NextResponse.json(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -79,6 +87,8 @@ export async function POST(req: Request) {
 
 // DELETE /api/worktrees  body: { cwd, path, force? }
 export async function DELETE(req: Request) {
+  if (!isApiRequestAllowed(req)) return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
+  if (!hasJsonContentType(req)) return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
   try {
     const body = await req.json() as { cwd?: string; path?: string; force?: boolean };
     if (!body.cwd || typeof body.cwd !== "string") {
@@ -90,7 +100,8 @@ export async function DELETE(req: Request) {
     const denied = await checkCwdAllowed(body.cwd);
     if (denied) return denied;
 
-    await removeWorktree(body.cwd, body.path, body.force === true);
+    const policy = await resolveProjectSandboxForCwd(body.cwd);
+    await removeWorktree(body.cwd, body.path, body.force === true, policy);
     return NextResponse.json({ success: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

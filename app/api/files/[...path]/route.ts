@@ -27,6 +27,10 @@ import {
 import { parseFormDataWithinLimit, RequestBodyTooLargeError } from "@/lib/bounded-form-data";
 import { filePathFromApiSegments, samePath } from "@/lib/paths";
 import { readTextPreviewChunk } from "@/lib/text-preview";
+import { invalidateFileIndexCache } from "@/lib/file-index-cache";
+import { canReadPath, SandboxPathError, assertCanReadPath, assertCanWritePath } from "@/lib/sandbox/path-policy";
+import { resolveRequestSandboxPolicy } from "@/lib/sandbox/request-policy";
+import type { SandboxPolicy } from "@/lib/sandbox/types";
 
 const IGNORED_NAMES = new Set([
   "node_modules", ".git", ".next", "dist", "build", "__pycache__",
@@ -73,14 +77,17 @@ function parseFileRequestType(value: string): FileRequestType | null {
   return FILE_REQUEST_TYPE_SET.has(value) ? (value as FileRequestType) : null;
 }
 
-async function getUploadDirectory(segments: string[]): Promise<
-  { directory: string } | { response: NextResponse }
+async function getUploadDirectory(segments: string[], sessionId: string | null): Promise<
+  { directory: string; policy: SandboxPolicy } | { response: NextResponse }
 > {
   const directory = filePathFromApiSegments(segments);
   const allowedRoots = await getAllowedFileRoots();
   if (!isFilePathAllowed(directory, allowedRoots)) {
     return { response: NextResponse.json({ error: "Access denied" }, { status: 403 }) };
   }
+
+  const policy = await resolveRequestSandboxPolicy({ sessionId, scopePath: directory });
+  assertCanWritePath(policy, directory);
 
   let stat: fs.Stats;
   try {
@@ -106,8 +113,9 @@ async function getUploadDirectory(segments: string[]): Promise<
   if (!isFilePathAllowed(realDirectory, realRoots)) {
     return { response: NextResponse.json({ error: "Access denied" }, { status: 403 }) };
   }
+  assertCanWritePath(policy, realDirectory);
 
-  return { directory: realDirectory };
+  return { directory: realDirectory, policy };
 }
 
 function parseUploadFileNames(value: unknown): string[] | null {
@@ -125,9 +133,10 @@ export async function POST(
 
   try {
     const { path: segments } = await params;
-    const uploadDirectory = await getUploadDirectory(segments);
+    const sessionId = request.nextUrl.searchParams.get("sessionId");
+    const uploadDirectory = await getUploadDirectory(segments, sessionId);
     if ("response" in uploadDirectory) return uploadDirectory.response;
-    const { directory } = uploadDirectory;
+    const { directory, policy } = uploadDirectory;
     const type = request.nextUrl.searchParams.get("type") ?? "upload";
 
     if (type === "upload-check") {
@@ -140,6 +149,7 @@ export async function POST(
       if (validationError) {
         return NextResponse.json({ error: validationError }, { status: 400 });
       }
+      for (const fileName of fileNames) assertCanWritePath(policy, path.join(directory, fileName));
       return NextResponse.json(inspectUploadTargets(directory, fileNames));
     }
 
@@ -174,6 +184,7 @@ export async function POST(
       return NextResponse.json({ error: validationError }, { status: 400 });
     }
 
+    for (const fileName of fileNames) assertCanWritePath(policy, path.join(directory, fileName));
     const inspection = inspectUploadTargets(directory, fileNames);
     if (strategy === "error" && inspection.conflicts.length > 0) {
       return NextResponse.json({
@@ -225,11 +236,15 @@ export async function POST(
       }
     }
 
+    if (uploaded.length > 0) invalidateFileIndexCache();
     return NextResponse.json(
       { uploaded, skipped, errors },
       { status: errors.length > 0 ? 207 : 200 },
     );
   } catch (error) {
+    if (error instanceof SandboxPathError) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
   }
 }
@@ -439,6 +454,13 @@ export async function GET(
       return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
 
+    const policy = await resolveRequestSandboxPolicy({
+      sessionId,
+      scopePath: filePath,
+      requireWorkspaceMatch: !allowedBySessionReference,
+    });
+    assertCanReadPath(policy, filePath);
+
     let stat: fs.Stats | undefined;
     try {
       stat = fs.statSync(filePath);
@@ -635,7 +657,9 @@ export async function GET(
     const entries = dirents
       .filter((d) => !IGNORED_NAMES.has(d.name) && !IGNORED_SUFFIXES.some((s) => d.name.endsWith(s)))
       .flatMap((d) => {
-        const isDir = resolveDirentIsDirectory(d, path.join(filePath, d.name));
+        const childPath = path.join(filePath, d.name);
+        if (!canReadPath(policy, childPath)) return [];
+        const isDir = resolveDirentIsDirectory(d, childPath);
         return isDir === null
           ? []
           : [{ name: d.name, isDir, size: 0, modified: "" }];
@@ -648,6 +672,9 @@ export async function GET(
 
     return NextResponse.json({ entries, path: filePath });
   } catch (error) {
-    return NextResponse.json({ error: String(error) }, { status: 500 });
+    if (error instanceof SandboxPathError) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
+    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
   }
 }

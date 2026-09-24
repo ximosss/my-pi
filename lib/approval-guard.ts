@@ -1,6 +1,8 @@
 import type { ExtensionAPI, InlineExtension } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import { canReadPath, canWritePath } from "./sandbox/path-policy";
+import type { SandboxPolicy } from "./sandbox/types";
 
 export type ApprovalRisk = "medium" | "high" | "critical";
 export type ApprovalDecision =
@@ -120,6 +122,36 @@ export function classifyToolCall(toolName: string, input: Record<string, unknown
   return { action: "ask", risk: mutation || isSensitivePath(path) ? "high" : "medium", reasons };
 }
 
+type SandboxToolOperation = "read" | "write" | "unverifiable-write";
+
+function sandboxToolOperation(toolName: string): SandboxToolOperation | null {
+  const normalized = toolName.toLowerCase();
+  const matches = (name: string) => normalized === name || normalized.endsWith(`:${name}`);
+  if (matches("write") || matches("edit")) return "write";
+  if (matches("read") || matches("grep") || matches("find") || matches("ls")) return "read";
+  if (matches("apply_patch")) return "unverifiable-write";
+  return null;
+}
+
+export function sandboxToolCallDenial(
+  policy: SandboxPolicy | undefined,
+  toolName: string,
+  input: Record<string, unknown>,
+  cwd: string,
+): string | null {
+  if (!policy || policy.mode === "off") return null;
+  const operation = sandboxToolOperation(toolName);
+  if (!operation) return null;
+  if (operation === "unverifiable-write") {
+    return "Sandbox denied a file mutation whose target paths cannot be verified";
+  }
+  const rawPath = input.path ?? input.file_path;
+  const path = rawPath === undefined && operation === "read" ? resolve(cwd) : resolveToolPath(rawPath, cwd);
+  if (!path) return `Sandbox denied ${operation} access because the target path is missing`;
+  const allowed = operation === "write" ? canWritePath(policy, path) : canReadPath(policy, path);
+  return allowed ? null : `Sandbox denied ${operation} access to path: ${path}`;
+}
+
 function describeCall(toolName: string, input: Record<string, unknown>): string {
   const primary = toolName === "bash" || toolName === "powershell"
     ? String(input.command ?? "")
@@ -131,7 +163,7 @@ function callKey(toolName: string, input: Record<string, unknown>, cwd: string):
   return JSON.stringify([cwd, toolName, input]);
 }
 
-export function createApprovalGuardExtension(): InlineExtension {
+export function createApprovalGuardExtension(sandboxPolicy?: SandboxPolicy): InlineExtension {
   return {
     name: HOST_EXTENSION_NAME,
     hidden: true,
@@ -141,6 +173,8 @@ export function createApprovalGuardExtension(): InlineExtension {
 
       pi.on("tool_call", async (event, ctx) => {
         const input = (event.input ?? {}) as Record<string, unknown>;
+        const sandboxDenial = sandboxToolCallDenial(sandboxPolicy, event.toolName, input, ctx.cwd);
+        if (sandboxDenial) return { block: true, reason: sandboxDenial };
         const key = callKey(event.toolName, input, ctx.cwd);
         if (deniedForSession.has(key)) return { block: true, reason: "Approval guard: this exact action was previously denied." };
         if (allowedForSession.has(key)) return undefined;

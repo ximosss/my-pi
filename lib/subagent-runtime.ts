@@ -42,11 +42,18 @@ import { SubagentQueue } from "./subagent-queue";
 import { addWorktree, removeWorktree } from "./worktree";
 import { randomUUID } from "node:crypto";
 import { readSessionGoal } from "./session-goal";
+import { createApprovalGuardExtension } from "./approval-guard";
+import { createProjectCommandBashExtension } from "./project-command-env";
+import { appendSessionSandbox } from "./session-sandbox";
+import { narrowSandboxToWorktree } from "./sandbox/policy";
+import type { SandboxPolicy } from "./sandbox/types";
+import { createSandboxedFileToolDefinitions } from "./sandbox/file-tools";
 
 interface HostSession {
   readonly inner: AgentSessionLike;
   readonly sessionFile: string;
   readonly cwd: string;
+  readonly sandboxPolicy?: SandboxPolicy;
   isAlive(): boolean;
   isRunning(): boolean;
   waitUntilReady(): Promise<void>;
@@ -56,7 +63,7 @@ export interface SubagentRuntimeDependencies {
   getSession(sessionId: string): HostSession | undefined;
   registerSession(
     inner: AgentSessionLike,
-    options?: { exactSystemPrompt?: string; chatOnly?: boolean },
+    options?: { exactSystemPrompt?: string; chatOnly?: boolean; sandboxPolicy?: SandboxPolicy },
   ): void;
   reopenSession(sessionId: string, sessionFile: string): Promise<HostSession>;
   resolveSessionPath(sessionId: string): Promise<string | null>;
@@ -128,10 +135,11 @@ function parentContextText(parent: HostSession): string {
 async function cleanupWorktree(
   parentCwd: string,
   worktree: { path: string; branch: string } | undefined,
+  sandboxPolicy: SandboxPolicy,
 ): Promise<string | undefined> {
   if (!worktree) return undefined;
   try {
-    await removeWorktree(parentCwd, worktree.path);
+    await removeWorktree(parentCwd, worktree.path, false, sandboxPolicy);
     return undefined;
   } catch (error) {
     return `Worktree retained at ${worktree.path}: ${error instanceof Error ? error.message : String(error)}`;
@@ -149,6 +157,11 @@ export function createSubagentController(
     if (!parent?.isAlive()) throw new Error("Parent session is no longer available");
     if (!parent.sessionFile) throw new Error("Parent session must be persisted before starting a subagent");
 
+    const parentSandboxPolicy = parent.sandboxPolicy ?? {
+      mode: "off" as const,
+      projectRoot: parent.cwd,
+      network: false,
+    };
     let isolatedWorktree: { path: string; branch: string } | undefined;
     try {
       const profile = resolveSubagentProfile(parent.cwd, request.profile);
@@ -157,9 +170,12 @@ export function createSubagentController(
       const runInBackground = request.runInBackground ?? profile.runInBackground;
       const isolation = profile.isolation === "off" ? undefined : request.isolation ?? profile.isolation;
       if (isolation === "worktree") {
-        isolatedWorktree = await addWorktree(parent.cwd, `pi-web-agent-${randomUUID()}`);
+        isolatedWorktree = await addWorktree(parent.cwd, `pi-web-agent-${randomUUID()}`, parentSandboxPolicy);
       }
       const childCwd = isolatedWorktree?.path ?? parent.cwd;
+      const sandboxPolicy = isolatedWorktree
+        ? narrowSandboxToWorktree(parentSandboxPolicy, isolatedWorktree.path)
+        : parentSandboxPolicy;
       const inheritContext = request.inheritContext ?? profile.inheritContext;
       const maxTurns = request.maxTurns ?? profile.maxTurns;
       if (maxTurns !== undefined && (!Number.isFinite(maxTurns) || maxTurns < 0)) {
@@ -177,7 +193,7 @@ export function createSubagentController(
       const inheritedParentContext = inheritContext
         ? `The following is the active conversation context from the parent session. Use it only as background for the delegated task:\n${parentContextText(parent)}`
         : undefined;
-      const inputFiles = loadSubagentInputFiles(parent.cwd, request.inputFiles ?? []);
+      const inputFiles = loadSubagentInputFiles(parent.cwd, request.inputFiles ?? [], parentSandboxPolicy);
       const promptPlan = buildSubagentPromptPlan({
         profileSystemPrompt: profile.systemPrompt,
         tools: profile.tools,
@@ -207,6 +223,14 @@ export function createSubagentController(
               }
             : {}),
           appendSystemPrompt,
+          extensionFactories: [
+            createApprovalGuardExtension(sandboxPolicy),
+            createProjectCommandBashExtension({
+              cwd: childCwd,
+              settings: settingsManager,
+              sandboxPolicy,
+            }),
+          ],
         },
         ...((profile.loadExtensions || profile.loadSkills)
           ? { resourceLoaderReloadOptions: projectTrustReloadOptions(childCwd, agentDir) }
@@ -250,6 +274,7 @@ export function createSubagentController(
         ...(isolatedWorktree ? { worktreePath: isolatedWorktree.path, worktreeBranch: isolatedWorktree.branch } : {}),
       };
       sessionManager.appendCustomEntry(SUBAGENT_META_TYPE, metadata);
+      appendSessionSandbox(sessionManager, "inherit", sandboxPolicy);
       sessionManager.appendSessionInfo(metadata.description);
 
       const requestedModel = parseSubagentModel(parentModelRuntime, request.model ?? profile.model);
@@ -261,12 +286,14 @@ export function createSubagentController(
         ...(thinking ? { thinkingLevel: thinking as ThinkingLevel } : {}),
         tools: activeTools,
         excludeTools: [...SUBAGENT_CONTROL_TOOL_NAMES],
+        customTools: createSandboxedFileToolDefinitions(childCwd, sandboxPolicy),
       });
       dependencies.registerSession(inner, {
         ...(promptPlan.exactSystemPrompt !== undefined
           ? { exactSystemPrompt: promptPlan.exactSystemPrompt }
           : {}),
         chatOnly,
+        sandboxPolicy,
       });
 
       const initialRun: SubagentRunInfo = {
@@ -323,7 +350,7 @@ export function createSubagentController(
         if (stored.abortRequested) {
           const result: SubagentRunInfo = { ...initialRun, status: "aborted", completedAt: new Date().toISOString() };
           sessionManager.appendCustomEntry(SUBAGENT_RESULT_TYPE, { version: 1, status: "aborted", completedAt: result.completedAt });
-          await cleanupWorktree(parent.cwd, isolatedWorktree);
+          await cleanupWorktree(parent.cwd, isolatedWorktree, parentSandboxPolicy);
           stored.run = result;
           request.onUpdate?.(result);
           getSubagentRuns().delete(initialRun.sessionId);
@@ -375,7 +402,7 @@ export function createSubagentController(
           request.signal?.removeEventListener("abort", handleParentAbort);
         }
 
-        const cleanupError = await cleanupWorktree(parent.cwd, isolatedWorktree);
+        const cleanupError = await cleanupWorktree(parent.cwd, isolatedWorktree, parentSandboxPolicy);
         if (cleanupError) result = { ...result, worktreeCleanupError: cleanupError };
         const persisted: SubagentResultMetadata = {
           version: 1,
@@ -397,7 +424,7 @@ export function createSubagentController(
       const finishQueuedAbort = async () => {
         if (stored.run.status !== "queued") return;
         const result: SubagentRunInfo = { ...initialRun, status: "aborted", completedAt: new Date().toISOString() };
-        const cleanupError = await cleanupWorktree(parent.cwd, isolatedWorktree);
+        const cleanupError = await cleanupWorktree(parent.cwd, isolatedWorktree, parentSandboxPolicy);
         const finalResult = cleanupError ? { ...result, worktreeCleanupError: cleanupError } : result;
         sessionManager.appendCustomEntry(SUBAGENT_RESULT_TYPE, { version: 1, status: "aborted", completedAt: finalResult.completedAt, ...(cleanupError ? { worktreeCleanupError: cleanupError } : {}) });
         stored.run = finalResult;

@@ -27,6 +27,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { useI18n } from "@/hooks/useI18n";
 import { useChatAppearance } from "@/hooks/useChatAppearance";
 import type { ToolPreset } from "@/lib/tool-presets";
+import type { SandboxOverride, SandboxPolicy } from "@/lib/sandbox/types";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 
 export { filterModelOptions } from "./ModelSelector";
@@ -62,6 +63,10 @@ interface Props {
   compactResult?: CompactResultInfo | null;
   toolPreset?: ToolPreset;
   onToolPresetChange?: (preset: ToolPreset) => void;
+  sandbox?: { override: SandboxOverride; effective: SandboxPolicy } | null;
+  sandboxChanging?: boolean;
+  sandboxError?: string | null;
+  onSandboxChange?: (override: SandboxOverride) => Promise<void> | void;
   thinkingLevel?: "auto" | "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   onThinkingLevelChange?: (level: "auto" | "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max") => void;
   availableThinkingLevels?: string[] | null;
@@ -80,6 +85,7 @@ interface Props {
   draftKey?: string;
   /** Session working directory — enables the @ file autocomplete menu */
   cwd?: string | null;
+  sessionId?: string | null;
   projectContext?: { name: string; primaryRoot: string } | null;
   hasActiveSession?: boolean;
 }
@@ -560,6 +566,7 @@ export function ModelScopeWarningBanner({ warnings }: { warnings?: string[] }) {
 export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   onSend, onAbort, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, modelScopeWarnings, onModelChange, modelSwitching,
   onCompact, onAbortCompaction, isCompacting, compactError, compactResult, toolPreset, onToolPresetChange,
+  sandbox, sandboxChanging = false, sandboxError, onSandboxChange,
   thinkingLevel, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
   slashCommands, slashCommandsLoading, onLoadSlashCommands,
@@ -568,6 +575,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   onPromptWithStreamingBehavior,
   draftKey,
   cwd,
+  sessionId,
   projectContext,
   hasActiveSession = false,
   compact = false,
@@ -624,6 +632,14 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const historyItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const fileIndexMetaRef = useRef<{ cwd: string; fetchedAt: number } | null>(null);
   const fileIndexFetchingRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setFileIndex(null);
+    setAtServerResult(null);
+    fileIndexMetaRef.current = null;
+    fileIndexFetchingRef.current = null;
+  }, [sessionId]);
+
   const draftKeyRef = useRef(draftKey);
   const valueRef = useRef(value);
   const attachedImagesRef = useRef(attachedImages);
@@ -1038,7 +1054,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     const fetchCwd = cwd;
     const query = atQueryText;
     const timer = setTimeout(() => {
-      fetch(`/api/file-index?cwd=${encodeURIComponent(fetchCwd)}&q=${encodeURIComponent(query)}`)
+      fetch(`/api/file-index?cwd=${encodeURIComponent(fetchCwd)}&q=${encodeURIComponent(query)}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""}`)
         .then((res) => {
           if (!res.ok) throw new Error(`file search failed: ${res.status}`);
           return res.json() as Promise<{ matches?: FileIndexEntry[] }>;
@@ -1049,7 +1065,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         });
     }, 150);
     return () => clearTimeout(timer);
-  }, [needsServerSearch, atQueryText, cwd]);
+  }, [needsServerSearch, atQueryText, cwd, sessionId]);
 
   const serverResultInUse = needsServerSearch
     && atServerResult !== null
@@ -1081,7 +1097,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     fileIndexFetchingRef.current = cwd;
     const fetchCwd = cwd;
     setFileIndexLoading(true);
-    fetch(`/api/file-index?cwd=${encodeURIComponent(fetchCwd)}`)
+    fetch(`/api/file-index?cwd=${encodeURIComponent(fetchCwd)}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""}`)
       .then((res) => {
         if (!res.ok) throw new Error(`file index failed: ${res.status}`);
         return res.json() as Promise<{ files?: string[]; truncated?: boolean }>;
@@ -1098,7 +1114,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         fileIndexFetchingRef.current = null;
         setFileIndexLoading(false);
       });
-  }, [atTokenActive, cwd]);
+  }, [atTokenActive, cwd, sessionId]);
 
   const applyAtCompletion = useCallback((entry: FileIndexEntry) => {
     if (!atQuery) return;
@@ -1608,6 +1624,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       <div style={{ maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
         <ModelErrorBanner error={modelError} />
         <ModelScopeWarningBanner warnings={modelScopeWarnings} />
+        {sandboxError && <ModelNoticeBanner tone="error" title={t("sandbox.error")} body={sandboxError} />}
         {showImageUnsupportedWarning && (() => {
           const entry = modelList?.find((m) => m.provider === model?.provider && m.id === model?.modelId);
           return (
@@ -2577,6 +2594,23 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                     })}
                   </div>
                 )}
+              </div>
+            )}
+
+            {!isStreaming && onSandboxChange && sandbox && (
+              <div title={sandboxError ?? t("sandbox.chatEffective", { mode: t(`sandbox.mode.${sandbox.effective.mode}`) })}>
+                <select
+                  aria-label={t("sandbox.chatOverride")}
+                  value={sandbox.override}
+                  disabled={sandboxChanging}
+                  onChange={(event) => { void Promise.resolve(onSandboxChange(event.target.value as SandboxOverride)).catch(() => {}); }}
+                  style={{ height: 32, maxWidth: isMobile ? 42 : 126, padding: isMobile ? "0 4px" : "0 8px", border: sandboxError ? "1px solid #f87171" : "1px solid var(--border)", borderRadius: 8, background: "var(--bg)", color: "var(--text-muted)", fontSize: 11 }}
+                >
+                  <option value="inherit">{t("sandbox.override.inherit")}</option>
+                  <option value="off">{t("sandbox.mode.off")}</option>
+                  <option value="read-only">{t("sandbox.mode.read-only")}</option>
+                  <option value="workspace-write">{t("sandbox.mode.workspace-write")}</option>
+                </select>
               </div>
             )}
 

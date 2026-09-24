@@ -3,7 +3,7 @@ import test from "node:test";
 import { newTerminalTab, restoreTerminalTabs } from "./terminal-tab-state.ts";
 
 test("restored workspace tabs retain terminal identity and never request a new shell", () => {
-  const first = newTerminalTab("/repo/worktree-a");
+  const first = newTerminalTab("/repo/worktree-a", "session-a");
   const second = newTerminalTab("/repo/worktree-b");
   assert.notEqual(first.id, second.id);
   const saved = restoreTerminalTabs(JSON.stringify({ tabs: [first, second], activeId: second.id, open: true }));

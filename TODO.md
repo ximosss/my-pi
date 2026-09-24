@@ -15,7 +15,7 @@
 | Project v1 试用与修整 | 🚧 进行中 | 在 `127.0.0.1:30142` 保持测试实例并处理实际使用反馈 |
 | Handoff / Side / Goal / Subagent 工作流 | ✅ 完成 | Handoff、Side、Goal 与用户启动 Subagent 已实现；Handoff 已完成浏览器 E2E |
 | SSH connections | ⬜ 未开始 | 远程连接及连接管理 UI |
-| 可选 Sandbox | ⬜ 未开始 | 与 Project、Explorer 和 approval 边界整合 |
+| 可选 Sandbox | ✅ 已完成 | Linux Bubblewrap / macOS Seatbelt；Project 与 Chat 策略 |
 | Idea radar 与定时日报 | ⬜ 未开始 | 定时任务、历史记录和通知 |
 | My pi 稳定版部署 | ⬜ 未开始 | 完成回归和迁移后再替换默认端口实例 |
 
@@ -152,13 +152,15 @@ b26bf3ad feat: fork chats into projects
 
 ## 5. 可选 Sandbox
 
-- [ ] 选择 Linux 隔离实现和能力边界。
-- [ ] 默认关闭，由用户按 Project 或 Chat 显式启用。
-- [ ] 设计只读/可写挂载规则。
-- [ ] 与 Project `primaryRoot`、未来 additional roots 和 worktree 整合。
-- [ ] 与 Explorer、terminal、subagent 和 approval guard 整合。
-- [ ] 禁止 Sandbox 成为绕过宿主审批守卫的路径。
-- [ ] 覆盖清理、崩溃恢复和磁盘空间限制。
+- [x] Linux 使用 Bubblewrap，macOS 使用 Seatbelt；不支持 Windows。
+- [x] 默认关闭，由用户按 Project 配置并允许 Chat override。
+- [x] 实现关闭、只读、工作区可写及布尔网络策略。
+- [x] 与 Project `primaryRoot`、受管 worktree 和 fail-closed 路径检查整合。
+- [x] 与 Explorer、upload、terminal、Git、subagent 和 approval guard 整合。
+- [x] Sandbox 拒绝优先于 approval，approval 不能扩大 Sandbox 权限。
+- [x] policy 变更会重建 wrapper、关闭相关 terminal 并清理临时 backend 资源。
+
+资源配额、容器 backend、自定义挂载和恶意第三方 extension 隔离不属于当前范围。
 
 ## 6. Idea radar 与定时任务
 

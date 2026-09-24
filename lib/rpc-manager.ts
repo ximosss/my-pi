@@ -18,6 +18,11 @@ import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trus
 import { persistExplicitStartupPreferences } from "./startup-preferences";
 import { notifySessionComplete } from "./web-push";
 import { appendSessionProjectMembership, readSessionProjectMembership } from "./session-project";
+import { appendSessionSandbox, isSandboxOverride } from "./session-sandbox";
+import { resolveSessionSandbox, resolveSessionSandboxOverride } from "./sandbox/effective-policy";
+import type { SandboxOverride, SandboxPolicy } from "./sandbox/types";
+import { createSandboxedFileToolDefinitions } from "./sandbox/file-tools";
+import { detectSandboxCapability } from "./sandbox/backend";
 import { hasActiveSessionLivenessProvider } from "./session-liveness";
 import { generateHandoffSummary } from "./session-handoff";
 import { readSideRelation } from "./session-side";
@@ -119,6 +124,8 @@ type ExtensionCommandContextActionsLike = {
 type AgentSessionWrapperOptions = {
   exactSystemPrompt?: () => string;
   projectId?: string | null;
+  sandboxPolicy?: SandboxPolicy;
+  sandboxOverride?: SandboxOverride;
   chatOnly?: boolean;
   onAgentRunComplete?: AgentRunCompleteListener;
   suppressCompletionNotifications?: boolean;
@@ -248,6 +255,8 @@ export class AgentSessionWrapper {
   private extensionBindingError: unknown = null;
   private readonly exactSystemPrompt?: () => string;
   projectId?: string | null;
+  readonly sandboxPolicy?: SandboxPolicy;
+  readonly sandboxOverride: SandboxOverride;
   private readonly chatOnly: boolean;
   private readonly onAgentRunComplete?: AgentRunCompleteListener;
   private readonly suppressCompletionNotifications: boolean;
@@ -265,6 +274,8 @@ export class AgentSessionWrapper {
   ) {
     this.exactSystemPrompt = options.exactSystemPrompt;
     this.projectId = options.projectId;
+    this.sandboxPolicy = options.sandboxPolicy;
+    this.sandboxOverride = options.sandboxOverride ?? "inherit";
     this.chatOnly = options.chatOnly ?? false;
     this.onAgentRunComplete = options.onAgentRunComplete;
     this.suppressCompletionNotifications = options.suppressCompletionNotifications ?? false;
@@ -753,6 +764,10 @@ export class AgentSessionWrapper {
             : null,
           systemPrompt: this.inner.agent.state?.systemPrompt ?? "",
           thinkingLevel: this.inner.agent.state?.thinkingLevel ?? "off",
+          sandbox: this.sandboxPolicy ? {
+            override: this.sandboxOverride,
+            effective: this.sandboxPolicy,
+          } : undefined,
           extensionStatuses: this.getExtensionStatuses(),
           extensionWidgets: this.getExtensionWidgets(),
         };
@@ -1057,6 +1072,7 @@ export class AgentSessionWrapper {
             excludeFromContext: command.excludeFromContext as boolean | undefined,
             operations: createProjectCommandBashOperations({
               shellPath: this.inner.settingsManager.getShellPath(),
+              sandboxPolicy: this.sandboxPolicy,
             }),
           },
         );
@@ -1765,6 +1781,7 @@ const SUBAGENT_CONTROLLER = createSubagentController({
         ? { exactSystemPrompt: () => options.exactSystemPrompt! }
         : {}),
       chatOnly: options?.chatOnly,
+      sandboxPolicy: options?.sandboxPolicy,
       suppressCompletionNotifications: true,
     });
     registerRpcWrapper(wrapper);
@@ -1921,6 +1938,67 @@ export interface SetRpcSessionToolsResult {
   session: AgentSessionWrapper;
   sessionId: string;
   recreated: boolean;
+}
+
+export interface SetRpcSessionSandboxResult {
+  session: AgentSessionWrapper;
+  sessionId: string;
+  recreated: boolean;
+  override: SandboxOverride;
+  policy: SandboxPolicy;
+}
+
+/** Persist a normal Chat's Sandbox override and rebuild every policy-bound operation. */
+export async function setRpcSessionSandbox(
+  sessionId: string,
+  sessionFile: string | undefined,
+  requestedOverride: unknown,
+): Promise<SetRpcSessionSandboxResult> {
+  if (!isSandboxOverride(requestedOverride)) throw new Error("Invalid Sandbox override");
+  const override = requestedOverride;
+  const existing = getRpcSession(sessionId);
+  const hadExisting = Boolean(existing?.isAlive());
+
+  if (existing?.isRunning()) throw new Error("Cannot change Sandbox while the session is running");
+
+  const manager = existing?.isAlive()
+    ? existing.inner.sessionManager
+    : sessionFile
+      ? SessionManager.open(sessionFile, undefined)
+      : undefined;
+  if (!manager) throw new Error("Session not found");
+  const persistedFile = manager.getSessionFile() ?? sessionFile;
+  if (!persistedFile || !existsSync(persistedFile)) {
+    throw new Error("Sandbox can be changed after the Chat has been saved");
+  }
+
+  const entries = manager.getEntries() as unknown as SessionEntry[];
+  if (readSubagentSessionResources(entries)) {
+    throw new Error("Subagent Sandbox policy is inherited from its parent");
+  }
+  if (readSideRelation(entries)) {
+    throw new Error("Side conversation Sandbox policy is inherited from its parent");
+  }
+
+  const resolved = await resolveSessionSandboxOverride(manager.getCwd(), entries, override);
+  if (resolved.policy.mode !== "off") {
+    const capability = await detectSandboxCapability();
+    if (!capability.available) {
+      throw new Error([capability.reason, capability.installHint].filter(Boolean).join(" ") || "Sandbox is unavailable");
+    }
+  }
+  appendSessionSandbox(manager, override, resolved.policy);
+  invalidateSessionListCache();
+
+  if (existing?.isAlive()) await existing.shutdown();
+  const started = await startRpcSession(sessionId, persistedFile, undefined);
+  return {
+    session: started.session,
+    sessionId: started.realSessionId,
+    recreated: hadExisting,
+    override,
+    policy: resolved.policy,
+  };
 }
 
 /** Persist a normal session's tool selection and rebuild when resource policy changes. */
@@ -2083,6 +2161,20 @@ export async function destroyRpcSessionsForCwd(cwd: string): Promise<number> {
   return sessions.length;
 }
 
+export function hasBusyRpcSessionForProject(projectId: string): boolean {
+  return Array.from(getRegistry().values()).some(
+    (session) => session.projectId === projectId && session.isRunning(),
+  );
+}
+
+export async function destroyRpcSessionsForProject(projectId: string): Promise<number> {
+  const sessions = Array.from(getRegistry().values()).filter(
+    (session) => session.projectId === projectId,
+  );
+  await Promise.all(sessions.map((session) => session.shutdown()));
+  return sessions.length;
+}
+
 export function getRunningRpcSessionIds(): string[] {
   const ids = new Set<string>();
   for (const [sessionId, session] of getRegistry()) {
@@ -2137,6 +2229,10 @@ export async function startRpcSession(
   }
   const sessionCwd = sessionManager.getCwd();
   const sessionEntries = sessionManager.getEntries() as unknown as SessionEntry[];
+  const resolvedSandbox = await resolveSessionSandbox(sessionCwd, sessionEntries);
+  if (resolvedSandbox.shouldPersist) {
+    appendSessionSandbox(sessionManager, resolvedSandbox.override, resolvedSandbox.policy);
+  }
   const subagentResources = sessionFile
     ? readSubagentSessionResources(sessionEntries)
     : null;
@@ -2202,16 +2298,24 @@ export async function startRpcSession(
                 }
               : {}),
             appendSystemPrompt: subagentResources.appendSystemPrompt,
-            extensionFactories: [createApprovalGuardExtension()],
+            extensionFactories: [
+              createApprovalGuardExtension(resolvedSandbox.policy),
+              createProjectCommandBashExtension({
+                cwd: sessionCwd,
+                settings: settingsManager,
+                sandboxPolicy: resolvedSandbox.policy,
+              }),
+            ],
           }
         : chatOnly
           ? CHAT_ONLY_RESOURCE_LOADER_OPTIONS
         : {
             extensionFactories: [
-              createApprovalGuardExtension(),
+              createApprovalGuardExtension(resolvedSandbox.policy),
               createProjectCommandBashExtension({
                 cwd: sessionCwd,
                 settings: settingsManager,
+                sandboxPolicy: resolvedSandbox.policy,
               }),
               createSubagentExtension(
                 SUBAGENT_CONTROLLER.extensionRuntime,
@@ -2260,6 +2364,7 @@ export async function startRpcSession(
       ...(initial?.thinkingLevel ? { thinkingLevel: initial.thinkingLevel } : {}),
       ...(scope.scopedModels.length > 0 ? { scopedModels: [...scope.scopedModels] } : {}),
       ...(toolsOption !== undefined ? { tools: toolsOption } : {}),
+      customTools: createSandboxedFileToolDefinitions(sessionCwd, resolvedSandbox.policy),
       ...(subagentResources || sideRelation ? { excludeTools: [...SUBAGENT_CONTROL_TOOL_NAMES] } : {}),
     });
 
@@ -2312,6 +2417,8 @@ export async function startRpcSession(
     const wrapper = new AgentSessionWrapper(inner, {
       exactSystemPrompt,
       ...(membership.explicit ? { projectId: membership.projectId } : {}),
+      sandboxPolicy: resolvedSandbox.policy,
+      sandboxOverride: resolvedSandbox.override,
       chatOnly,
       onAgentRunComplete: (completedSessionId) => {
         void notifySessionComplete(completedSessionId).catch((error) => {

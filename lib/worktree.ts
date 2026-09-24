@@ -1,11 +1,10 @@
-import { execFile } from "child_process";
 import { existsSync, mkdirSync, realpathSync } from "fs";
 import { basename, dirname, join, resolve } from "path";
-import { promisify } from "util";
 import { allowFileRoot } from "./allowed-roots";
 import { samePath, toNativePath } from "./paths";
-
-const execFileAsync = promisify(execFile);
+import { execFileSandboxed } from "./sandbox/exec";
+import { SandboxUnavailableError } from "./sandbox/command";
+import type { SandboxPolicy } from "./sandbox/types";
 
 // ============================================================================
 // Project resolution: cwd → { projectRoot, branch }
@@ -49,8 +48,14 @@ export function invalidateProjectCache(): void {
   globalThis.__piProjectCache?.clear();
 }
 
-async function git(cwd: string, args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync("git", ["-C", cwd, ...args], {
+function offPolicy(cwd: string): SandboxPolicy {
+  return { mode: "off", projectRoot: cwd, network: false };
+}
+
+async function git(cwd: string, args: string[], policy: SandboxPolicy): Promise<string> {
+  const { stdout } = await execFileSandboxed("git", ["-C", cwd, ...args], {
+    cwd,
+    policy,
     timeout: 10_000,
     maxBuffer: 1024 * 1024,
     // Pin the message locale so error-text matching (e.g. the dirty-worktree
@@ -82,7 +87,7 @@ function inferRemovedWorktree(cwd: string): ProjectInfo | null {
   return { projectRoot: realPathOrSelf(repoRoot), branch: basename(cwd), isWorktree: true, isTopLevel: true };
 }
 
-export async function resolveProject(cwd: string): Promise<ProjectInfo> {
+export async function resolveProject(cwd: string, policy: SandboxPolicy = offPolicy(cwd)): Promise<ProjectInfo> {
   const cache = getProjectCache();
   const cached = cache.get(cwd);
   if (cached && cached.expiresAt > Date.now()) return cached.info;
@@ -98,7 +103,7 @@ export async function resolveProject(cwd: string): Promise<ProjectInfo> {
       "rev-parse", "--path-format=absolute",
       "--git-common-dir", "--git-dir", "--show-toplevel",
       "--abbrev-ref", "HEAD",
-    ]);
+    ], policy);
     const [commonDirRaw, gitDirRaw, toplevelRaw, ref] = out.split("\n").map((l) => l.trim());
     // Only the first three lines are paths — `ref` is a branch name and must
     // keep its forward slashes (`feature/foo`).
@@ -119,7 +124,8 @@ export async function resolveProject(cwd: string): Promise<ProjectInfo> {
       isWorktree: isWorktreeTopLevel,
       isTopLevel,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof SandboxUnavailableError) throw error;
     info = { projectRoot: cwd, branch: null, isWorktree: false, isTopLevel: false };
   }
 
@@ -136,13 +142,19 @@ export async function resolveProject(cwd: string): Promise<ProjectInfo> {
 // ============================================================================
 
 /** Main repo root (parent of the shared .git dir), or throws for non-git dirs */
-async function getRepoRoot(cwd: string): Promise<string> {
-  const commonDir = await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+async function getRepoRoot(cwd: string, policy: SandboxPolicy): Promise<string> {
+  const commonDir = await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"], policy);
   return realPathOrSelf(dirname(toNativePath(commonDir)));
 }
 
-export async function listWorktrees(cwd: string): Promise<WorktreeInfo[]> {
-  const out = await git(cwd, ["worktree", "list", "--porcelain"]);
+export async function listWorktrees(cwd: string, policy: SandboxPolicy = offPolicy(cwd)): Promise<WorktreeInfo[]> {
+  let operationPolicy = policy;
+  if (policy.mode !== "off") {
+    const repoRoot = await getRepoRoot(cwd, policy);
+    const managedWorktreeRoot = `${resolve(repoRoot)}-worktrees`;
+    if (existsSync(managedWorktreeRoot)) operationPolicy = { ...policy, worktreeRoot: managedWorktreeRoot };
+  }
+  const out = await git(cwd, ["worktree", "list", "--porcelain"], operationPolicy);
   const worktrees: WorktreeInfo[] = [];
   let current: (Partial<WorktreeInfo> & { prunable?: boolean }) | null = null;
 
@@ -190,25 +202,33 @@ function sanitizeBranchForDir(branch: string): string {
   return branch.replace(/[\/\\:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
-export async function addWorktree(cwd: string, branch: string): Promise<{ path: string; branch: string }> {
+export async function addWorktree(
+  cwd: string,
+  branch: string,
+  policy: SandboxPolicy = offPolicy(cwd),
+): Promise<{ path: string; branch: string }> {
   const trimmed = branch.trim();
   if (!trimmed) throw new Error("Branch name is required");
 
   const dirName = sanitizeBranchForDir(trimmed);
   if (!dirName) throw new Error(`Invalid branch name: ${branch}`);
 
-  const repoRoot = await getRepoRoot(cwd);
+  if (policy.mode === "read-only") throw new Error("Sandbox denied worktree creation in read-only mode");
+  const repoRoot = await getRepoRoot(cwd, policy);
   const baseDir = `${resolve(repoRoot)}-worktrees`;
   const worktreePath = join(baseDir, dirName);
   if (existsSync(worktreePath)) {
     throw new Error(`Directory already exists: ${worktreePath}`);
   }
   mkdirSync(baseDir, { recursive: true });
+  const operationPolicy: SandboxPolicy = policy.mode === "off"
+    ? policy
+    : { ...policy, mode: "workspace-write", worktreeRoot: baseDir };
 
   // Reuse the branch if it already exists, otherwise create it at HEAD.
   let branchExists = false;
   try {
-    await git(repoRoot, ["rev-parse", "--verify", "--quiet", `refs/heads/${trimmed}`]);
+    await git(repoRoot, ["rev-parse", "--verify", "--quiet", `refs/heads/${trimmed}`], operationPolicy);
     branchExists = true;
   } catch {
     branchExists = false;
@@ -216,9 +236,9 @@ export async function addWorktree(cwd: string, branch: string): Promise<{ path: 
 
   try {
     if (branchExists) {
-      await git(repoRoot, ["worktree", "add", "--", worktreePath, trimmed]);
+      await git(repoRoot, ["worktree", "add", "--", worktreePath, trimmed], operationPolicy);
     } else {
-      await git(repoRoot, ["worktree", "add", "-b", trimmed, "--", worktreePath]);
+      await git(repoRoot, ["worktree", "add", "-b", trimmed, "--", worktreePath], operationPolicy);
     }
   } catch (error) {
     throw new Error(extractGitError(error));
@@ -229,14 +249,23 @@ export async function addWorktree(cwd: string, branch: string): Promise<{ path: 
   return { path: worktreePath, branch: trimmed };
 }
 
-export async function removeWorktree(cwd: string, worktreePath: string, force = false): Promise<void> {
-  const worktrees = await listWorktrees(cwd);
+export async function removeWorktree(
+  cwd: string,
+  worktreePath: string,
+  force = false,
+  policy: SandboxPolicy = offPolicy(cwd),
+): Promise<void> {
+  if (policy.mode === "read-only") throw new Error("Sandbox denied worktree removal in read-only mode");
+  const worktrees = await listWorktrees(cwd, policy);
   const target = findWorktreeByPath(worktrees, worktreePath);
   if (!target) throw new Error(`Not a worktree of this repository: ${worktreePath}`);
   if (target.isMain) throw new Error("Cannot remove the main worktree");
 
   try {
-    await git(cwd, ["worktree", "remove", ...(force ? ["--force"] : []), target.path]);
+    const operationPolicy: SandboxPolicy = policy.mode === "off"
+      ? policy
+      : { ...policy, mode: "workspace-write", worktreeRoot: dirname(target.path) };
+    await git(cwd, ["worktree", "remove", ...(force ? ["--force"] : []), target.path], operationPolicy);
   } catch (error) {
     throw new Error(extractGitError(error));
   }
