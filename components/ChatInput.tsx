@@ -29,6 +29,7 @@ import { useChatAppearance } from "@/hooks/useChatAppearance";
 import type { ToolPreset } from "@/lib/tool-presets";
 import type { SandboxOverride, SandboxPolicy } from "@/lib/sandbox/types";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
+import { OpenAICodexUsageBadge } from "./OpenAICodexUsageBadge";
 
 export { filterModelOptions } from "./ModelSelector";
 
@@ -2348,6 +2349,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
               />
             )}
           </div>
+
+          {!isMobile && model?.provider === "openai-codex" && <OpenAICodexUsageBadge />}
 
           {/* spacer */}
           {!isMobile && <div style={{ flex: 1 }} />}
