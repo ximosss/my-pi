@@ -79,7 +79,7 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
       terminal.options.disableStdin = true;
       setError(reason.message);
       setStatus("error");
-    });
+    }, sessionId);
     writerRef.current = writer;
     const onData = terminal.onData((data) => {
       if (connected && !exited && !inputFailed) writer.write(data);
@@ -97,7 +97,10 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
     const connect = () => {
       if (disposed || exited || !navigator.onLine) return;
       events?.close();
-      events = new EventSource(`/api/terminal/${encodeURIComponent(id)}/events${offset === undefined ? "" : `?after=${offset}`}`);
+      const eventParams = new URLSearchParams();
+      if (offset !== undefined) eventParams.set("after", String(offset));
+      if (sessionId) eventParams.set("sessionId", sessionId);
+      events = new EventSource(`/api/terminal/${encodeURIComponent(id)}/events${eventParams.size > 0 ? `?${eventParams}` : ""}`);
       events.onmessage = (message) => {
         const event = JSON.parse(message.data) as TerminalEvent;
         if (event.type === "output") {
@@ -135,9 +138,9 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
       fitAndResize();
       if (restored || reconnectKey > 0) {
         // Restoring a tab must never silently launch a replacement shell.
-        await terminalRequest(`/api/terminal/${encodeURIComponent(id)}`);
+        await terminalRequest(`/api/terminal/${encodeURIComponent(id)}${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`);
       } else {
-        await terminalRequest("/api/terminal", {
+        await terminalRequest(`/api/terminal${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id, cwd, sessionId, cols: terminal.cols, rows: terminal.rows }),
@@ -188,7 +191,7 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
     void (async () => {
       await startRef.current;
       await writerRef.current?.stop();
-      await terminalRequest(`/api/terminal/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true });
+      await terminalRequest(`/api/terminal/${encodeURIComponent(id)}${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`, { method: "DELETE", keepalive: true });
       if (!cancelled) callbacksRef.current.onClosed();
     })().catch((reason: Error) => {
       if (cancelled) return;
@@ -197,7 +200,7 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
       callbacksRef.current.onCloseError();
     });
     return () => { cancelled = true; };
-  }, [id, tab.closing]);
+  }, [id, sessionId, tab.closing]);
 
   return (
     <section className="terminal-panel" aria-label={t("terminal.title")}>

@@ -150,10 +150,10 @@ b26bf3ad feat: fork chats into projects
 - [x] 不在浏览器或日志中暴露私钥内容和凭据；复用 SSH config、SSH Agent 和可选 identity file。
 - [x] 使用 `BatchMode=yes` 与 `StrictHostKeyChecking=yes`，默认拒绝未知或变化的 host key。
 - [x] 增加版本化 remote handshake，并为尚无 handshake 的旧 My pi 提供受限 capability probe。
-- [x] 增加连接状态、错误、断线、重连、远端 Project 注册及打开远端 My pi 的 UI。
+- [x] 增加连接状态、错误、断线、重连、SSH Host 选择及远端 Project 注册 UI。
 - [x] Connection 不自动导入内容；只有显式关联的远端 Project 写入本地 `remote-projects.json` 并显示在主侧边栏，不能单独关联 Session。
-- [x] 点击主侧边栏中的 SSH Project 后，在远端 AppShell 创建、恢复和使用 Chat；Explorer、文件、Git/worktree、Terminal 与 SSE 均通过 allowlist proxy。
-- [ ] 在主侧边栏的远端 Project 下直接展开远端 Sessions（当前不导入远端 Recents，Sessions 在远端 AppShell 中显示）。
+- [x] 将显式关联 Project 的远端 Sessions 以 connection-qualified ID 合并到主侧边栏，不导入远端 Recents。
+- [x] 在主 AppShell 中创建、恢复和使用远端 Chat；Session API、Agent command、SSE、Explorer、Git/worktree 与 Terminal 按 Session origin 经 allowlist proxy 路由。
 - [ ] 将远端 approval UI、Sandbox、Handoff、Side、Goal 和 Subagent 完整接入主 AppShell。
 - [ ] 增加 SSH 中断、host key 变化、运行中重连和多服务器 ID 冲突的浏览器 E2E。
 
@@ -196,7 +196,7 @@ b26bf3ad feat: fork chats into projects
 ## 当前验证基线
 
 ```text
-完整测试：1125 passed
+完整测试：1128 passed
 TypeScript：passed
 ESLint：passed
 Linux Bubblewrap capability/API smoke test：passed

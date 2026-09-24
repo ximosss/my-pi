@@ -32,9 +32,9 @@ function setup(fetchImpl) {
   const writes = [];
   const delays = [];
   const context = {
-    Error, DOMException,
+    Error, DOMException, URLSearchParams,
     controller: new AbortController(),
-    newSessionCwd: "/project", session: null, isNew: true,
+    newSessionCwd: "/project", newSessionProjectId: null, session: null, isNew: true,
     sessionIdRef: { current: null }, thinkingLevelOverrideRef: { current: null },
     fetch: fetchImpl,
     MODELS_RETRY_DELAYS_MS: script(schedule.initializer.getText(source)).runInNewContext(),

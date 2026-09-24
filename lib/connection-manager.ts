@@ -253,10 +253,6 @@ export function listSshConnectionStatuses(): Record<string, PublicConnectionStat
   ]));
 }
 
-export async function connectEnabledSshConnections(): Promise<void> {
-  await Promise.allSettled(listConnections().filter((item) => item.enabled).map((item) => connectSshConnection(item.id)));
-}
-
 export async function remoteFetch(id: string, path: string, init?: RequestInit): Promise<Response> {
   if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Invalid remote API path");
   const status = await connectSshConnection(id);

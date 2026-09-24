@@ -1715,7 +1715,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const loadModels = useCallback(async (signal?: AbortSignal) => {
     const modelCwd = newSessionCwd ?? session?.cwd ?? "";
-    const modelsUrl = modelCwd ? `/api/models?cwd=${encodeURIComponent(modelCwd)}` : "/api/models";
+    const modelParams = new URLSearchParams();
+    if (modelCwd) modelParams.set("cwd", modelCwd);
+    const modelSessionId = sessionIdRef.current ?? session?.id;
+    if (modelSessionId) modelParams.set("sessionId", modelSessionId);
+    else if (newSessionProjectId) modelParams.set("projectId", newSessionProjectId);
+    const modelsUrl = `/api/models${modelParams.size > 0 ? `?${modelParams}` : ""}`;
     let d: ModelsResponse;
     try {
       const res = await fetch(modelsUrl, signal ? { signal } : undefined);
@@ -1762,7 +1767,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setThinkingLevel((pinned as ThinkingLevelOption | undefined) ?? "auto");
       }
     }
-  }, [isNew, newSessionCwd, session?.cwd]);
+  }, [isNew, newSessionCwd, newSessionProjectId, session?.cwd, session?.id]);
 
   const updateSessionGoal = useCallback(async (
     action: SessionGoalAction,
@@ -2076,7 +2081,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setSandboxError(null);
     try {
       if (override === "read-only" || override === "workspace-write") {
-        const capabilityResponse = await fetch("/api/sandbox/capability");
+        const capabilityResponse = await fetch(`/api/sandbox/capability?sessionId=${encodeURIComponent(sid)}`);
         const capability = await capabilityResponse.json() as { available?: boolean; reason?: string; installHint?: string };
         if (!capabilityResponse.ok || !capability.available) {
           throw new Error([capability.reason, capability.installHint].filter(Boolean).join(" ") || "Sandbox is unavailable");

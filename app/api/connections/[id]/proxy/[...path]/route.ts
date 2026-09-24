@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { remoteFetch } from "@/lib/connection-manager";
 import { getConnection } from "@/lib/connections";
 import { isApiRequestAllowed } from "@/lib/request-security";
+import { transformRemoteSessionReferences } from "@/lib/remote-resource";
 
 export const dynamic = "force-dynamic";
 
@@ -47,12 +48,13 @@ async function legacySandboxResponse(connectionId: string, sessionId: string): P
 async function proxyRequest(req: Request, params: Promise<{ id: string; path: string[] }>) {
   if (!isApiRequestAllowed(req)) return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
   const { id, path } = await params;
+  const apiPath = path[0] === "api" ? path.slice(1) : path;
   if (!getConnection(id)) return NextResponse.json({ error: "Connection not found" }, { status: 404 });
-  if (!allowedPath(path)) return NextResponse.json({ error: "Remote API path is not allowed" }, { status: 403 });
+  if (!allowedPath(apiPath)) return NextResponse.json({ error: "Remote API path is not allowed" }, { status: 403 });
 
   try {
     const incoming = new URL(req.url);
-    const remotePath = `/api/${path.map(encodeURIComponent).join("/")}${incoming.search}`;
+    const remotePath = `/api/${apiPath.map(encodeURIComponent).join("/")}${incoming.search}`;
     const headers = new Headers();
     for (const name of ["accept", "content-type", "last-event-id", "range", "if-none-match", "if-modified-since"]) {
       const value = req.headers.get(name);
@@ -65,14 +67,21 @@ async function proxyRequest(req: Request, params: Promise<{ id: string; path: st
       body: method === "GET" || method === "HEAD" ? undefined : await req.arrayBuffer(),
       redirect: "manual",
     });
-    if (method === "GET" && response.status === 404 && path.length === 3
-      && path[0] === "sessions" && path[2] === "sandbox") {
-      const fallback = await legacySandboxResponse(id, path[1]);
+    if (method === "GET" && response.status === 404 && apiPath.length === 3
+      && apiPath[0] === "sessions" && apiPath[2] === "sandbox") {
+      const fallback = await legacySandboxResponse(id, apiPath[1]);
       if (fallback) return fallback;
     }
-    if (response.ok && path[0] === "projects"
-      && (response.headers.get("content-type") ?? "").includes("application/json")) {
+    const isJson = (response.headers.get("content-type") ?? "").includes("application/json");
+    if (response.ok && apiPath[0] === "projects" && isJson) {
       const data = normalizeLegacyProjects(await response.json());
+      return NextResponse.json(data, {
+        status: response.status,
+        headers: { "Cache-Control": "no-store", "X-My-Pi-Remote-Connection": id },
+      });
+    }
+    if (isJson) {
+      const data = transformRemoteSessionReferences(await response.json(), id);
       return NextResponse.json(data, {
         status: response.status,
         headers: { "Cache-Control": "no-store", "X-My-Pi-Remote-Connection": id },

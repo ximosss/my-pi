@@ -6,6 +6,9 @@ import { allowFileRoot } from "@/lib/file-access";
 import { invalidateSessionListCache } from "@/lib/session-reader";
 import { startRpcSession } from "@/lib/rpc-manager";
 import { getProject, isPathInProject, isProjectId } from "@/lib/projects";
+import { getRemoteProject } from "@/lib/remote-projects";
+import { remoteFetch } from "@/lib/connection-manager";
+import { transformRemoteSessionReferences } from "@/lib/remote-resource";
 
 const THINKING_LEVELS = new Set<ThinkingLevel>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
@@ -27,6 +30,20 @@ export async function POST(req: Request) {
     const body = await req.json() as { cwd?: string; [key: string]: unknown };
     const { cwd, ...command } = body;
     commandType = typeof command.type === "string" ? command.type : undefined;
+
+    const remoteProject = typeof command.projectId === "string" ? getRemoteProject(command.projectId) : undefined;
+    if (remoteProject) {
+      if (!cwd || typeof cwd !== "string" || (cwd !== remoteProject.primaryRoot && !cwd.startsWith(`${remoteProject.primaryRoot}/`))) {
+        return NextResponse.json({ error: "Session directory is outside the selected remote Project" }, { status: 400 });
+      }
+      const response = await remoteFetch(remoteProject.connectionId, "/api/agent/new", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, projectId: remoteProject.remoteProjectId }),
+      });
+      const data = transformRemoteSessionReferences(await response.json(), remoteProject.connectionId);
+      return NextResponse.json(data, { status: response.status, headers: { "Cache-Control": "no-store" } });
+    }
 
     if (!cwd || typeof cwd !== "string") {
       return NextResponse.json({

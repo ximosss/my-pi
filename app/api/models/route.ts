@@ -11,6 +11,8 @@ import {
 import { resolveVisibleModels, selectInitialModelScope } from "@/lib/model-scope";
 import { getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
 import { projectTrustReloadOptions } from "@/lib/project-trust";
+import { getRemoteProject } from "@/lib/remote-projects";
+import { remoteFetch } from "@/lib/connection-manager";
 
 export const dynamic = "force-dynamic";
 
@@ -99,7 +101,17 @@ const EMPTY_MODELS: ModelsData = {
 };
 
 export async function GET(req: Request) {
-  const requestedCwd = new URL(req.url).searchParams.get("cwd") || process.cwd();
+  const url = new URL(req.url);
+  const remoteProject = url.searchParams.get("projectId");
+  const link = remoteProject ? getRemoteProject(remoteProject) : undefined;
+  if (link) {
+    const params = new URLSearchParams();
+    const requestedRemoteCwd = url.searchParams.get("cwd");
+    if (requestedRemoteCwd) params.set("cwd", requestedRemoteCwd);
+    const response = await remoteFetch(link.connectionId, `/api/models${params.size > 0 ? `?${params}` : ""}`);
+    return new Response(response.body, { status: response.status, headers: { "Content-Type": response.headers.get("content-type") ?? "application/json", "Cache-Control": "no-store" } });
+  }
+  const requestedCwd = url.searchParams.get("cwd") || process.cwd();
   const cwd = resolve(requestedCwd);
 
   let cwdStat;

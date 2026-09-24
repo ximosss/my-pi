@@ -18,7 +18,7 @@ The remote backend exposes a versioned handshake. A missing handshake is accepte
 
 Remote paths are never passed to local filesystem or Sandbox authorization. The eventual federated Project/Session layer carries an explicit SSH connection identity and dispatches Project, Session, Agent, Explorer, Git, Worktree, Terminal, model, approval, and Sandbox operations to the remote backend. Session and Project IDs are namespaced by connection identity in the Mac UI.
 
-The first implementation stage provides connection lifecycle management, capability probing, remote Project registration, and a direct opening path to the tunneled remote My pi UI. The next stage merges remote Projects and Sessions into the main AppShell without changing where they execute.
+The local registry exposes only explicitly linked remote Projects. Their Sessions use connection-qualified IDs and are merged into the main sidebar; API commands and SSE are routed through the owning tunnel without changing where the Agent executes. A separate remote AppShell is intentionally not exposed.
 
 ## Security properties
 

@@ -15,28 +15,28 @@ import {
   NONCE_REQUEST_HEADER,
 } from "@/lib/response-security";
 
-function remoteConnectionFromReferer(request: NextRequest): string | null {
-  if (!request.nextUrl.pathname.startsWith("/api/")
-    || ["/api/connections", "/api/remote", "/api/web-auth", "/api/push", "/api/app-update"].some((path) => (
-      request.nextUrl.pathname === path || request.nextUrl.pathname.startsWith(`${path}/`)
-    ))) return null;
-  const referer = request.headers.get("referer");
-  if (!referer) return null;
-  try {
-    const url = new URL(referer);
-    if (url.origin !== request.nextUrl.origin) return null;
-    return url.pathname.match(/^\/remote\/([0-9a-f-]+)(?:\/|$)/i)?.[1] ?? null;
-  } catch {
-    return null;
+function remoteSessionApiRewrite(request: NextRequest): NextResponse | null {
+  const querySessionId = request.nextUrl.searchParams.get("sessionId");
+  const queryOrigin = querySessionId?.match(/^ssh:([0-9a-f-]{36}):([0-9a-f-]{36})$/i);
+  if (queryOrigin) {
+    const url = request.nextUrl.clone();
+    url.pathname = `/api/connections/${queryOrigin[1]}/proxy${request.nextUrl.pathname}`;
+    url.searchParams.set("sessionId", queryOrigin[2]);
+    return NextResponse.rewrite(url);
   }
+  const match = request.nextUrl.pathname.match(/^\/api\/(agent|sessions)\/([^/]+)(\/.*)?$/);
+  if (!match) return null;
+  let decoded: string;
+  try { decoded = decodeURIComponent(match[2]); } catch { return null; }
+  const origin = decoded.match(/^ssh:([0-9a-f-]{36}):([0-9a-f-]{36})$/i);
+  if (!origin) return null;
+  const url = request.nextUrl.clone();
+  url.pathname = `/api/connections/${origin[1]}/proxy/api/${match[1]}/${origin[2]}${match[3] ?? ""}`;
+  return NextResponse.rewrite(url);
 }
 
 function nextApiResponse(request: NextRequest): NextResponse {
-  const connectionId = remoteConnectionFromReferer(request);
-  if (!connectionId) return NextResponse.next();
-  const url = request.nextUrl.clone();
-  url.pathname = `/api/connections/${connectionId}/proxy${request.nextUrl.pathname}`;
-  return NextResponse.rewrite(url);
+  return remoteSessionApiRewrite(request) ?? NextResponse.next();
 }
 
 function nextPageResponse(request: NextRequest): NextResponse {
@@ -106,4 +106,4 @@ export function proxy(request: NextRequest) {
   return isApiRequest ? nextApiResponse(request) : nextPageResponse(request);
 }
 
-export const config = { matcher: ["/", "/remote/:path*", "/login", "/api/:path*", "/_next/image"] };
+export const config = { matcher: ["/", "/login", "/api/:path*", "/_next/image"] };

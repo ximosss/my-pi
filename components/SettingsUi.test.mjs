@@ -41,7 +41,7 @@ test("provides one template for config layout and controls", () => {
     assert.match(templateSource, new RegExp(`export function ${primitive}`));
   }
   assert.match(templateSource, /className="config-sidebar"/);
-  assert.match(templateSource, /className="config-detail"/);
+  assert.match(templateSource, /\["config-detail", className\]/);
   assert.match(cssSource, /\.config-sidebar \{[\s\S]*?width: 240px/);
   assert.match(cssSource, /\.config-detail \{[\s\S]*?padding: 20px/);
   assert.match(cssSource, /@media \(max-width: 640px\)[\s\S]*?\.config-sidebar \{[\s\S]*?width: 100%/);
@@ -114,8 +114,9 @@ test("skill scope group labels are localized", () => {
 
 test("all subpanel detail panes share one content hierarchy", () => {
   const sources = Object.fromEntries(configSources);
-  assert.match(cssSource, /\.config-detail-stack \{[\s\S]*?gap: 16px[\s\S]*?width: 100%/);
-  assert.doesNotMatch(cssSource, /\.config-detail-stack \{[\s\S]*?max-width: 720px/);
+  const detailStackRule = cssSource.match(/\.config-detail-stack \{([^}]*)\}/)?.[1] ?? "";
+  assert.match(detailStackRule, /gap: 16px[\s\S]*?width: 100%/);
+  assert.doesNotMatch(detailStackRule, /max-width/);
   assert.match(cssSource, /\.config-field-label \{[\s\S]*?font-size: 11px/);
   assert.match(cssSource, /\.config-empty-state \{[\s\S]*?font-size: 12px/);
   for (const source of Object.values(sources)) {

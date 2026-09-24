@@ -36,7 +36,7 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=yes blackwell-2 true
 4. 根据需要填写 User、SSH Port、Identity file 和远端 My pi Port。
 5. 保存并点击 Connect。
 6. 连接成功后可读取远端 Project 列表，也可以填写名称和绝对路径添加远端 Project。
-7. 点击“打开远端 My pi”，在受 Mac My pi 管理的远端 AppShell 中使用远端 Projects 和 Chats。
+7. 被关联的 Project 会出现在主侧边栏；展开后可直接打开已有 Chat，或点击 `+` 创建远端 Chat。
 
 连接进程由 Mac My pi 服务持有。关闭 Safari 窗口不会主动终止 SSH tunnel。SSH 中断后可以在 Connections 中重新连接；远端正在运行的 Agent 由远端 My pi 服务持有，不会因为 tunnel 中断而终止。
 
@@ -56,6 +56,5 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=yes blackwell-2 true
 - 自动连接、连接、断开和重连
 - 远端能力握手
 - 远端 Project 注册
-- 完整远端 AppShell API 与 SSE 转发
-
-下一阶段会把多个远端的 Projects 和 Sessions 直接合并进本地主侧边栏，而不是通过独立的远端 AppShell 页面切换。
+- 主侧边栏中的远端 Projects 与 Sessions
+- 按 connection origin 路由的远端 API、Agent command 与 SSE 转发

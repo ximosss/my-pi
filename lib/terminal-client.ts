@@ -8,7 +8,7 @@ export async function terminalRequest(path: string, options?: RequestInit): Prom
   return data;
 }
 
-export function createTerminalWriter(id: string, onError: (error: Error) => void) {
+export function createTerminalWriter(id: string, onError: (error: Error) => void, sessionId?: string | null) {
   let pending = Promise.resolve();
   let stopped = false;
   let bufferedInput: { type: "input"; data: string } | null = null;
@@ -17,7 +17,7 @@ export function createTerminalWriter(id: string, onError: (error: Error) => void
     pending = pending.then(async () => {
       if (stopped) return;
       if (body === bufferedInput) bufferedInput = null;
-      await terminalRequest(`/api/terminal/${encodeURIComponent(id)}`, {
+      await terminalRequest(`/api/terminal/${encodeURIComponent(id)}${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

@@ -169,9 +169,9 @@ export function ConfigEmptyState({ children }: { children: ReactNode }) {
   return <div className="config-empty-state">{children}</div>;
 }
 
-export function ConfigDetail({ children, style }: { children: ReactNode; style?: CSSProperties }) {
+export function ConfigDetail({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
   return (
-    <div className="config-detail" style={style}>
+    <div className={["config-detail", className].filter(Boolean).join(" ")} style={style}>
       {children}
     </div>
   );

@@ -741,7 +741,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     }
     let cancelled = false;
     setWorktreeLoadingCwd(selectedCwd);
-    fetch(`/api/worktrees?cwd=${encodeURIComponent(selectedCwd)}`)
+    fetch(`/api/worktrees?cwd=${encodeURIComponent(selectedCwd)}${selectedSessionId ? `&sessionId=${encodeURIComponent(selectedSessionId)}` : ""}`)
       .then((r) => r.json())
       .then((d: { projectRoot?: string; projectKey?: string; isGit?: boolean; isTopLevel?: boolean; currentWorktreePath?: string | null; worktrees?: WorktreeEntry[]; error?: string }) => {
         if (cancelled) return;
@@ -767,7 +767,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
         }
       });
     return () => { cancelled = true; };
-  }, [selectedCwd, wtRefreshKey, refreshKey]);
+  }, [selectedCwd, selectedSessionId, wtRefreshKey, refreshKey]);
 
   // Auto-select cwd and restore session from URL on first load
   useEffect(() => {
@@ -868,7 +868,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     setWtBusy(true);
     setWtError(null);
     try {
-      const res = await fetch("/api/worktrees", {
+      const res = await fetch(`/api/worktrees${selectedSessionId ? `?sessionId=${encodeURIComponent(selectedSessionId)}` : ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cwd: worktreeState.projectRoot, branch }),
@@ -897,14 +897,14 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     } finally {
       setWtBusy(false);
     }
-  }, [wtNewBranch, wtBusy, worktreeState]);
+  }, [selectedSessionId, wtNewBranch, wtBusy, worktreeState]);
 
   const handleRemoveWorktree = useCallback(async (path: string, force: boolean) => {
     if (!worktreeState || wtBusy) return;
     setWtBusy(true);
     setWtError(null);
     try {
-      const res = await fetch("/api/worktrees", {
+      const res = await fetch(`/api/worktrees${selectedSessionId ? `?sessionId=${encodeURIComponent(selectedSessionId)}` : ""}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cwd: worktreeState.projectRoot, path, force }),
@@ -927,7 +927,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     } finally {
       setWtBusy(false);
     }
-  }, [worktreeState, wtBusy, currentWorktreePath]);
+  }, [selectedSessionId, worktreeState, wtBusy, currentWorktreePath]);
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -976,10 +976,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   }, [makeTemporarySessionId, selectedCwd, onNewSession]);
 
   const handleNewProjectSession = useCallback((project: SidebarProject) => {
-    if (project.remote && project.connectionId) {
-      window.open(`/remote/${encodeURIComponent(project.connectionId)}?cwd=${encodeURIComponent(project.primaryRoot)}`, "_self");
-      return;
-    }
     setSelectedCwd(project.primaryRoot);
     onNewSession?.(makeTemporarySessionId(), project.primaryRoot, project.id);
   }, [makeTemporarySessionId, onNewSession]);
@@ -1930,10 +1926,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
                     <button
                       type="button"
                       onClick={() => {
-                        if (project.remote && project.connectionId) {
-                          window.open(`/remote/${encodeURIComponent(project.connectionId)}?cwd=${encodeURIComponent(project.primaryRoot)}`, "_self");
-                          return;
-                        }
                         setSelectedCwd(project.primaryRoot);
                         setExpandedProjectIds((current) => {
                           const next = new Set(current);
@@ -1944,7 +1936,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
                       title={project.primaryRoot}
                       style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 7, border: 0, background: "none", color: "var(--text)", cursor: "pointer", textAlign: "left", padding: "7px 4px", fontSize: 13 }}
                     >
-                      <span style={{ width: 12, color: "var(--text-dim)" }}>{project.remote ? "↗" : expanded ? "⌄" : "›"}</span>
+                      <span style={{ width: 12, color: "var(--text-dim)" }}>{expanded ? "⌄" : "›"}</span>
                       <span aria-hidden="true">{project.remote ? "⌁" : "▱"}</span>
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{project.name}</span>
                       {project.remote && <span title={project.connectionStatus?.state} style={{ width: 6, height: 6, flex: "0 0 auto", borderRadius: "50%", background: project.connectionStatus?.state === "connected" ? "#22c55e" : "var(--text-dim)" }} />}
