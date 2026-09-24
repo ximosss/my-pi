@@ -251,7 +251,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = session?.relation?.kind !== "subagent";
   const activeProjectId = session ? session.projectId : newSessionProjectId;
-  const [projectContext, setProjectContext] = useState<{ name: string; primaryRoot: string } | null>(null);
+  const [projectContext, setProjectContext] = useState<{
+    name: string;
+    primaryRoot: string;
+    sandbox: { mode: "off" | "read-only" | "workspace-write"; network: boolean };
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -260,18 +264,33 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     void fetch("/api/projects", { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json() as Promise<{ projects?: Array<{ id: string; name: string; primaryRoot: string }> }>;
+        return response.json() as Promise<{ projects?: Array<{
+          id: string;
+          name: string;
+          primaryRoot: string;
+          sandbox: { mode: "off" | "read-only" | "workspace-write"; network: boolean };
+        }> }>;
       })
       .then((data) => {
         if (cancelled) return;
         const project = data.projects?.find((candidate) => candidate.id === activeProjectId);
-        setProjectContext(project ? { name: project.name, primaryRoot: project.primaryRoot } : null);
+        setProjectContext(project ? {
+          name: project.name,
+          primaryRoot: project.primaryRoot,
+          sandbox: project.sandbox,
+        } : null);
       })
       .catch((projectError) => {
         if (!cancelled) console.error("[my-pi] failed to load project context:", projectError);
       });
     return () => { cancelled = true; };
   }, [activeProjectId]);
+
+  const newSessionSandbox = useMemo(() => projectContext ? {
+    projectRoot: projectContext.primaryRoot,
+    mode: projectContext.sandbox.mode,
+    network: projectContext.sandbox.network,
+  } : null, [projectContext]);
 
   // Wrap onAgentEnd to play the completion sound. This is more reliable than
   // wrapping handleAgentEventRef because useAgentSession overwrites that ref
@@ -326,7 +345,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     handleToolPresetChange, handleThinkingLevelChange, handleSandboxChange, loadSlashCommands, scrollUserMsgToTop,
     loadSession, loadContext, activeLeafId, scrollToBottom, scrollToMessage,
   } = useAgentSession({
-    session, sessionRunning, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd: wrappedOnAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked,
+    session, sessionRunning, newSessionCwd, newSessionProjectId, newSessionDraftKey,
+    newSessionSandbox,
+    onAgentEnd: wrappedOnAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked,
     onHandoffPrepared: (summary, visibleCommand) => {
       setHandoffError(null);
       setHandoffCommand(visibleCommand);

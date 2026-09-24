@@ -124,6 +124,15 @@ test("the composer identifies the active Project", () => {
   assert.match(chatInputSource, /projectContext\.name/);
 });
 
+test("Sandbox controls are available and styled consistently before the first prompt", () => {
+  assert.match(source, /isNew && newSessionCwd[\s\S]*?override: "inherit"/);
+  assert.match(source, /sessionIdRef\.current \?\? await ensureNewSession\(\)/);
+  assert.match(chatWindowSource, /newSessionSandbox/);
+  assert.match(chatInputSource, /sandboxDropdownOpen/);
+  assert.match(chatInputSource, /<path d="M12 3 20 6v5/);
+  assert.doesNotMatch(chatInputSource, /<select[\s\S]{0,300}sandbox\.chatOverride/);
+});
+
 test("handoff prepares a summary before creating its successor", () => {
   assert.match(source, /case "handoff"/);
   assert.match(source, /type: "prepare_handoff"/);

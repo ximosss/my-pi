@@ -1,14 +1,32 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { normalizeSandboxPolicy, sandboxReadRoots, sandboxWriteRoots } from "./policy";
 import { assertCanReadPath } from "./path-policy";
 import type { SandboxBackend, SandboxCapability, SandboxPolicy, WrappedCommand } from "./types";
 
 const execFileAsync = promisify(execFile);
-const SYSTEM_READ_ROOTS = ["/System", "/usr", "/bin", "/sbin", "/Library", "/private/etc", "/dev"];
+const SYSTEM_READ_ROOTS = [
+  "/System",
+  "/usr",
+  "/bin",
+  "/sbin",
+  "/Library",
+  "/etc",
+  "/private/etc",
+  "/dev",
+  // Apple's Git shim consults this directory before locating the active
+  // Command Line Tools installation.
+  "/var/select",
+  "/private/var/select",
+  // Keep package-manager runtimes available without exposing the rest of the
+  // user's home directory. This matches the system roots exposed by bwrap.
+  "/opt",
+  "/nix",
+];
+const WRITABLE_DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty"];
 
 function seatbeltString(value: string): string {
   return JSON.stringify(value);
@@ -18,18 +36,42 @@ function subpathRule(operation: string, root: string): string {
   return `(${operation} (subpath ${seatbeltString(root)}))`;
 }
 
+function ancestorMetadataRules(roots: Iterable<string>): string[] {
+  const ancestors = new Set<string>();
+  for (const root of roots) {
+    let current = dirname(root);
+    while (current !== "/" && !ancestors.has(current)) {
+      ancestors.add(current);
+      current = dirname(current);
+    }
+  }
+  return [...ancestors].map((path) => `(allow file-read-metadata (literal ${seatbeltString(path)}))`);
+}
+
 export function buildSeatbeltProfile(policy: SandboxPolicy, temporaryRoot: string): string {
-  const readRoots = new Set([...SYSTEM_READ_ROOTS, ...sandboxReadRoots(policy), temporaryRoot]);
+  const workspaceRoots = sandboxReadRoots(policy);
+  const readRoots = new Set([...SYSTEM_READ_ROOTS, ...workspaceRoots, temporaryRoot]);
   const writeRoots = new Set([...sandboxWriteRoots(policy), temporaryRoot]);
   return [
     "(version 1)",
     "(deny default)",
     "(allow process*)",
     "(allow sysctl-read)",
+    // macOS tools commonly inspect the filesystem root while resolving cwd.
+    // A literal rule exposes only the root directory itself, not its trees.
+    '(allow file-read* (literal "/"))',
+    ...ancestorMetadataRules(readRoots),
     ...[...readRoots].map((root) => subpathRule("allow file-read*", root)),
     ...[...writeRoots].map((root) => subpathRule("allow file-write*", root)),
+    ...WRITABLE_DEVICES.map((device) => `(allow file-write* (literal ${seatbeltString(device)}))`),
     ...(policy.network ? ["(allow network*)"] : []),
   ].join("\n");
+}
+
+async function createTemporaryRoot(): Promise<string> {
+  // /var is a symlink to /private/var on macOS. Seatbelt compares canonical
+  // kernel paths, so use the resolved spelling in both the profile and env.
+  return realpath(await mkdtemp(join(tmpdir(), "pi-web-sandbox-")));
 }
 
 let capabilityPromise: Promise<SandboxCapability> | undefined;
@@ -40,11 +82,22 @@ export class SeatbeltBackend implements SandboxBackend {
       if (process.platform !== "darwin") {
         return { available: false, backend: null, reason: "Seatbelt is only supported on macOS" };
       }
+      let probeRoot: string | undefined;
       try {
+        probeRoot = await createTemporaryRoot();
+        const profile = buildSeatbeltProfile({
+          mode: "workspace-write",
+          projectRoot: probeRoot,
+          network: false,
+        }, probeRoot);
         await execFileAsync("/usr/bin/sandbox-exec", [
-          "-p", "(version 1) (allow default) (deny network*)",
-          "/usr/bin/true",
-        ], { timeout: 5_000 });
+          "-p", profile,
+          "/bin/zsh", "-fc", 'pwd > /dev/null; : > "$HOME/probe"',
+        ], {
+          cwd: probeRoot,
+          env: { ...process.env, HOME: probeRoot, TMPDIR: probeRoot },
+          timeout: 5_000,
+        });
         return { available: true, backend: "seatbelt" };
       } catch (error) {
         return {
@@ -53,6 +106,8 @@ export class SeatbeltBackend implements SandboxBackend {
           reason: `sandbox-exec could not start: ${error instanceof Error ? error.message : String(error)}`,
           installHint: "This macOS version does not provide a usable /usr/bin/sandbox-exec. Sandbox cannot be enabled.",
         };
+      } finally {
+        if (probeRoot) await rm(probeRoot, { recursive: true, force: true });
       }
     })();
     return capabilityPromise;
@@ -64,7 +119,7 @@ export class SeatbeltBackend implements SandboxBackend {
     if (!capability.available) throw new Error([capability.reason, capability.installHint].filter(Boolean).join(" "));
     const normalized = normalizeSandboxPolicy(policy);
     assertCanReadPath(normalized, cwd ?? normalized.worktreeRoot ?? normalized.projectRoot);
-    const temporaryRoot = await mkdtemp(join(tmpdir(), "pi-web-sandbox-"));
+    const temporaryRoot = await createTemporaryRoot();
     return {
       command: "/usr/bin/sandbox-exec",
       args: ["-p", buildSeatbeltProfile(normalized, temporaryRoot), command, ...args],

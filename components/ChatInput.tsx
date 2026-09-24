@@ -587,6 +587,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const [value, setValue] = useState(() => (draftKey ? getDraft(draftKey)?.value ?? "" : ""));
   const [toolDropdownOpen, setToolDropdownOpen] = useState(false);
   const [thinkingDropdownOpen, setThinkingDropdownOpen] = useState(false);
+  const [sandboxDropdownOpen, setSandboxDropdownOpen] = useState(false);
   const [controlsMenuOpen, setControlsMenuOpen] = useState(false);
   const [attachedImages, setAttachedImages] = useState<AttachedImage[]>(() => (
     draftKey ? draftImagesToAttachedImages(getDraft(draftKey)?.images) : []
@@ -620,6 +621,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const toolDropdownRef = useRef<HTMLDivElement>(null);
   const thinkingDropdownRef = useRef<HTMLDivElement>(null);
+  const sandboxDropdownRef = useRef<HTMLDivElement>(null);
   const controlsMenuRef = useRef<HTMLDivElement>(null);
   const historyMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1575,6 +1577,9 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       }
       if (thinkingDropdownRef.current && !thinkingDropdownRef.current.contains(e.target as Node)) {
         setThinkingDropdownOpen(false);
+      }
+      if (sandboxDropdownRef.current && !sandboxDropdownRef.current.contains(e.target as Node)) {
+        setSandboxDropdownOpen(false);
       }
       if (controlsMenuRef.current && !controlsMenuRef.current.contains(e.target as Node)) {
         setControlsMenuOpen(false);
@@ -2601,19 +2606,78 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
             )}
 
             {!isStreaming && onSandboxChange && sandbox && (
-              <div title={sandboxError ?? t("sandbox.chatEffective", { mode: t(`sandbox.mode.${sandbox.effective.mode}`) })}>
-                <select
+              <div ref={sandboxDropdownRef} style={{ position: "relative" }}>
+                <button
+                  type="button"
                   aria-label={t("sandbox.chatOverride")}
-                  value={sandbox.override}
+                  aria-expanded={sandboxDropdownOpen}
                   disabled={sandboxChanging}
-                  onChange={(event) => { void Promise.resolve(onSandboxChange(event.target.value as SandboxOverride)).catch(() => {}); }}
-                  style={{ height: 32, maxWidth: isMobile ? 42 : 126, padding: isMobile ? "0 4px" : "0 8px", border: sandboxError ? "1px solid #f87171" : "1px solid var(--border)", borderRadius: 8, background: "var(--bg)", color: "var(--text-muted)", fontSize: 11 }}
+                  title={sandboxError ?? t("sandbox.chatEffective", { mode: t(`sandbox.mode.${sandbox.effective.mode}`) })}
+                  onClick={() => setSandboxDropdownOpen((open) => !open)}
+                  style={{
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    width: 32, height: 32, padding: 0,
+                    background: sandboxDropdownOpen ? "var(--bg-hover)" : "none",
+                    border: "none", borderRadius: 9,
+                    color: sandboxError ? "#ef4444" : sandbox.effective.mode === "off" ? "var(--text-muted)" : "var(--accent)",
+                    cursor: sandboxChanging ? "wait" : "pointer",
+                    opacity: sandboxChanging ? 0.55 : 1,
+                    transition: "background 0.12s, color 0.12s",
+                  }}
+                  onMouseEnter={(event) => {
+                    if (!sandboxChanging) event.currentTarget.style.background = "var(--bg-hover)";
+                  }}
+                  onMouseLeave={(event) => {
+                    event.currentTarget.style.background = sandboxDropdownOpen ? "var(--bg-hover)" : "none";
+                  }}
                 >
-                  <option value="inherit">{t("sandbox.override.inherit")}</option>
-                  <option value="off">{t("sandbox.mode.off")}</option>
-                  <option value="read-only">{t("sandbox.mode.read-only")}</option>
-                  <option value="workspace-write">{t("sandbox.mode.workspace-write")}</option>
-                </select>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                </button>
+                {sandboxDropdownOpen && (
+                  <div style={{
+                    position: "absolute", bottom: "calc(100% + 6px)",
+                    right: isMobile ? undefined : 0, left: isMobile ? 0 : undefined,
+                    zIndex: 100, minWidth: 190,
+                    background: "var(--bg)", border: "1px solid var(--border)",
+                    borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
+                    overflow: "hidden",
+                  }}>
+                    {(["inherit", "off", "read-only", "workspace-write"] as const).map((override) => {
+                      const isActive = sandbox.override === override;
+                      const label = override === "inherit"
+                        ? t("sandbox.override.inherit")
+                        : t(`sandbox.mode.${override}`);
+                      return (
+                        <button
+                          key={override}
+                          type="button"
+                          onClick={() => {
+                            setSandboxDropdownOpen(false);
+                            if (!isActive) void Promise.resolve(onSandboxChange(override)).catch(() => {});
+                          }}
+                          style={{
+                            display: "flex", alignItems: "center", gap: 8,
+                            width: "100%", padding: "7px 12px",
+                            background: isActive ? "var(--bg-selected)" : "none",
+                            border: "none", color: isActive ? "var(--text)" : "var(--text-muted)",
+                            cursor: "pointer", fontSize: 12, textAlign: "left",
+                            fontWeight: isActive ? 600 : 400, whiteSpace: "nowrap",
+                          }}
+                          onMouseEnter={(event) => { if (!isActive) event.currentTarget.style.background = "var(--bg-hover)"; }}
+                          onMouseLeave={(event) => { if (!isActive) event.currentTarget.style.background = "none"; }}
+                        >
+                          {isActive
+                            ? <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><polyline points="1.5 5 4 7.5 8.5 2.5" /></svg>
+                            : <span style={{ width: 10, flexShrink: 0 }} />}
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 

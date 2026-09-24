@@ -152,6 +152,8 @@ export interface UseAgentSessionOptions {
   /** null is an explicit Recent chat; undefined preserves legacy callers. */
   newSessionProjectId?: string | null;
   newSessionDraftKey: string | null;
+  /** Project defaults used to render Sandbox controls before a Session exists. */
+  newSessionSandbox?: { projectRoot: string; mode: SandboxPolicy["mode"]; network: boolean } | null;
   onAgentEnd?: () => void;
   onAttentionNeeded?: (request: BlockingExtensionUiRequest) => void;
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
@@ -316,7 +318,18 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [newSessionDefaultModel, setNewSessionDefaultModel] = useState<SelectedModel | null>(null);
   const [toolPreset, setToolPreset] = useState<ToolPreset>("default");
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelOption>("auto");
-  const [sandbox, setSandbox] = useState<{ override: SandboxOverride; effective: SandboxPolicy } | null>(null);
+  const [sandbox, setSandbox] = useState<{ override: SandboxOverride; effective: SandboxPolicy } | null>(() => (
+    isNew && newSessionCwd
+      ? {
+          override: "inherit",
+          effective: {
+            mode: opts.newSessionSandbox?.mode ?? "off",
+            projectRoot: opts.newSessionSandbox?.projectRoot ?? newSessionCwd,
+            network: opts.newSessionSandbox?.network ?? false,
+          },
+        }
+      : null
+  ));
   const [sandboxChanging, setSandboxChanging] = useState(false);
   const [sandboxError, setSandboxError] = useState<string | null>(null);
   const [retryInfo, setRetryInfo] = useState<{ attempt: number; maxAttempts: number; errorMessage?: string } | null>(null);
@@ -407,7 +420,18 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   useEffect(() => {
     setSandboxError(null);
     if (!existingSessionId) {
-      setSandbox(null);
+      if (isNew && newSessionCwd && !sessionIdRef.current) {
+        setSandbox({
+          override: "inherit",
+          effective: {
+            mode: opts.newSessionSandbox?.mode ?? "off",
+            projectRoot: opts.newSessionSandbox?.projectRoot ?? newSessionCwd,
+            network: opts.newSessionSandbox?.network ?? false,
+          },
+        });
+      } else if (!isNew) {
+        setSandbox(null);
+      }
       return;
     }
     let active = true;
@@ -426,7 +450,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       active = false;
       window.removeEventListener("pi-web:sandbox-changed", loadSandbox);
     };
-  }, [existingSessionId]);
+  }, [existingSessionId, isNew, newSessionCwd, opts.newSessionSandbox]);
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
     const container = scrollContainerRef.current;
@@ -2045,8 +2069,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [isNew]);
 
   const handleSandboxChange = useCallback(async (override: SandboxOverride) => {
-    const sid = sessionIdRef.current;
-    if (!sid || agentRunningRef.current) return;
+    if (agentRunningRef.current) return;
+    const sid = sessionIdRef.current ?? await ensureNewSession();
+    if (!sid) return;
     setSandboxChanging(true);
     setSandboxError(null);
     try {
@@ -2080,7 +2105,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } finally {
       setSandboxChanging(false);
     }
-  }, [cancelEventStreamGrace, closeEvents, loadTools, maintainEventsConnected]);
+  }, [cancelEventStreamGrace, closeEvents, ensureNewSession, loadTools, maintainEventsConnected]);
 
   const handleToolPresetChange = useCallback(async (preset: ToolPreset) => {
     const toolNames = getToolNamesForPreset(preset);

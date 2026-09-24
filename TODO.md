@@ -15,7 +15,7 @@
 | Project v1 试用与修整 | 🚧 进行中 | 在 `127.0.0.1:30141` 保持测试实例并处理实际使用反馈 |
 | Handoff / Side / Goal / Subagent 工作流 | ✅ 完成 | Handoff、Side、Goal 与用户启动 Subagent 已实现；Handoff 已完成浏览器 E2E |
 | SSH connections | ⬜ 未开始 | 远程连接及连接管理 UI |
-| 可选 Sandbox | 🚧 进行中 | 功能实现完成；Linux 已实测，待真实 macOS 验证 Seatbelt |
+| 可选 Sandbox | ✅ 完成 | 功能实现完成；Linux Bubblewrap 与 macOS Seatbelt 均已实机验证 |
 | Idea radar 与定时日报 | ⬜ 未开始 | 定时任务、历史记录和通知 |
 | My pi 稳定版部署 | ⬜ 未开始 | 完成回归和迁移后再替换默认端口实例 |
 
@@ -161,7 +161,7 @@ b26bf3ad feat: fork chats into projects
 - [x] Sandbox 拒绝优先于 approval，approval 不能扩大 Sandbox 权限。
 - [x] policy 变更会重建 wrapper、关闭相关 terminal 并清理临时 backend 资源。
 - [x] Linux Bubblewrap shell、Terminal、Git/worktree 与 Explorer 路径已实机验证。
-- [ ] 在真实 macOS 上验证 Seatbelt：只读/写入、network off、Terminal PTY、Git/worktree、Unicode/引号路径与 cleanup。
+- [x] 在真实 macOS 上验证 Seatbelt：只读/写入、network off、Terminal PTY、Git/worktree、Unicode/引号路径与 cleanup。
 
 资源配额、容器 backend、自定义挂载、任意 additional root 和恶意第三方 extension 隔离不属于当前版本范围。Package/plugin/skill 管理是用户主动 control-plane 操作，不受单个 Chat Sandbox 管辖。
 
@@ -191,6 +191,7 @@ b26bf3ad feat: fork chats into projects
 TypeScript：passed
 ESLint：passed
 Linux Bubblewrap capability/API smoke test：passed
+macOS Seatbelt（macOS 15.6.1 arm64）实机验证：passed
 Git working tree：clean（写入本文件前）
 ```
 
