@@ -23,6 +23,13 @@ test("selects SSH config hosts and keeps transport details secondary", () => {
   assert.doesNotMatch(connectionsSource, /Open remote My pi/);
 });
 
+test("fills and centers the Connections layout without horizontal detail scrolling", () => {
+  assert.match(panelSource, /settings-section-\$\{id\}/);
+  assert.match(cssSource, /\.settings-section-connections > \.config-split-view \{[\s\S]*?height: 100%/);
+  assert.match(cssSource, /\.config-detail \{[\s\S]*?overflow-x: hidden;[\s\S]*?overflow-y: auto/);
+  assert.match(cssSource, /\.config-empty-state \{[\s\S]*?flex: 1;[\s\S]*?place-items: center/);
+});
+
 test("opens one settings panel from direct sidebar shortcuts", () => {
   assert.match(shellSource, /<SettingsPanel/);
   assert.match(shellSource, /setSettingsSection\(section\)/);
@@ -102,6 +109,14 @@ test("groups chat display controls together without row backgrounds", () => {
   assert.doesNotMatch(chatOptionStyles, /background/);
 });
 
+test("places the General scrollbar at the dialog edge while constraining its content", () => {
+  assert.match(cssSource, /\.settings-section-general \{[\s\S]*?overflow-y: auto/);
+  assert.match(cssSource, /\.settings-general \{[\s\S]*?min-height: 100%/);
+  assert.match(cssSource, /\.settings-general > \* \{[\s\S]*?max-width: 600px/);
+  const generalRule = cssSource.match(/\.settings-general \{[\s\S]*?\}/)?.[0] ?? "";
+  assert.doesNotMatch(generalRule, /overflow-y|max-width/);
+});
+
 test("keeps General free of divider rows", () => {
   assert.match(panelSource, /className="settings-dialog-header"/);
   assert.match(cssSource, /\.settings-dialog-header \{[\s\S]*?display: flex[\s\S]*?align-items: center[\s\S]*?min-height: 50px/);
@@ -114,7 +129,8 @@ test("uses top navigation on desktop and one compact section picker on mobile", 
   assert.match(panelSource, /className="settings-mobile-section-picker"/);
   assert.match(panelSource, /className="settings-section-tabs"/);
   assert.match(panelSource, /className="settings-section-tab"/);
-  assert.match(cssSource, /\.settings-section-tab \{[\s\S]*?width: 96px/);
+  assert.match(cssSource, /\.settings-section-tabs \{[\s\S]*?gap: 4px/);
+  assert.match(cssSource, /\.settings-section-tab \{[\s\S]*?flex: 0 0 auto;[\s\S]*?width: auto;[\s\S]*?padding: 0 10px/);
   assert.match(cssSource, /\.settings-section-icon \{[\s\S]*?flex-shrink: 0/);
   assert.match(cssSource, /\.settings-section-tab::after \{[\s\S]*?width: 24px/);
   assert.match(cssSource, /\.settings-section-tab\[aria-current="page"\]::after/);

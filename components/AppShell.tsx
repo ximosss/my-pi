@@ -1440,7 +1440,7 @@ export function AppShell() {
   const renderChatToolbarActions = (mobile: boolean) => {
     if (!mobile && !showChat) return null;
     return (
-      <div style={{ display: "flex", alignItems: "stretch", height: "100%" }}>
+      <div style={{ display: "flex", alignItems: "stretch", height: "100%", flexShrink: mobile ? undefined : 0 }}>
         <button
           type="button"
           onClick={() => {
@@ -1799,6 +1799,7 @@ export function AppShell() {
           marginLeft: mobile ? 0 : "auto",
           display: "flex", alignItems: "center", justifyContent: "flex-end",
           flex: mobile ? 1 : undefined,
+          flexShrink: mobile ? undefined : 0,
           minWidth: 0,
           gap: mobile ? 7 : 10,
           paddingLeft: mobile ? 6 : 12,
@@ -2176,11 +2177,24 @@ export function AppShell() {
             </div>
           )}
           {!isMobile && (
-            <>
+            <div
+              data-desktop-toolbar-scroll="true"
+              style={{
+                display: "flex",
+                alignItems: "stretch",
+                flex: 1,
+                minWidth: 0,
+                height: "100%",
+                overflowX: "auto",
+                overflowY: "hidden",
+                overscrollBehaviorX: "contain",
+                scrollbarWidth: "thin",
+              }}
+            >
               {renderProjectTrustWarning(false)}
               {renderChatToolbarActions(false)}
               {renderSessionStatsButton(false)}
-            </>
+            </div>
           )}
           {!isMobile && renderMainFileToggle(false)}
           {isMobile && sessionHasBranches && (

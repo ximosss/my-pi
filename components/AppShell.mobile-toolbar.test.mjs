@@ -24,6 +24,18 @@ test("uses a compact narrow-mobile toolbar with a floating action layer", () => 
   }
 });
 
+test("allows the desktop chat toolbar to scroll when a side panel narrows it", () => {
+  assert.match(
+    source,
+    /data-desktop-toolbar-scroll="true"[\s\S]*?flex: 1,[\s\S]*?minWidth: 0,[\s\S]*?overflowX: "auto"/,
+  );
+  assert.match(source, /flexShrink: mobile \? undefined : 0/);
+  assert.match(
+    source,
+    /data-desktop-toolbar-scroll="true"[\s\S]*?renderChatToolbarActions\(false\)[\s\S]*?renderSessionStatsButton\(false\)/,
+  );
+});
+
 test("renders the Agents control center for persisted non-side session families", () => {
   assert.match(source, /const hasAgentControlCenter = Boolean\(activeSessionFamily && selectedSession && selectedSession\.relation\?\.kind !== "side"\)/);
   assert.match(source, /\{hasAgentControlCenter && \(\s*<button[\s\S]*?toggleTopPanel\("agents", mobile\)/);

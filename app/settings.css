@@ -291,6 +291,7 @@
   min-width: 0;
   min-height: 0;
   padding: 20px;
+  overflow-x: hidden;
   overflow-y: auto;
   font-family: inherit;
   font-size: 12px;
@@ -1099,7 +1100,7 @@
 .settings-section-tabs {
   display: flex;
   align-items: stretch;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   height: 50px;
   margin-left: 22px;
@@ -1110,13 +1111,13 @@
 .settings-section-tab {
   position: relative;
   display: flex;
-  flex: 0 0 96px;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  width: 96px;
+  width: auto;
   height: 100%;
-  padding: 0 2px;
+  padding: 0 10px;
   border: 0;
   outline: none;
   background: transparent;
@@ -1205,12 +1206,23 @@
   min-height: 0;
 }
 
+.settings-section-general {
+  overflow-y: auto;
+}
+
+.settings-section-connections > .config-split-view {
+  height: 100%;
+}
+
 .settings-general {
   width: 100%;
-  max-height: 100%;
-  max-width: 680px;
+  min-height: 100%;
   padding: 26px clamp(18px, 4vw, 40px) 40px;
-  overflow-y: auto;
+}
+
+.settings-general > * {
+  width: 100%;
+  max-width: 600px;
 }
 
 .settings-general-title {

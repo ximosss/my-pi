@@ -50,10 +50,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#1a1a1a" },
-  ],
+  // Updated before first paint and whenever the in-app palette changes.
+  themeColor: "#f5f5f5",
 };
 
 export default async function RootLayout({

@@ -396,7 +396,7 @@ export function SettingsPanel({ cwd, sessionId, initialSection, onClose, onSessi
     <div
       key={id}
       hidden={section !== id}
-      className="settings-section-host"
+      className={`settings-section-host settings-section-${id}`}
     >
       {content}
     </div>
