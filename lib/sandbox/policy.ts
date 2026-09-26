@@ -77,7 +77,13 @@ export function sandboxWriteRoots(policy: SandboxPolicy): Set<string> {
  */
 export function sandboxTemporaryRoots(policy: SandboxPolicy): Set<string> {
   if (process.platform === "win32") return new Set();
-  const workspaceRoots = sandboxReadRoots(policy);
+  const workspaceRoots = new Set([...sandboxReadRoots(policy)].map((workspaceRoot) => {
+    try {
+      return realpathSync(resolve(workspaceRoot));
+    } catch {
+      return resolve(workspaceRoot);
+    }
+  }));
   const roots = new Set<string>();
   for (const candidate of [tmpdir(), "/tmp"]) {
     try {

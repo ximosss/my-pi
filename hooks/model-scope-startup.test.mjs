@@ -4,7 +4,7 @@ import test from "node:test";
 
 const source = await readFile(new URL("./useAgentSession.ts", import.meta.url), "utf8");
 
-test("new-session startup sends only explicit browser overrides", () => {
+test("new-session startup sends the resolved reasoning default without guessing a model", () => {
   const ensureSource = source.slice(
     source.indexOf("const ensureNewSession"),
     source.indexOf("const loadSlashCommands"),
@@ -35,7 +35,7 @@ test("new-session startup adopts server state only while explicit overrides are 
   assert.match(ensureSource, /setThinkingLevel\(result\.thinkingLevel\)/);
 });
 
-test("model-list refresh does not overwrite a live session or explicit thinking override", () => {
+test("model-list refresh applies pins or the medium default only before a user selection", () => {
   const loadModelsSource = source.slice(
     source.indexOf("const loadModels = useCallback"),
     source.indexOf("const handleBuiltinSlashCommand"),
@@ -44,7 +44,8 @@ test("model-list refresh does not overwrite a live session or explicit thinking 
   assert.match(loadModelsSource, /if \(isNew && !sessionIdRef\.current\)/);
   assert.match(
     loadModelsSource,
-    /thinkingLevelOverrideRef\.current === null/,
+    /!thinkingLevelUserSelectedRef\.current/,
   );
-  assert.match(loadModelsSource, /setThinkingLevel\(\(pinned[\s\S]*\?\? "auto"\)/);
+  assert.match(loadModelsSource, /\?\? DEFAULT_SESSION_THINKING_LEVEL/);
+  assert.match(loadModelsSource, /thinkingLevelOverrideRef\.current = startupThinkingLevel/);
 });

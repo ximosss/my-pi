@@ -91,7 +91,7 @@ lib/
   sandbox/            policy/path enforcement + Bubblewrap/Seatbelt command backends
   subagent-settings.ts  read/write ~/.pi/agent/agents/settings.json
   tool-presets.ts     PRESET_NONE/READ_ONLY/DEFAULT/FULL + getPresetFromTools()
-  tool-preset-preference.ts  browser-persisted default for fresh sessions
+  session-defaults.ts  fresh-session reasoning, approval, and tool defaults
   types.ts            shared TypeScript types
   normalize.ts        normalizeToolCalls() — field name mismatch between file format and our types
   worktree.ts         project/worktree resolution and git worktree operations
@@ -150,7 +150,7 @@ Pi stores toolCall blocks as `{type:"toolCall", id, name, arguments}` but `ToolC
 ### New session tool preset
 Tool names are passed at session creation (`POST /api/agent/new` -> `toolNames[]`) and persisted in versioned `pi-web:tool-selection` custom entries. No entry means a legacy session and keeps Pi's default behavior; an empty array means Chat only. Chat only resolves before services are created, loads no extensions/skills/prompts/themes, and replaces Pi's base prompt with the ordered contents of Pi's discovered context files. Crossing the Chat-only boundary rebuilds the wrapper; changing between nonempty presets updates it in place. Subagents persist their active tools plus profile-level skill and extension loading switches in `resourceSnapshot`; loaded extensions cannot expose the reserved `Agent`, `get_subagent_result`, or `steer_subagent` tools to a subagent. See `docs/adr/0002-chat-only-tool-selection.md`.
 
-The last preset explicitly selected by the user is stored in browser `localStorage` and initializes fresh-session composers only. Existing sessions never trust that preference; they use their live `get_tools` state or pi's default when no wrapper exists.
+Fresh-session composers always start with the Default tool preset. Existing sessions restore their persisted/live `get_tools` state and are never reset to that default.
 
 ### Model defaults for new sessions
 `GET /api/models` returns `defaultModel` read from `~/.pi/agent/settings.json`. `ChatWindow` pre-selects this on mount for new sessions. Explicit browser model/thinking selections are applied atomically during AgentSession construction, then `lib/startup-preferences.ts` persists their effective values without replaying `set_model`/`set_thinking_level`; implicit `enabledModels` fallbacks and thinking pins are not persisted.
@@ -207,7 +207,7 @@ Newer pi emits `compaction_start` / `compaction_end`; older versions emitted `au
 - The model test route is `app/api/models-config/test/route.ts`; `app/api/models/test/` is not a real route.
 
 ### Optional Sandbox
-- Newly registered local Projects default to workspace-write with network off when a Sandbox backend is available; unsupported hosts fall back to off with normal approvals, and legacy Projects with no stored setting remain off. Project settings provide the default mode/network policy; persisted Chat overrides can select inherit/off/read-only/workspace-write.
+- Newly registered local Projects default to workspace-write with network off when a Sandbox backend is available; unsupported hosts fall back to off with normal approvals. Legacy Projects with no stored setting also resolve to workspace-write/network-off. Project settings provide the default mode/network policy; persisted Chat overrides can select inherit/off/read-only/workspace-write.
 - Sandboxed Bash/PowerShell commands are auto-allowed because the OS boundary enforces filesystem/network access; catastrophic operations remain hard-blocked. With Sandbox off, risk-based approval prompts still apply.
 - Workspace-write protects only the core authority-bearing Project paths `.git/hooks`, `.git/config`, `.pi`, and `.mcp.json`; `.gitmodules`, Husky hooks, shell/package-manager config, and IDE settings/tasks remain writable. Critical deletion guards cover roots, home, system top-level paths, workspace roots/parents, and unguarded variable-derived targets; `${VAR:?}` is the accepted non-empty shell guard.
 - Linux uses Bubblewrap and macOS uses Seatbelt (`sandbox-exec`). Enabled policies expose persistent host `/tmp`/`$TMPDIR` scratch roots across tool calls, except when that broad root contains the Project itself; backend probing launches a real minimal sandbox and enabled policies fail closed when unavailable.

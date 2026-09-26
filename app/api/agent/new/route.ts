@@ -9,6 +9,11 @@ import { getProject, isPathInProject, isProjectId } from "@/lib/projects";
 import { getRemoteProject } from "@/lib/remote-projects";
 import { remoteFetch } from "@/lib/connection-manager";
 import { transformRemoteSessionReferences } from "@/lib/remote-resource";
+import { getToolNamesForPreset } from "@/lib/tool-presets";
+import {
+  DEFAULT_SESSION_THINKING_LEVEL,
+  DEFAULT_SESSION_TOOL_PRESET,
+} from "@/lib/session-defaults";
 
 const THINKING_LEVELS = new Set<ThinkingLevel>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
@@ -28,7 +33,16 @@ export async function POST(req: Request) {
   let promptAccepted = false;
   try {
     const body = await req.json() as { cwd?: string; [key: string]: unknown };
-    const { cwd, ...command } = body;
+    const { cwd, ...requestedCommand } = body;
+    const command: Record<string, unknown> = {
+      ...requestedCommand,
+      ...(requestedCommand.thinkingLevel === undefined
+        ? { thinkingLevel: DEFAULT_SESSION_THINKING_LEVEL }
+        : {}),
+      ...(requestedCommand.toolNames === undefined
+        ? { toolNames: getToolNamesForPreset(DEFAULT_SESSION_TOOL_PRESET) }
+        : {}),
+    };
     commandType = typeof command.type === "string" ? command.type : undefined;
 
     const remoteProject = typeof command.projectId === "string" ? getRemoteProject(command.projectId) : undefined;
@@ -39,7 +53,7 @@ export async function POST(req: Request) {
       const response = await remoteFetch(remoteProject.connectionId, "/api/agent/new", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, projectId: remoteProject.remoteProjectId }),
+        body: JSON.stringify({ cwd, ...command, projectId: remoteProject.remoteProjectId }),
       });
       const data = transformRemoteSessionReferences(await response.json(), remoteProject.connectionId);
       return NextResponse.json(data, { status: response.status, headers: { "Cache-Control": "no-store" } });

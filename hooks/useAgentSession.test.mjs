@@ -172,7 +172,7 @@ test("fresh sessions preserve explicit Project or Recent membership", () => {
   assert.match(appShellSource, /setNewSessionProjectId\(projectId\)/);
 });
 
-test("fresh sessions use the preference while persisted and live sessions restore their selection", () => {
+test("fresh sessions use the global default while persisted and live sessions restore their selection", () => {
   const preferenceSource = source.slice(
     source.indexOf("  const setToolPresetState"),
     source.indexOf("  const scrollToBottom"),
@@ -188,11 +188,11 @@ test("fresh sessions use the preference while persisted and live sessions restor
 
   assert.match(
     preferenceSource,
-    /const existingSessionId = session\?\.id;[\s\S]*?useLayoutEffect\(\(\) => \{\s*if \(!existingSessionId && \(!isNew \|\| sessionIdRef\.current\)\) return;\s*setToolPresetState\(getPreferredToolPreset\(\)\)/,
+    /const existingSessionId = session\?\.id;[\s\S]*?useLayoutEffect\(\(\) => \{\s*if \(!existingSessionId && \(!isNew \|\| sessionIdRef\.current\)\) return;\s*setToolPresetState\(DEFAULT_SESSION_TOOL_PRESET\)/,
   );
   assert.match(source, /if \(agentState\?\.running\) \{\s*loadTools\(session\.id\)/);
   assert.match(source, /d\.toolNames !== undefined \? getPresetFromToolNames\(d\.toolNames\) : "default"/);
-  assert.match(changeSource, /setPreferredToolPreset\(preset\)/);
+  assert.doesNotMatch(changeSource, /setPreferredToolPreset/);
   assert.match(changeSource, /\(sid, \{ type: "set_tools", toolNames \}\)/);
   assert.match(changeSource, /activeSessionId !== sid \|\| result\?\.recreated/);
   assert.match(changeSource, /result\?\.recreated[\s\S]*?maintainEventsConnected\(activeSessionId\)/);

@@ -16,8 +16,12 @@ import { isBlockingExtensionUiRequest } from "@/lib/browser-notifications";
 import { normalizeToolCalls } from "@/lib/normalize";
 import { isPromptRejectedError, sendAgentCommand } from "@/lib/agent-client";
 import { clearDraft, rekeyDraft, restoreDraftSubmission } from "@/lib/draft-store";
-import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
 import { getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type ToolPreset } from "@/lib/tool-presets";
+import {
+  DEFAULT_SESSION_APPROVAL_MODE,
+  DEFAULT_SESSION_THINKING_LEVEL,
+  DEFAULT_SESSION_TOOL_PRESET,
+} from "@/lib/session-defaults";
 import type { SessionStatsInfo } from "@/lib/pi-types";
 import type { SessionGoal, SessionGoalAction } from "@/lib/session-goal";
 import type { SandboxOverride, SandboxPolicy } from "@/lib/sandbox/types";
@@ -319,8 +323,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [modelThinkingLevelMaps, setModelThinkingLevelMaps] = useState<Record<string, Record<string, string | null>>>({});
   const [newSessionModel, setNewSessionModel] = useState<SelectedModel | null>(null);
   const [newSessionDefaultModel, setNewSessionDefaultModel] = useState<SelectedModel | null>(null);
-  const [toolPreset, setToolPreset] = useState<ToolPreset>("default");
-  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelOption>("auto");
+  const [toolPreset, setToolPreset] = useState<ToolPreset>(DEFAULT_SESSION_TOOL_PRESET);
+  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelOption>(
+    isNew ? DEFAULT_SESSION_THINKING_LEVEL : "auto",
+  );
   const [sandbox, setSandbox] = useState<{ override: SandboxOverride; effective: SandboxPolicy } | null>(() => (
     isNew && newSessionCwd
       ? {
@@ -335,7 +341,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   ));
   const [sandboxChanging, setSandboxChanging] = useState(false);
   const [sandboxError, setSandboxError] = useState<string | null>(null);
-  const [approvalMode, setApprovalMode] = useState<ApprovalMode>("ask");
+  const [approvalMode, setApprovalMode] = useState<ApprovalMode>(DEFAULT_SESSION_APPROVAL_MODE);
   const [approvalChanging, setApprovalChanging] = useState(false);
   const [retryInfo, setRetryInfo] = useState<{ attempt: number; maxAttempts: number; errorMessage?: string } | null>(null);
   const [contextUsage, setContextUsage] = useState<{ percent: number | null; contextWindow: number; tokens: number | null } | null>(null);
@@ -384,7 +390,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const ensuringNewSessionRef = useRef<Promise<string | null> | null>(null);
   const newSessionPromotedRef = useRef(false);
   const newSessionModelOverrideRef = useRef<SelectedModel | null>(null);
-  const thinkingLevelOverrideRef = useRef<Exclude<ThinkingLevelOption, "auto"> | null>(null);
+  const thinkingLevelOverrideRef = useRef<Exclude<ThinkingLevelOption, "auto"> | null>(
+    isNew ? DEFAULT_SESSION_THINKING_LEVEL : null,
+  );
+  const thinkingLevelUserSelectedRef = useRef(false);
   const promptRunIdRef = useRef(0);
   const optimisticUserMessageKeyRef = useRef<string | null>(null);
   const modelSwitchPendingRef = useRef(false);
@@ -419,7 +428,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   useLayoutEffect(() => {
     if (!existingSessionId && (!isNew || sessionIdRef.current)) return;
-    setToolPresetState(getPreferredToolPreset());
+    setToolPresetState(DEFAULT_SESSION_TOOL_PRESET);
   }, [existingSessionId, isNew, setToolPresetState]);
 
   useEffect(() => {
@@ -1770,8 +1779,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // An `enabledModels` pattern may pin a thinking level (`anthropic/*:high`).
       // Like pi, apply it to the model a new session starts with.
       const pinned = displayDefaultModel && d.thinkingLevelPins?.[`${displayDefaultModel.provider}/${displayDefaultModel.id}`];
-      if (thinkingLevelOverrideRef.current === null) {
-        setThinkingLevel((pinned as ThinkingLevelOption | undefined) ?? "auto");
+      if (!thinkingLevelUserSelectedRef.current) {
+        const startupThinkingLevel = (pinned as Exclude<ThinkingLevelOption, "auto"> | undefined)
+          ?? DEFAULT_SESSION_THINKING_LEVEL;
+        thinkingLevelOverrideRef.current = startupThinkingLevel;
+        setThinkingLevel(startupThinkingLevel);
       }
     }
   }, [isNew, newSessionCwd, newSessionProjectId, session?.cwd, session?.id]);
@@ -2068,6 +2080,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const handleThinkingLevelChange = useCallback(async (level: ThinkingLevelOption) => {
     setThinkingLevel(level);
     if (isNew && !sessionIdRef.current) {
+      thinkingLevelUserSelectedRef.current = true;
       thinkingLevelOverrideRef.current = level === "auto" ? null : level;
     }
     if (level === "auto") return; // "auto" leaves pi's current setting untouched
@@ -2134,7 +2147,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const handleToolPresetChange = useCallback(async (preset: ToolPreset) => {
     const toolNames = getToolNamesForPreset(preset);
-    setPreferredToolPreset(preset);
     setToolPresetState(preset);
     const sid = sessionIdRef.current ?? await ensuringNewSessionRef.current;
     if (!sid) return;

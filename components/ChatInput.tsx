@@ -32,6 +32,7 @@ import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { OpenAICodexUsageBadge } from "./OpenAICodexUsageBadge";
 import { ApprovalModeControl } from "./ApprovalModeControl";
 import type { ApprovalMode } from "@/lib/session-approval";
+import { DEFAULT_SESSION_APPROVAL_MODE } from "@/lib/session-defaults";
 
 export { filterModelOptions } from "./ModelSelector";
 
@@ -584,7 +585,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   onSend, onAbort, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, modelScopeWarnings, onModelChange, modelSwitching,
   onAbortCompaction, isCompacting, compactError, compactResult, toolPreset, onToolPresetChange,
   sandbox, sandboxChanging = false, sandboxError, onSandboxChange,
-  approvalMode = "ask", approvalChanging = false, onApprovalModeChange,
+  approvalMode = DEFAULT_SESSION_APPROVAL_MODE, approvalChanging = false, onApprovalModeChange,
   thinkingLevel, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
   slashCommands, slashCommandsLoading, onLoadSlashCommands,

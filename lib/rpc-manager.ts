@@ -17,6 +17,7 @@ import {
 import { cacheSessionPath, getLatestModelChange, invalidateSessionListCache, resolveSessionPath } from "./session-reader";
 import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust";
 import { persistExplicitStartupPreferences } from "./startup-preferences";
+import { DEFAULT_SESSION_APPROVAL_MODE } from "./session-defaults";
 import { notifySessionComplete } from "./web-push";
 import { appendSessionProjectMembership, readSessionProjectMembership } from "./session-project";
 import { appendSessionSandbox, isSandboxOverride } from "./session-sandbox";
@@ -2250,6 +2251,7 @@ export async function startRpcSession(
   } else {
     if (!cwd) throw new Error("cwd is required for a new session");
     sessionManager = SessionManager.create(cwd, undefined);
+    appendSessionApprovalMode(sessionManager, DEFAULT_SESSION_APPROVAL_MODE);
     if (options.projectId !== undefined) appendSessionProjectMembership(sessionManager, options.projectId);
   }
   const sessionCwd = sessionManager.getCwd();

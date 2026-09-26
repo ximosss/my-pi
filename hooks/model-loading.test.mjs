@@ -36,6 +36,8 @@ function setup(fetchImpl) {
     controller: new AbortController(),
     newSessionCwd: "/project", newSessionProjectId: null, session: null, isNew: true,
     sessionIdRef: { current: null }, thinkingLevelOverrideRef: { current: null },
+    thinkingLevelUserSelectedRef: { current: false },
+    DEFAULT_SESSION_THINKING_LEVEL: "medium",
     fetch: fetchImpl,
     MODELS_RETRY_DELAYS_MS: script(schedule.initializer.getText(source)).runInNewContext(),
     delay: async (ms) => { delays.push(ms); },

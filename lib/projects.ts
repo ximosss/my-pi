@@ -77,7 +77,9 @@ function parseProject(value: unknown): MyPiProject {
     name: validateName(raw.name),
     primaryRoot,
     additionalRoots,
-    sandbox: parseSandboxProjectSettings(raw.sandbox),
+    sandbox: raw.sandbox === undefined
+      ? { ...NEW_PROJECT_SANDBOX_SETTINGS }
+      : parseSandboxProjectSettings(raw.sandbox),
     pinned: raw.pinned,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
