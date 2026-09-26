@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
+import { ConfigSelect } from "@/components/SettingsUi";
 import type { SandboxMode, SandboxProjectSettings } from "@/lib/sandbox/types";
 
 interface Capability {
@@ -68,14 +69,18 @@ export function SandboxSettingsDialog({ projectName, initial, busy = false, erro
         <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: 16 }}>
           <div style={{ color: "var(--text-muted)", fontSize: 12 }}>{projectName}</div>
           <div style={{ color: "var(--text-dim)", fontSize: 12, lineHeight: 1.5 }}>{t("sandbox.description")}</div>
-          <label style={{ display: "flex", flexDirection: "column", gap: 6, color: "var(--text-muted)", fontSize: 12 }}>
-            {t("sandbox.mode")}
-            <select value={mode} disabled={busy} onChange={(event) => setMode(event.target.value as SandboxMode)} style={{ height: 36, padding: "0 9px", border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-panel)", color: "var(--text)" }}>
-              {MODES.map((value) => <option key={value} value={value}>{t(`sandbox.mode.${value}`)}</option>)}
-            </select>
-          </label>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, color: "var(--text-muted)", fontSize: 12 }}>
+            <span>{t("sandbox.mode")}</span>
+            <ConfigSelect
+              value={mode}
+              disabled={busy}
+              label={t("sandbox.mode")}
+              options={MODES.map((value) => ({ value, label: t(`sandbox.mode.${value}`) }))}
+              onChange={(value) => setMode(value as SandboxMode)}
+            />
+          </div>
           <label style={{ display: "flex", alignItems: "flex-start", gap: 8, color: "var(--text-muted)", fontSize: 12, cursor: busy ? "default" : "pointer" }}>
-            <input type="checkbox" checked={network} disabled={busy || mode === "off"} onChange={(event) => setNetwork(event.target.checked)} style={{ marginTop: 1 }} />
+            <input className="config-checkbox" type="checkbox" checked={network} disabled={busy || mode === "off"} onChange={(event) => setNetwork(event.target.checked)} style={{ marginTop: 1 }} />
             <span>{t("sandbox.network")}</span>
           </label>
           {capability?.available && mode !== "off" && (

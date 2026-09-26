@@ -34,6 +34,7 @@ test("provides one template for config layout and controls", () => {
     "ConfigEmptyState",
     "ConfigFooter",
     "ConfigButton",
+    "ConfigSelect",
     "ConfigSwitch",
     "ConfigListAction",
     "ConfigStatusDot",
@@ -84,7 +85,7 @@ test("skills and sub-agents share interactive sidebar rows", () => {
   assert.match(templateSource, /export function ConfigSidebarItem[\s\S]*?className=\{\["config-sidebar-item"/);
   assert.match(cssSource, /\.config-sidebar-item:not\(:disabled\):hover,[\s\S]*?background: var\(--bg-hover\)/);
   assert.match(cssSource, /\.config-sidebar-item:focus-visible \{[\s\S]*?outline: 2px solid var\(--accent\)/);
-  assert.doesNotMatch(templateSource, /setHovered|setFocusVisible|useState/);
+  assert.doesNotMatch(templateSource, /setHovered|setFocusVisible/);
   assert.doesNotMatch(sources.SkillsConfig, /onMouseEnter[\s\S]*?var\(--bg-hover\)/);
 });
 
@@ -144,6 +145,7 @@ test("keeps shared static presentation in the stylesheet", () => {
     "config-sidebar-item",
     "config-detail-stack",
     "config-button",
+    "config-select",
     "config-switch",
   ]) {
     assert.match(templateSource, new RegExp(className));
