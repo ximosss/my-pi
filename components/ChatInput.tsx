@@ -250,6 +250,12 @@ const BUILTIN_SLASH_COMMANDS: BuiltinSlashCommand[] = [
   { name: "btw", description: "chat.commandBtw", source: "builtin", requiresActiveSession: true },
 ];
 
+const HIDDEN_BUILTIN_SLASH_COMMANDS = new Set(["copy", "session", "name", "btw"]);
+
+export function isBuiltinSlashCommandVisible(name: string): boolean {
+  return !HIDDEN_BUILTIN_SLASH_COMMANDS.has(name);
+}
+
 function getBuiltinSlashCommand(message: string): BuiltinSlashCommand | undefined {
   const match = message.trim().match(/^\/([^\s]+)(?:\s|$)/);
   if (!match) return undefined;
@@ -1026,7 +1032,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const filteredSlashCommands = (() => {
     if (slashQuery === null) return [];
     const builtinCommands = BUILTIN_SLASH_COMMANDS.filter((command) => (
-      isBuiltinSlashCommandAvailable(command.name, isStreaming, hasActiveSession)
+      isBuiltinSlashCommandVisible(command.name)
+      && isBuiltinSlashCommandAvailable(command.name, isStreaming, hasActiveSession)
     ));
     const commands = [...builtinCommands, ...(slashCommands ?? [])];
     return [...commands]
