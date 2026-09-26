@@ -5,7 +5,7 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { writePrivateFileAtomicSync } from "./atomic-file";
 import { projectIdentityKey } from "./project-identity";
 import { resolveProject } from "./worktree";
-import { DEFAULT_SANDBOX_SETTINGS, parseSandboxProjectSettings } from "./sandbox/policy";
+import { NEW_PROJECT_SANDBOX_SETTINGS, parseSandboxProjectSettings } from "./sandbox/policy";
 import type { SandboxProjectSettings } from "./sandbox/types";
 
 export interface MyPiProject {
@@ -117,7 +117,7 @@ export function getProject(id: string, registryPath = getProjectsPath()): MyPiPr
 }
 
 export function createProject(
-  input: { name: unknown; primaryRoot: unknown },
+  input: { name: unknown; primaryRoot: unknown; sandbox?: unknown },
   registryPath = getProjectsPath(),
 ): MyPiProject {
   const registry = readProjectRegistry(registryPath);
@@ -131,7 +131,9 @@ export function createProject(
     name: validateName(input.name),
     primaryRoot,
     additionalRoots: [],
-    sandbox: { ...DEFAULT_SANDBOX_SETTINGS },
+    sandbox: input.sandbox === undefined
+      ? { ...NEW_PROJECT_SANDBOX_SETTINGS }
+      : parseSandboxProjectSettings(input.sandbox),
     pinned: false,
     createdAt: now,
     updatedAt: now,

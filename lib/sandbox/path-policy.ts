@@ -1,5 +1,6 @@
 import { isResolvedPathWithinRoots } from "../path-security";
-import { sandboxReadRoots, sandboxWriteRoots } from "./policy";
+import { sandboxAccessibleReadRoots, sandboxAccessibleWriteRoots } from "./policy";
+import { isSandboxProtectedPath } from "./protected-paths";
 import type { SandboxPolicy } from "./types";
 
 export type SandboxPathOperation = "read" | "write";
@@ -15,13 +16,13 @@ export class SandboxPathError extends Error {
 
 export function canReadPath(policy: SandboxPolicy, target: string): boolean {
   if (policy.mode === "off") return true;
-  return isResolvedPathWithinRoots(target, sandboxReadRoots(policy));
+  return isResolvedPathWithinRoots(target, sandboxAccessibleReadRoots(policy));
 }
 
 export function canWritePath(policy: SandboxPolicy, target: string): boolean {
   if (policy.mode === "off") return true;
-  if (policy.mode === "read-only") return false;
-  return isResolvedPathWithinRoots(target, sandboxWriteRoots(policy));
+  if (isSandboxProtectedPath(policy, target)) return false;
+  return isResolvedPathWithinRoots(target, sandboxAccessibleWriteRoots(policy));
 }
 
 export function assertCanReadPath(policy: SandboxPolicy, target: string): void {

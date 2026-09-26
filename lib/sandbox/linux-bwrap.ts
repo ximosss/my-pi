@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
-import { normalizeSandboxPolicy, sandboxReadRoots, sandboxWriteRoots } from "./policy";
+import { normalizeSandboxPolicy, sandboxReadRoots, sandboxTemporaryRoots, sandboxWriteRoots } from "./policy";
 import { assertCanReadPath } from "./path-policy";
+import { existingSandboxProtectedPaths } from "./protected-paths";
 import type { SandboxBackend, SandboxCapability, SandboxPolicy, WrappedCommand } from "./types";
 
 const execFileAsync = promisify(execFile);
@@ -23,6 +24,10 @@ export function buildBubblewrapArgs(
   const writeRoots = sandboxWriteRoots(policy);
   const readOnlyWorkspaceRoots = new Set([...readRoots].filter((root) => !writeRoots.has(root)));
   const systemRoots = SYSTEM_READ_ROOTS.filter(pathExists);
+  const temporaryRoots = [...sandboxTemporaryRoots(policy)].filter(pathExists);
+  const hasPersistentSlashTmp = temporaryRoots.includes("/tmp");
+  const sandboxTmp = hasPersistentSlashTmp ? "/tmp" : temporaryRoots[0] ?? "/tmp";
+  const protectedPaths = existingSandboxProtectedPaths(policy, pathExists).map(({ path }) => path);
 
   return [
     "--die-with-parent",
@@ -36,12 +41,21 @@ export function buildBubblewrapArgs(
     ...bindArgs("--ro-bind", systemRoots),
     "--dev", "/dev",
     "--proc", "/proc",
-    "--tmpfs", "/tmp",
-    "--dir", "/tmp/pi-home",
-    "--setenv", "HOME", "/tmp/pi-home",
-    "--setenv", "TMPDIR", "/tmp",
+    // Keep host temporary files across separate tool calls, matching Codex's
+    // default writable-root behavior. Mount workspace roots afterwards so a
+    // read-only Project nested under /tmp cannot be modified through the
+    // broader temporary-directory bind.
+    ...(!hasPersistentSlashTmp ? ["--tmpfs", "/tmp"] : []),
+    ...bindArgs("--bind", temporaryRoots),
+    "--tmpfs", "/pi-home",
+    "--setenv", "HOME", "/pi-home",
+    "--setenv", "TMPDIR", sandboxTmp,
     ...bindArgs("--ro-bind", readOnlyWorkspaceRoots),
     ...bindArgs("--bind", writeRoots),
+    // Re-mount existing authority-bearing files after writable workspace
+    // binds. Prospective paths are still denied by built-in file tools and the
+    // approval guard; macOS can additionally deny them before they exist.
+    ...bindArgs("--ro-bind", protectedPaths),
     "--chdir", cwd,
     "--",
     command,

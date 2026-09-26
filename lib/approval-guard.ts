@@ -2,7 +2,12 @@ import type { ExtensionAPI, InlineExtension } from "@earendil-works/pi-coding-ag
 import { homedir } from "node:os";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { canReadPath, canWritePath } from "./sandbox/path-policy";
+import { sandboxTemporaryRoots } from "./sandbox/policy";
+import { sandboxProtectedRelativePaths } from "./sandbox/protected-paths";
 import type { SandboxPolicy } from "./sandbox/types";
+import { isResolvedPathWithinRoots } from "./path-security";
+import type { ApprovalModeController } from "./session-approval";
+import type { ApprovalExplanation, ApprovalExplanationRequest } from "./approval-explanation";
 
 export type ApprovalRisk = "medium" | "high" | "critical";
 export type ApprovalDecision =
@@ -46,6 +51,95 @@ function isSensitivePath(path: string): boolean {
     || /\.(pem|p12|pfx|key)$/.test(name);
 }
 
+function shellWords(value: string): string[] {
+  const words: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  let escaped = false;
+  for (const character of value) {
+    if (escaped) {
+      current += character;
+      escaped = false;
+    } else if (character === "\\" && quote !== "'") {
+      escaped = true;
+    } else if (quote) {
+      if (character === quote) quote = null;
+      else current += character;
+    } else if (character === "'" || character === '"') {
+      quote = character;
+    } else if (/\s/.test(character)) {
+      if (current) words.push(current);
+      current = "";
+    } else {
+      current += character;
+    }
+  }
+  if (escaped) current += "\\";
+  if (current) words.push(current);
+  return words;
+}
+
+function unquoteShellWord(value: string): string {
+  return value.replace(/[),]+$/, "");
+}
+
+function pathIsAncestorOrSame(ancestor: string, child: string): boolean {
+  const rel = relative(resolve(ancestor), resolve(child));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+/** Return fail-closed reasons for rm/rmdir targets that can erase a boundary. */
+export function criticalDeleteReasons(command: string, cwd: string): string[] {
+  const reasons: string[] = [];
+  const deletion = /\b(?:rm|rmdir)\b\s+([^;&|\n)]*)/g;
+  let match: RegExpExecArray | null;
+  while ((match = deletion.exec(command))) {
+    let optionsDone = false;
+    // The tokenizer preserves shell-concatenated fragments such as
+    // "${DIR:?}"/* as one deletion target without splitting quoted spaces.
+    for (const token of shellWords(match[1])) {
+      const raw = unquoteShellWord(token);
+      if (!optionsDone && raw === "--") {
+        optionsDone = true;
+        continue;
+      }
+      if (!optionsDone && raw.startsWith("-")) continue;
+      if (!raw) continue;
+
+      // An empty variable followed by a slash can become an absolute target:
+      // "$DIR"/* becomes /*. `${DIR:?}` is the fail-closed spelling because
+      // the shell aborts before rm when the variable is unset or empty.
+      const variablePrefixes = raw.match(/\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[^}]+\})(?=\/|\\)/g) ?? [];
+      if (variablePrefixes.some((value) => !/^\$\{[A-Za-z_][A-Za-z0-9_]*:\?/.test(value))) {
+        reasons.push("unguarded variable deletion target");
+        continue;
+      }
+
+      let expanded = raw
+        .replace(/^\$\{?HOME\}?/, homedir())
+        .replace(/^~(?=\/|$)/, homedir());
+      if (/\$(?:[A-Za-z_]\w*|\{[^}]+\})/.test(expanded)) continue;
+
+      const globIndex = expanded.search(/[?*[]/);
+      if (globIndex >= 0) expanded = expanded.slice(0, globIndex);
+      expanded = expanded.replace(/[\\/]$/, "") || "/";
+      const target = resolve(cwd, expanded);
+      const relativeToRoot = relative(resolve("/"), target);
+      const topLevelSystemPath = relativeToRoot !== ""
+        && !relativeToRoot.startsWith(`..${sep}`)
+        && !relativeToRoot.includes(sep);
+
+      if (
+        target === resolve("/")
+        || target === resolve(homedir())
+        || pathIsAncestorOrSame(target, cwd)
+        || topLevelSystemPath
+      ) reasons.push("critical path deletion");
+    }
+  }
+  return unique(reasons);
+}
+
 function shellDecision(command: string, cwd: string): ApprovalDecision {
   // Remove shell quoting, not quoted contents: quoting a dangerous target must
   // not bypass the guard (for example: rm -rf "$HOME").
@@ -57,9 +151,7 @@ function shellDecision(command: string, cwd: string): ApprovalDecision {
   if (/\bmkfs(?:\.\w+)?\b|\bwipefs\b/.test(scan)) catastrophic.push("filesystem destruction");
   if (/\bdd\b[^\n;&|]*\bof=\/dev\/(?:sd|nvme|hd|vd|disk)/.test(scan)) catastrophic.push("raw disk overwrite");
   if (/\brm\b[^\n;&|]*--no-preserve-root/.test(scan)) catastrophic.push("root protection disabled");
-  if (/\brm\b[^\n;&|]*(?:-[a-z]*[rR][a-z]*|--recursive)[^\n;&|]*(?:\s\/\s*$|\s\/\*|\s~(?:\/\*)?(?:\s|$)|\s\$\{?HOME\}?(?:\/\*)?(?:\s|$))/.test(scan)) {
-    catastrophic.push("recursive deletion of root or home");
-  }
+  catastrophic.push(...criticalDeleteReasons(command, cwd));
   if (catastrophic.length) return { action: "deny", risk: "critical", reasons: unique(catastrophic) };
 
   if (/\b(?:sudo|doas|su)\b/.test(scan)) risky.push("privilege escalation");
@@ -152,43 +244,150 @@ export function sandboxToolCallDenial(
   return allowed ? null : `Sandbox denied ${operation} access to path: ${path}`;
 }
 
-function describeCall(toolName: string, input: Record<string, unknown>): string {
-  const primary = toolName === "bash" || toolName === "powershell"
-    ? String(input.command ?? "")
-    : String(input.path ?? input.file_path ?? JSON.stringify(input));
-  return primary.length > 6000 ? `${primary.slice(0, 6000)}\n… (truncated)` : primary;
+export function sandboxProtectedShellDenial(
+  policy: SandboxPolicy | undefined,
+  toolName: string,
+  input: Record<string, unknown>,
+): string | null {
+  if (!policy || policy.mode === "off" || (toolName !== "bash" && toolName !== "powershell")) return null;
+  const command = String(input.command ?? "");
+  const scan = command.replace(/["']/g, "");
+  const gitConfigMutation = /\bgit\s+config\b(?![^\n]*(?:--get|--get-all|--get-regexp|--list|-l\b))/i.test(scan);
+  const protectedGitConfigMutation = gitConfigMutation
+    && !/\bgit\s+config\b[^\n]*(?:--file|-f\b|--global|--system)\b/i.test(scan);
+  const mutates = /(?:^|[;&|]\s*|\b)(?:rm|rmdir|mv|cp|install|touch|mkdir|truncate|chmod|chown|sed\s+-i|perl\s+-pi|tee|Set-Content|Add-Content|Clear-Content|Remove-Item)\b/i.test(scan)
+    || /(?:^|[^<])(?:&>|\d*>{1,2})/.test(scan)
+    || /\b(?:python|node|ruby|bash|zsh|sh)\b[^\n]*(?:writeFile|write_text|open\s*\()/i.test(scan)
+    || gitConfigMutation;
+  if (!mutates) return null;
+
+  const normalized = scan.replaceAll("\\", "/");
+  const mentionsProtectedPath = sandboxProtectedRelativePaths().some(({ path, directory }) => {
+    const token = path.replaceAll("\\", "/");
+    return directory
+      ? normalized.includes(token) && new RegExp(`${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:/|\\s|$)`).test(normalized)
+      : normalized.includes(token);
+  });
+  if (mentionsProtectedPath || protectedGitConfigMutation) {
+    return "Sandbox denied a shell mutation of a protected project path";
+  }
+  return null;
 }
+
+function usesNetwork(toolName: string, input: Record<string, unknown>): boolean {
+  if (toolName !== "bash" && toolName !== "powershell") return false;
+  const command = String(input.command ?? "");
+  return /\b(?:curl|wget|fetch|scp|sftp|ssh|rsync|nc|ncat|netcat|telnet|ftp|ping|dig|nslookup)\b/i.test(command)
+    || /\b(?:git|gh)\s+(?:clone|fetch|pull|push|remote|api)\b/i.test(command)
+    || /\b(?:npm|pnpm|yarn|pip3?|gem|cargo|go)\s+(?:install|add|update|publish|get)\b/i.test(command)
+    || /\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b/i.test(command);
+}
+
+const SEMANTIC_ACTIONS: Record<string, string> = {
+  "privilege escalation": "use administrator privileges",
+  deletion: "delete files or directories",
+  "destructive Git operation": "rewrite or force-update Git history",
+  "system or process control": "control system services or processes",
+  "software installation or removal": "install or remove software",
+  "download and execute": "download and run code",
+  "outbound data transfer": "send data over the internet",
+  "permission or ownership change": "change file permissions or ownership",
+  "file mutation at an absolute or home path": "change files outside the workspace",
+  "access to sensitive credentials or configuration": "access sensitive credentials or configuration",
+  "destructive PowerShell operation": "perform a destructive system operation",
+  "shell write outside the workspace or to sensitive data": "change files outside the workspace or sensitive data",
+  "shell write to an absolute or home path": "change files outside the workspace",
+  "write outside the workspace": "change files outside the workspace",
+  "read outside the workspace": "read files outside the workspace",
+  "modify sensitive credentials or configuration": "change sensitive credentials or configuration",
+  "read sensitive credentials or configuration": "read sensitive credentials or configuration",
+  "internet access": "access the internet",
+};
+
+function semanticApprovalMessage(risk: "medium" | "high", reasons: string[]): string {
+  const actions = unique(reasons).map((reason) => SEMANTIC_ACTIONS[reason] ?? reason);
+  return `Approval required · ${risk} risk\n\nThe agent wants to:\n\n${actions.map((action) => `- ${action}`).join("\n")}`;
+}
+
+export function formatApprovalExplanation(explanation: ApprovalExplanation): string {
+  return [
+    explanation.title,
+    explanation.summary,
+    explanation.impact,
+    explanation.targets.length > 0 ? explanation.targets.map((target) => `- ${target}`).join("\n") : "",
+    explanation.reversibility,
+    explanation.riskNote,
+  ].filter(Boolean).join("\n\n");
+}
+
+export type ApprovalExplanationProvider = (
+  request: ApprovalExplanationRequest,
+) => Promise<ApprovalExplanation | null>;
 
 function callKey(toolName: string, input: Record<string, unknown>, cwd: string): string {
   return JSON.stringify([cwd, toolName, input]);
 }
 
-export function createApprovalGuardExtension(sandboxPolicy?: SandboxPolicy): InlineExtension {
+export function createApprovalGuardExtension(
+  sandboxPolicy?: SandboxPolicy,
+  approval: ApprovalModeController = { mode: "ask" },
+  explain?: ApprovalExplanationProvider,
+): InlineExtension {
   return {
     name: HOST_EXTENSION_NAME,
     hidden: true,
     factory: (pi: ExtensionAPI) => {
       const allowedForSession = new Set<string>();
       const deniedForSession = new Set<string>();
+      const explanationCache = new Map<string, string>();
 
       pi.on("tool_call", async (event, ctx) => {
         const input = (event.input ?? {}) as Record<string, unknown>;
         const sandboxDenial = sandboxToolCallDenial(sandboxPolicy, event.toolName, input, ctx.cwd);
         if (sandboxDenial) return { block: true, reason: sandboxDenial };
+        const protectedShellDenial = sandboxProtectedShellDenial(sandboxPolicy, event.toolName, input);
+        if (protectedShellDenial) return { block: true, reason: protectedShellDenial };
         const key = callKey(event.toolName, input, ctx.cwd);
         if (deniedForSession.has(key)) return { block: true, reason: "Approval guard: this exact action was previously denied." };
         if (allowedForSession.has(key)) return undefined;
 
-        const decision = classifyToolCall(event.toolName, input, ctx.cwd);
-        if (decision.action === "allow") return undefined;
-        const detail = describeCall(event.toolName, input);
+        let decision = classifyToolCall(event.toolName, input, ctx.cwd);
+        if (decision.action === "allow" && approval.mode === "ask" && usesNetwork(event.toolName, input)) {
+          decision = { action: "ask", risk: "medium", reasons: ["internet access"] };
+        }
         if (decision.action === "deny") {
           return {
             block: true,
             terminate: true,
-            reason: `Approval guard blocked a critical-risk action (${decision.reasons.join(", ")}):\n${detail}`,
+            reason: `Approval guard blocked a critical-risk action (${decision.reasons.join(", ")}).`,
           };
         }
+
+        // An enforced OS sandbox is the approval boundary for shell commands:
+        // routine commands may run without a second heuristic prompt, while
+        // filesystem and network access remain constrained by the backend.
+        // Critical actions above are still blocked. When Sandbox is off, keep
+        // the existing risk-based approval behavior.
+        const sandboxActive = sandboxPolicy?.mode !== undefined && sandboxPolicy.mode !== "off";
+        const sandboxedShell = sandboxActive
+          && (event.toolName === "bash" || event.toolName === "powershell");
+        if (sandboxedShell) return undefined;
+
+        // The persistent temporary roots are part of the Sandbox workspace,
+        // so built-in file tools should not re-prompt merely because /tmp is
+        // outside the Project cwd. Path-policy enforcement above has already
+        // verified the requested operation and resolves symlinked ancestors.
+        const operation = sandboxToolOperation(event.toolName);
+        const toolPath = resolveToolPath(input.path ?? input.file_path, ctx.cwd);
+        if (
+          sandboxActive
+          && operation !== null
+          && operation !== "unverifiable-write"
+          && toolPath
+          && isResolvedPathWithinRoots(toolPath, sandboxTemporaryRoots(sandboxPolicy))
+        ) return undefined;
+
+        if (approval.mode === "full-access" || decision.action === "allow") return undefined;
         if (!ctx.hasUI) {
           return {
             block: true,
@@ -196,10 +395,30 @@ export function createApprovalGuardExtension(sandboxPolicy?: SandboxPolicy): Inl
           };
         }
 
+        let approvalMessage = explanationCache.get(key);
+        if (!approvalMessage && explain) {
+          try {
+            const generated = await explain({
+              toolName: event.toolName,
+              input,
+              cwd: ctx.cwd,
+              risk: decision.risk,
+              reasons: decision.reasons,
+            });
+            if (generated) {
+              approvalMessage = formatApprovalExplanation(generated);
+              explanationCache.set(key, approvalMessage);
+            }
+          } catch {
+            // Explanation is best-effort. Security decisions never depend on it.
+          }
+        }
+        approvalMessage ??= semanticApprovalMessage(decision.risk, decision.reasons);
+
         let choice: string | undefined;
         try {
           choice = await ctx.ui.select(
-            `Approval required · ${decision.risk} risk\n${decision.reasons.join(", ")}\n\n${detail}`,
+            approvalMessage,
             [ALLOW_ONCE, ALLOW_SESSION, DENY],
             { timeout: APPROVAL_TIMEOUT_MS },
           );
@@ -214,7 +433,7 @@ export function createApprovalGuardExtension(sandboxPolicy?: SandboxPolicy): Inl
         deniedForSession.add(key);
         return {
           block: true,
-          reason: `Approval guard denied or timed out (${decision.reasons.join(", ")}):\n${detail}`,
+          reason: `Approval guard denied or timed out (${decision.reasons.join(", ")}).`,
         };
       });
     },

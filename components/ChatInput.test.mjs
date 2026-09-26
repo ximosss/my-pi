@@ -282,6 +282,31 @@ test("switches composer controls based on the composer width rather than only th
   assert.equal(shouldUseCompactComposerLayout(900, true), true);
 });
 
+test("groups session settings under Controls in the desktop layout", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {},
+      onAbort() {},
+      onThinkingLevelChange() {},
+      onToolPresetChange() {},
+      onSandboxChange() {},
+      onSoundToggle() {},
+      soundEnabled: true,
+      sandbox: {
+        override: "workspace-write",
+        effective: { mode: "workspace-write", network: false, workspaceRoot: "/workspace" },
+      },
+      isStreaming: false,
+    })),
+  );
+
+  assert.match(html, />Controls<\/span>/);
+  assert.match(html, />Reasoning: auto<\/span>/);
+  assert.match(html, />Tools: Default<\/span>/);
+  assert.match(html, />Sandbox: Workspace write<\/span>/);
+  assert.match(html, />Sound: On<\/span>/);
+});
+
 test("keeps compaction command-only while preserving a transient stop action", () => {
   const idleHtml = renderToStaticMarkup(
     React.createElement(I18nProvider, null, React.createElement(ChatInput, {

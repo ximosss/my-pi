@@ -27,6 +27,7 @@ import { readHandoffRelation } from "@/lib/session-handoff";
 import { readSideRelation } from "@/lib/session-side";
 import { readSessionGoal } from "@/lib/session-goal";
 import { getProject, isPathInProject, isProjectId } from "@/lib/projects";
+import { readSessionApprovalMode } from "@/lib/session-approval";
 
 export async function GET(
   req: Request,
@@ -121,6 +122,7 @@ export async function GET(
         stats,
         totalActiveMs,
         ...(toolNames !== undefined ? { toolNames } : {}),
+        approvalMode: readSessionApprovalMode(entries as unknown as SessionEntry[]),
         goal,
       },
     );

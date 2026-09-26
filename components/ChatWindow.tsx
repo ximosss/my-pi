@@ -328,7 +328,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const {
     loading, error, messages, activeToolResults, entryIds, historyCursor, hasEarlierMessages, streamState,
     agentRunning, bashRunning, pendingBash, modelNames, modelList, modelError, modelScopeWarnings, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
-    sandbox, sandboxChanging, sandboxError,
+    sandbox, sandboxChanging, sandboxError, approvalMode, approvalChanging,
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages, goal, updateSessionGoal,
@@ -342,7 +342,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     handleRecallQueue,
     handleBuiltinSlashCommand,
-    handleToolPresetChange, handleThinkingLevelChange, handleSandboxChange, loadSlashCommands, scrollUserMsgToTop,
+    handleToolPresetChange, handleThinkingLevelChange, handleSandboxChange, handleApprovalModeChange, loadSlashCommands, scrollUserMsgToTop,
     loadSession, loadContext, activeLeafId, scrollToBottom, scrollToMessage,
   } = useAgentSession({
     session, sessionRunning, newSessionCwd, newSessionProjectId, newSessionDraftKey,
@@ -977,6 +977,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       sandboxChanging={sandboxChanging}
       sandboxError={sandboxError}
       onSandboxChange={session && !session.transient && !session.relation ? handleSandboxChange : undefined}
+      approvalMode={approvalMode}
+      approvalChanging={approvalChanging}
+      onApprovalModeChange={(session && !session.transient && !session.relation) || isNew ? handleApprovalModeChange : undefined}
       thinkingLevel={thinkingLevel}
       onThinkingLevelChange={session || isNew ? handleThinkingLevelChange : undefined}
       availableThinkingLevels={availableThinkingLevels}
@@ -1577,6 +1580,18 @@ function NoticeShelf({ notices, floating = false, onPauseChange }: { notices: No
 
 type ExtensionDialogRequest = Extract<ExtensionUiRequest, { method: "select" | "confirm" | "input" | "editor" }>;
 
+function getExtensionDialogTitle(request: ExtensionDialogRequest): string {
+  return request.title.split("\n").find((line) => line.trim())?.trim() || request.title;
+}
+
+function getExtensionDialogDetails(request: ExtensionDialogRequest): string | undefined {
+  if (request.method !== "select") return undefined;
+  const lines = request.title.split("\n");
+  const firstContentLine = lines.findIndex((line) => line.trim());
+  const details = lines.slice(firstContentLine + 1).join("\n").trim();
+  return details || undefined;
+}
+
 function getExtensionDialogSummary(request: ExtensionDialogRequest): string | undefined {
   if (request.method === "select" && request.options.length > 0) return request.options[0];
   if (request.method === "confirm") {
@@ -1599,6 +1614,8 @@ function ExtensionDialog({
   const [now, setNow] = useState(() => Date.now());
   const focusFirstOption = useCallback((element: HTMLDivElement | null) => element?.focus(), []);
   const summary = getExtensionDialogSummary(request);
+  const displayTitle = getExtensionDialogTitle(request);
+  const details = getExtensionDialogDetails(request);
   const remainingSeconds = request.expiresAt === undefined
     ? null
     : Math.max(0, Math.ceil((request.expiresAt - now) / 1000));
@@ -1669,7 +1686,7 @@ function ExtensionDialog({
             {t("chat.extensionPending")}
           </span>
           <span style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
-            {request.title}
+            {displayTitle}
           </span>
           {summary && (
             <span style={{ fontSize: 12, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "34%", flexShrink: 1 }}>
@@ -1684,7 +1701,7 @@ function ExtensionDialog({
       ) : (
       <div
         role="dialog"
-        aria-label={request.title}
+        aria-label={displayTitle}
         style={{
           pointerEvents: "auto",
           width: "min(560px, 100%)",
@@ -1700,7 +1717,7 @@ function ExtensionDialog({
       >
         <div style={{ flexShrink: 0, display: "flex", alignItems: "flex-start", gap: 8, padding: "12px 14px", borderBottom: "1px solid var(--border)" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ color: "var(--text)", fontSize: 14, fontWeight: 650 }}>{request.title}</div>
+            <div style={{ color: "var(--text)", fontSize: 14, fontWeight: 650 }}>{displayTitle}</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 3, color: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
               <span>{t("chat.extensionRequest")}</span>
               {countdown}
@@ -1756,6 +1773,11 @@ function ExtensionDialog({
               }}
               style={{ display: "grid", gap: 8 }}
             >
+              {details && (
+                <div style={{ marginBottom: 4, color: "var(--text-muted)", fontSize: 13, lineHeight: 1.5 }}>
+                  <MarkdownBody>{details}</MarkdownBody>
+                </div>
+              )}
               {request.options.map((option, index) => (
                 <div
                   key={option}

@@ -3,8 +3,9 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { normalizeSandboxPolicy, sandboxReadRoots, sandboxWriteRoots } from "./policy";
+import { normalizeSandboxPolicy, sandboxAccessibleReadRoots, sandboxAccessibleWriteRoots, sandboxTemporaryRoots } from "./policy";
 import { assertCanReadPath } from "./path-policy";
+import { sandboxProtectedPaths } from "./protected-paths";
 import type { SandboxBackend, SandboxCapability, SandboxPolicy, WrappedCommand } from "./types";
 
 const execFileAsync = promisify(execFile);
@@ -49,9 +50,10 @@ function ancestorMetadataRules(roots: Iterable<string>): string[] {
 }
 
 export function buildSeatbeltProfile(policy: SandboxPolicy, temporaryRoot: string): string {
-  const workspaceRoots = sandboxReadRoots(policy);
-  const readRoots = new Set([...SYSTEM_READ_ROOTS, ...workspaceRoots, temporaryRoot]);
-  const writeRoots = new Set([...sandboxWriteRoots(policy), temporaryRoot]);
+  const accessibleRoots = sandboxAccessibleReadRoots(policy);
+  const readRoots = new Set([...SYSTEM_READ_ROOTS, ...accessibleRoots, temporaryRoot]);
+  const writeRoots = new Set([...sandboxAccessibleWriteRoots(policy), temporaryRoot]);
+  const protectedPaths = sandboxProtectedPaths(policy);
   return [
     "(version 1)",
     "(deny default)",
@@ -63,6 +65,11 @@ export function buildSeatbeltProfile(policy: SandboxPolicy, temporaryRoot: strin
     ...ancestorMetadataRules(readRoots),
     ...[...readRoots].map((root) => subpathRule("allow file-read*", root)),
     ...[...writeRoots].map((root) => subpathRule("allow file-write*", root)),
+    ...protectedPaths.map(({ path, directory }) => (
+      directory
+        ? subpathRule("deny file-write*", path)
+        : `(deny file-write* (literal ${seatbeltString(path)}))`
+    )),
     ...WRITABLE_DEVICES.map((device) => `(allow file-write* (literal ${seatbeltString(device)}))`),
     ...(policy.network ? ["(allow network*)"] : []),
   ].join("\n");
@@ -120,10 +127,14 @@ export class SeatbeltBackend implements SandboxBackend {
     const normalized = normalizeSandboxPolicy(policy);
     assertCanReadPath(normalized, cwd ?? normalized.worktreeRoot ?? normalized.projectRoot);
     const temporaryRoot = await createTemporaryRoot();
+    const persistentTmp = [...sandboxTemporaryRoots(normalized)][0] ?? temporaryRoot;
     return {
       command: "/usr/bin/sandbox-exec",
       args: ["-p", buildSeatbeltProfile(normalized, temporaryRoot), command, ...args],
-      env: { HOME: temporaryRoot, TMPDIR: temporaryRoot },
+      // HOME remains private to this command, while TMPDIR points at the host's
+      // persistent per-user temporary directory so successive calls can share
+      // scratch files.
+      env: { HOME: temporaryRoot, TMPDIR: persistentTmp },
       cleanup: () => rm(temporaryRoot, { recursive: true, force: true }),
     };
   }

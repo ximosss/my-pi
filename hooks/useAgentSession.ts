@@ -21,6 +21,7 @@ import { getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type Too
 import type { SessionStatsInfo } from "@/lib/pi-types";
 import type { SessionGoal, SessionGoalAction } from "@/lib/session-goal";
 import type { SandboxOverride, SandboxPolicy } from "@/lib/sandbox/types";
+import type { ApprovalMode } from "@/lib/session-approval";
 import { mergeSessionStats, type SessionFileStats } from "@/lib/session-stats";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { AgentEventConnection } from "@/lib/agent-event-connection";
@@ -44,6 +45,7 @@ export interface SessionData {
   tree: SessionTreeNode[];
   leafId: string | null;
   toolNames?: string[];
+  approvalMode?: ApprovalMode;
   goal: SessionGoal | null;
   context: {
     messages: AgentMessage[];
@@ -84,6 +86,7 @@ type AgentStateResponse = {
   extensionWidgets?: ExtensionWidgetItem[];
   queuedMessages?: { steering?: string[]; followUp?: string[] } | null;
   sandbox?: { override: SandboxOverride; effective: SandboxPolicy };
+  approvalMode?: ApprovalMode;
 };
 
 export interface QueuedMessages {
@@ -332,6 +335,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   ));
   const [sandboxChanging, setSandboxChanging] = useState(false);
   const [sandboxError, setSandboxError] = useState<string | null>(null);
+  const [approvalMode, setApprovalMode] = useState<ApprovalMode>("ask");
+  const [approvalChanging, setApprovalChanging] = useState(false);
   const [retryInfo, setRetryInfo] = useState<{ attempt: number; maxAttempts: number; errorMessage?: string } | null>(null);
   const [contextUsage, setContextUsage] = useState<{ percent: number | null; contextWindow: number; tokens: number | null } | null>(null);
   const [systemPrompt, setSystemPrompt] = useState<string | null>(null);
@@ -561,6 +566,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setHistoryCursor(session?.relation?.kind === "side" ? null : d.context.oldestEntryId);
       setHasEarlierMessages(session?.relation?.kind === "side" ? false : d.context.hasMore);
       setToolPresetState(d.toolNames !== undefined ? getPresetFromToolNames(d.toolNames) : "default");
+      setApprovalMode(d.approvalMode ?? "ask");
       setCurrentModelOverride((current) => modelSwitchPendingRef.current ? current : null);
       setError(null);
       if (d.context.thinkingLevel && d.context.thinkingLevel !== "off") {
@@ -584,6 +590,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (liveState.systemPrompt !== undefined) setSystemPrompt(liveState.systemPrompt ?? null);
           if (liveState.thinkingLevel !== undefined) setThinkingLevel((liveState.thinkingLevel as ThinkingLevelOption) ?? "auto");
           if (liveState.sandbox !== undefined) setSandbox(liveState.sandbox);
+          if (liveState.approvalMode !== undefined) setApprovalMode(liveState.approvalMode);
           if (liveState.extensionStatuses !== undefined) setExtensionStatuses(liveState.extensionStatuses ?? []);
           if (liveState.extensionWidgets !== undefined) setExtensionWidgets(liveState.extensionWidgets ?? []);
           if (liveState.queuedMessages !== undefined) setQueuedMessages(normalizeQueuedMessages(liveState.queuedMessages));
@@ -2112,6 +2119,19 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
   }, [cancelEventStreamGrace, closeEvents, ensureNewSession, loadTools, maintainEventsConnected]);
 
+  const handleApprovalModeChange = useCallback(async (mode: ApprovalMode) => {
+    if (agentRunningRef.current) return;
+    const sid = sessionIdRef.current ?? await ensureNewSession();
+    if (!sid) return;
+    setApprovalChanging(true);
+    try {
+      const result = await sendAgentCommand<{ mode: ApprovalMode }>(sid, { type: "set_approval_mode", mode });
+      setApprovalMode(result.mode);
+    } finally {
+      setApprovalChanging(false);
+    }
+  }, [ensureNewSession]);
+
   const handleToolPresetChange = useCallback(async (preset: ToolPreset) => {
     const toolNames = getToolNamesForPreset(preset);
     setPreferredToolPreset(preset);
@@ -2241,6 +2261,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (agentState.state.systemPrompt !== undefined) setSystemPrompt(agentState.state.systemPrompt ?? null);
           if (agentState.state.thinkingLevel !== undefined) setThinkingLevel((agentState.state.thinkingLevel as ThinkingLevelOption) ?? "auto");
           if (agentState.state.sandbox !== undefined) setSandbox(agentState.state.sandbox);
+          if (agentState.state.approvalMode !== undefined) setApprovalMode(agentState.state.approvalMode);
           if (agentState.state.extensionStatuses !== undefined) setExtensionStatuses(agentState.state.extensionStatuses ?? []);
           if (agentState.state.extensionWidgets !== undefined) setExtensionWidgets(agentState.state.extensionWidgets ?? []);
           if (agentState.state.queuedMessages !== undefined) setQueuedMessages(normalizeQueuedMessages(agentState.state.queuedMessages));
@@ -2389,7 +2410,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // State
     data, loading, error, activeLeafId, messages, activeToolResults, entryIds, historyCursor, hasEarlierMessages, streamState,
     agentRunning, modelNames, modelList, modelError, modelScopeWarnings, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
-    sandbox, sandboxChanging, sandboxError,
+    sandbox, sandboxChanging, sandboxError, approvalMode, approvalChanging,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages, goal: data?.goal ?? null, updateSessionGoal,
@@ -2408,7 +2429,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     handleBuiltinSlashCommand,
     addNotice,
     setNoticePaused: setPausedNoticeId,
-    handleToolPresetChange, handleThinkingLevelChange, handleSandboxChange, loadTools, loadSlashCommands, setActiveLeafId, setData, setMessages, loadSession, loadContext,
+    handleToolPresetChange, handleThinkingLevelChange, handleSandboxChange, handleApprovalModeChange, loadTools, loadSlashCommands, setActiveLeafId, setData, setMessages, loadSession, loadContext,
     scrollToBottom, scrollUserMsgToTop, scrollToMessage,
     dispatch, setAgentRunning, setForkingEntryId,
     bashRunning, pendingBash,

@@ -207,8 +207,10 @@ Newer pi emits `compaction_start` / `compaction_end`; older versions emitted `au
 - The model test route is `app/api/models-config/test/route.ts`; `app/api/models/test/` is not a real route.
 
 ### Optional Sandbox
-- Sandbox defaults off. Project settings provide the default mode/network policy; persisted Chat overrides can select inherit/off/read-only/workspace-write.
-- Linux uses Bubblewrap and macOS uses Seatbelt (`sandbox-exec`). Backend probing launches a real minimal sandbox; enabled policies fail closed when unavailable.
+- Newly registered local Projects default to workspace-write with network off when a Sandbox backend is available; unsupported hosts fall back to off with normal approvals, and legacy Projects with no stored setting remain off. Project settings provide the default mode/network policy; persisted Chat overrides can select inherit/off/read-only/workspace-write.
+- Sandboxed Bash/PowerShell commands are auto-allowed because the OS boundary enforces filesystem/network access; catastrophic operations remain hard-blocked. With Sandbox off, risk-based approval prompts still apply.
+- Workspace-write protects only the core authority-bearing Project paths `.git/hooks`, `.git/config`, `.pi`, and `.mcp.json`; `.gitmodules`, Husky hooks, shell/package-manager config, and IDE settings/tasks remain writable. Critical deletion guards cover roots, home, system top-level paths, workspace roots/parents, and unguarded variable-derived targets; `${VAR:?}` is the accepted non-empty shell guard.
+- Linux uses Bubblewrap and macOS uses Seatbelt (`sandbox-exec`). Enabled policies expose persistent host `/tmp`/`$TMPDIR` scratch roots across tool calls, except when that broad root contains the Project itself; backend probing launches a real minimal sandbox and enabled policies fail closed when unavailable.
 - Policy changes are rejected during active runs, rebuild affected Agent wrappers, close related terminals, and invalidate file-index state.
 - Explorer/file APIs require the active `sessionId` so Chat overrides cannot be confused with Project defaults or lent across workspaces.
 - Approval is intersected with Sandbox policy and can never widen it. Built-in subagents inherit and isolated worktrees narrow the parent policy.

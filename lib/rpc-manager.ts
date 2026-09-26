@@ -5,6 +5,7 @@ import { randomUUID } from "crypto";
 import { existsSync, realpathSync, writeFileSync } from "fs";
 import { resolve } from "path";
 import { createApprovalGuardExtension } from "./approval-guard";
+import { generateApprovalExplanation } from "./approval-explanation";
 import { validateAgentImages } from "./image-attachments";
 import { invalidateModelsCache } from "./models-cache";
 import { resolveVisibleModels, selectInitialModelScope } from "./model-scope";
@@ -19,6 +20,12 @@ import { persistExplicitStartupPreferences } from "./startup-preferences";
 import { notifySessionComplete } from "./web-push";
 import { appendSessionProjectMembership, readSessionProjectMembership } from "./session-project";
 import { appendSessionSandbox, isSandboxOverride } from "./session-sandbox";
+import {
+  appendSessionApprovalMode,
+  isApprovalMode,
+  readSessionApprovalMode,
+  type ApprovalModeController,
+} from "./session-approval";
 import { resolveSessionSandbox, resolveSessionSandboxOverride } from "./sandbox/effective-policy";
 import type { SandboxOverride, SandboxPolicy } from "./sandbox/types";
 import { createSandboxedFileToolDefinitions } from "./sandbox/file-tools";
@@ -126,6 +133,7 @@ type AgentSessionWrapperOptions = {
   projectId?: string | null;
   sandboxPolicy?: SandboxPolicy;
   sandboxOverride?: SandboxOverride;
+  approvalController?: ApprovalModeController;
   chatOnly?: boolean;
   onAgentRunComplete?: AgentRunCompleteListener;
   suppressCompletionNotifications?: boolean;
@@ -257,6 +265,7 @@ export class AgentSessionWrapper {
   projectId?: string | null;
   readonly sandboxPolicy?: SandboxPolicy;
   readonly sandboxOverride: SandboxOverride;
+  private readonly approvalController: ApprovalModeController;
   private readonly chatOnly: boolean;
   private readonly onAgentRunComplete?: AgentRunCompleteListener;
   private readonly suppressCompletionNotifications: boolean;
@@ -276,6 +285,7 @@ export class AgentSessionWrapper {
     this.projectId = options.projectId;
     this.sandboxPolicy = options.sandboxPolicy;
     this.sandboxOverride = options.sandboxOverride ?? "inherit";
+    this.approvalController = options.approvalController ?? { mode: "ask" };
     this.chatOnly = options.chatOnly ?? false;
     this.onAgentRunComplete = options.onAgentRunComplete;
     this.suppressCompletionNotifications = options.suppressCompletionNotifications ?? false;
@@ -768,9 +778,24 @@ export class AgentSessionWrapper {
             override: this.sandboxOverride,
             effective: this.sandboxPolicy,
           } : undefined,
+          approvalMode: this.approvalController.mode,
           extensionStatuses: this.getExtensionStatuses(),
           extensionWidgets: this.getExtensionWidgets(),
         };
+      }
+
+      case "set_approval_mode": {
+        const mode = (command as { mode?: unknown }).mode;
+        if (!isApprovalMode(mode)) throw new Error("Invalid approval mode");
+        if (this.isRunning()) throw new Error("Cannot change permissions while the session is running");
+        const entries = this.inner.sessionManager.getEntries() as unknown as SessionEntry[];
+        if (readSubagentSessionResources(entries) || readSideRelation(entries)) {
+          throw new Error("Permissions are inherited for this conversation");
+        }
+        appendSessionApprovalMode(this.inner.sessionManager, mode);
+        this.approvalController.mode = mode;
+        invalidateSessionListCache();
+        return { mode };
       }
 
       case "set_model": {
@@ -2230,6 +2255,15 @@ export async function startRpcSession(
   const sessionCwd = sessionManager.getCwd();
   const sessionEntries = sessionManager.getEntries() as unknown as SessionEntry[];
   const resolvedSandbox = await resolveSessionSandbox(sessionCwd, sessionEntries);
+  const approvalController: ApprovalModeController = {
+    mode: readSessionApprovalMode(sessionEntries),
+  };
+  let approvalExplanationSource: Agent | undefined;
+  const explainApproval = async (request: Parameters<typeof generateApprovalExplanation>[1]) => (
+    approvalExplanationSource
+      ? generateApprovalExplanation(approvalExplanationSource, request)
+      : null
+  );
   if (resolvedSandbox.shouldPersist) {
     appendSessionSandbox(sessionManager, resolvedSandbox.override, resolvedSandbox.policy);
   }
@@ -2299,7 +2333,7 @@ export async function startRpcSession(
               : {}),
             appendSystemPrompt: subagentResources.appendSystemPrompt,
             extensionFactories: [
-              createApprovalGuardExtension(resolvedSandbox.policy),
+              createApprovalGuardExtension(resolvedSandbox.policy, approvalController, explainApproval),
               createProjectCommandBashExtension({
                 cwd: sessionCwd,
                 settings: settingsManager,
@@ -2311,7 +2345,7 @@ export async function startRpcSession(
           ? CHAT_ONLY_RESOURCE_LOADER_OPTIONS
         : {
             extensionFactories: [
-              createApprovalGuardExtension(resolvedSandbox.policy),
+              createApprovalGuardExtension(resolvedSandbox.policy, approvalController, explainApproval),
               createProjectCommandBashExtension({
                 cwd: sessionCwd,
                 settings: settingsManager,
@@ -2368,6 +2402,8 @@ export async function startRpcSession(
       ...(subagentResources || sideRelation ? { excludeTools: [...SUBAGENT_CONTROL_TOOL_NAMES] } : {}),
     });
 
+    approvalExplanationSource = inner.agent as Agent;
+
     // Goals are session metadata, not visible chat turns. Inject the active
     // objective into each model request so edits apply without polluting the
     // transcript. Side conversations deliberately do not inherit this context.
@@ -2419,6 +2455,7 @@ export async function startRpcSession(
       ...(membership.explicit ? { projectId: membership.projectId } : {}),
       sandboxPolicy: resolvedSandbox.policy,
       sandboxOverride: resolvedSandbox.override,
+      approvalController,
       chatOnly,
       onAgentRunComplete: (completedSessionId) => {
         void notifySessionComplete(completedSessionId).catch((error) => {

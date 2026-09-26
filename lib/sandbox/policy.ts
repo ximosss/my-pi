@@ -1,12 +1,21 @@
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { SANDBOX_MODES } from "./types";
 import type { SandboxMode, SandboxPolicy, SandboxProjectSettings } from "./types";
 
 const MODE_SET = new Set<string>(SANDBOX_MODES);
 
+// Missing settings belong to legacy Projects and must preserve their historical
+// host-execution behavior. Newly registered Projects use the safer default
+// below when a sandbox backend is available.
 export const DEFAULT_SANDBOX_SETTINGS: SandboxProjectSettings = {
   mode: "off",
+  network: false,
+};
+
+export const NEW_PROJECT_SANDBOX_SETTINGS: SandboxProjectSettings = {
+  mode: "workspace-write",
   network: false,
 };
 
@@ -59,6 +68,40 @@ export function sandboxReadRoots(policy: SandboxPolicy): Set<string> {
 
 export function sandboxWriteRoots(policy: SandboxPolicy): Set<string> {
   return policy.mode === "workspace-write" ? sandboxReadRoots(policy) : new Set();
+}
+
+/**
+ * Persistent host temporary directories exposed to sandboxed commands. This
+ * follows Codex's workspace-write convention: /tmp and $TMPDIR remain usable
+ * across separate tool calls instead of being recreated for every command.
+ */
+export function sandboxTemporaryRoots(policy: SandboxPolicy): Set<string> {
+  if (process.platform === "win32") return new Set();
+  const workspaceRoots = sandboxReadRoots(policy);
+  const roots = new Set<string>();
+  for (const candidate of [tmpdir(), "/tmp"]) {
+    try {
+      const root = realpathSync(resolve(candidate));
+      // Do not let a broad temporary root silently widen a Project that itself
+      // lives below that root (common in tests and disposable checkouts).
+      const containsWorkspace = [...workspaceRoots].some((workspaceRoot) => {
+        const rel = relative(root, workspaceRoot);
+        return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`));
+      });
+      if (!containsWorkspace) roots.add(root);
+    } catch {
+      // A missing or inaccessible environment-provided TMPDIR is not exposed.
+    }
+  }
+  return roots;
+}
+
+export function sandboxAccessibleReadRoots(policy: SandboxPolicy): Set<string> {
+  return new Set([...sandboxReadRoots(policy), ...sandboxTemporaryRoots(policy)]);
+}
+
+export function sandboxAccessibleWriteRoots(policy: SandboxPolicy): Set<string> {
+  return new Set([...sandboxWriteRoots(policy), ...sandboxTemporaryRoots(policy)]);
 }
 
 /** Produce the intentionally narrower policy used by an isolated-worktree subagent. */
