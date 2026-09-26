@@ -8,6 +8,18 @@ export interface TerminalTab {
 
 export const TERMINAL_TABS_KEY = "pi-web:terminal-tabs";
 
+export function resolveTerminalToggle(
+  tabs: TerminalTab[],
+  cwd: string,
+  activeTabId: string | null,
+  panelOpen: boolean,
+): { action: "hide"; tab: TerminalTab } | { action: "show"; tab: TerminalTab | null } {
+  const tab = tabs.find((candidate) => candidate.cwd === cwd) ?? null;
+  return panelOpen && tab?.id === activeTabId
+    ? { action: "hide", tab }
+    : { action: "show", tab };
+}
+
 export function newTerminalTab(cwd: string, sessionId?: string): TerminalTab {
   const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return { id, cwd, ...(sessionId ? { sessionId } : {}) };

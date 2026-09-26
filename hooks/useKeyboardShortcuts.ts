@@ -23,8 +23,19 @@ export function registerAbortHandler(handler: (() => void) | null): void {
 interface UseGlobalKeyboardShortcutsOptions {
   /** Called when Ctrl+Alt+N is pressed. Receives current cwd. */
   onNewSession?: (cwd: string) => void;
+  /** Called when Ctrl+J is pressed. */
+  onToggleTerminal?: () => void;
   /** The currently selected project directory (sidebar cwd). */
   activeCwd?: string | null;
+}
+
+export function isTerminalToggleShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "metaKey" | "shiftKey" | "repeat">): boolean {
+  return event.key.toLowerCase() === "j"
+    && event.ctrlKey
+    && !event.altKey
+    && !event.metaKey
+    && !event.shiftKey
+    && !event.repeat;
 }
 
 /**
@@ -33,6 +44,7 @@ interface UseGlobalKeyboardShortcutsOptions {
  * Shortcuts handled here:
  *   Esc          – stop the running agent (via module-level abort handler)
  *   Ctrl+Alt+N   – create a new session in the active project directory
+ *   Ctrl+J       – toggle the workspace terminal
  *
  * Note: Esc inside <textarea> or <input> is deliberately NOT handled here.
  * ChatInput manages its own Esc logic (closing slash / @ file menus, stopping
@@ -42,7 +54,20 @@ interface UseGlobalKeyboardShortcutsOptions {
 export function useGlobalKeyboardShortcuts(
   options: UseGlobalKeyboardShortcutsOptions,
 ): void {
-  const { onNewSession, activeCwd } = options;
+  const { onNewSession, onToggleTerminal, activeCwd } = options;
+
+  useEffect(() => {
+    if (!onToggleTerminal) return;
+    const handler = (event: KeyboardEvent): void => {
+      if (!isTerminalToggleShortcut(event)) return;
+      // Capture this before textarea or xterm can treat Ctrl+J as a newline.
+      event.preventDefault();
+      event.stopPropagation();
+      onToggleTerminal();
+    };
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
+  }, [onToggleTerminal]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {

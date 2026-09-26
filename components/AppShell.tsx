@@ -19,7 +19,7 @@ import { SubagentActionDialog, type SubagentDialogAction } from "./SubagentActio
 import { SubagentLaunchDialog } from "./SubagentLaunchDialog";
 import { SubagentSessionBar } from "./SubagentSessionBar";
 import { TerminalPanel } from "./TerminalPanel";
-import { newTerminalTab, restoreTerminalTabs, TERMINAL_TABS_KEY, type TerminalTab } from "./terminal-tab-state";
+import { newTerminalTab, resolveTerminalToggle, restoreTerminalTabs, TERMINAL_TABS_KEY, type TerminalTab } from "./terminal-tab-state";
 import { useTheme } from "@/hooks/useTheme";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile, useIsNarrowMobile } from "@/hooks/useIsMobile";
@@ -837,12 +837,6 @@ export function AppShell() {
     router.replace(typeof window !== "undefined" ? window.location.pathname : "/", { scroll: false });
   }, [invalidateWorkspaceRestore, router, isMobile]);
 
-  // Global keyboard shortcuts (handles Esc, Ctrl+Alt+N etc.)
-  useGlobalKeyboardShortcuts({
-    onNewSession: (cwd: string) => handleNewSession(`kb-${Date.now()}`, cwd),
-    activeCwd,
-  });
-
   // Client-built transient SessionInfo (new session / fork) lacks the
   // server-computed projectKey, which the same-project check in
   // handleCwdChange relies on. Hydrate it from the session list so switching
@@ -1196,6 +1190,23 @@ export function AppShell() {
     setRightPanelOpen(true);
     if (isMobile) setSidebarOpen(false);
   }, [terminalTabs, isMobile, selectedSession?.id]);
+
+  const handleToggleTerminal = useCallback(() => {
+    if (!activeCwd || isMobile) return;
+    const toggle = resolveTerminalToggle(terminalTabs, activeCwd, activeFileTabId, rightPanelOpen);
+    if (toggle.action === "hide") {
+      setRightPanelOpen(false);
+      return;
+    }
+    handleOpenTerminal(activeCwd);
+  }, [activeCwd, activeFileTabId, handleOpenTerminal, isMobile, rightPanelOpen, terminalTabs]);
+
+  // Global keyboard shortcuts (handles Esc, Ctrl+Alt+N, Ctrl+J, etc.)
+  useGlobalKeyboardShortcuts({
+    onNewSession: (cwd: string) => handleNewSession(`kb-${Date.now()}`, cwd),
+    onToggleTerminal: isMobile ? undefined : handleToggleTerminal,
+    activeCwd,
+  });
 
   const handleTerminalClosed = (tab: TerminalTab) => {
     const replacement = tab.closing === "restart" ? newTerminalTab(tab.cwd, tab.sessionId) : null;
