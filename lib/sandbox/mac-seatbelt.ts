@@ -28,6 +28,13 @@ const SYSTEM_READ_ROOTS = [
   "/nix",
 ];
 const WRITABLE_DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty"];
+const PTY_IOCTL_RULE = [
+  "(allow file-ioctl",
+  '  (literal "/dev/tty")',
+  '  (literal "/dev/ptmx")',
+  '  (regex #"^/dev/ttys[0-9]+$")',
+  ")",
+].join("\n");
 
 function seatbeltString(value: string): string {
   return JSON.stringify(value);
@@ -71,6 +78,10 @@ export function buildSeatbeltProfile(policy: SandboxPolicy, temporaryRoot: strin
         : `(deny file-write* (literal ${seatbeltString(path)}))`
     )),
     ...WRITABLE_DEVICES.map((device) => `(allow file-write* (literal ${seatbeltString(device)}))`),
+    // zsh and other interactive shells use tcsetpgrp/ioctl on the inherited
+    // slave PTY for job control. Keep this device-scoped instead of allowing
+    // arbitrary file ioctls or granting permission to allocate nested PTYs.
+    PTY_IOCTL_RULE,
     ...(policy.network ? ["(allow network*)"] : []),
   ].join("\n");
 }
