@@ -2,6 +2,7 @@
 
 import { memo, useState, useRef, useEffect, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
+import { ExternalLink } from "./ExternalLink";
 import { MarkdownBody } from "./MarkdownBody";
 import { ImagePreview } from "./ImagePreview";
 import { ThinkingIcon } from "./ThinkingIcon";
@@ -914,15 +915,13 @@ function TextBlock({ block, isStreaming, cwd, onOpenFile }: { block: TextContent
       {citations.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
           {citations.map((citation, index) => (
-            <a
+            <ExternalLink
               key={`${citation.url}-${index}`}
               href={citation.url}
-              target="_blank"
-              rel="noreferrer"
               style={{ fontSize: 11, color: "var(--accent)", textDecoration: "none" }}
             >
               [{index + 1}] {citation.title || citation.url}
-            </a>
+            </ExternalLink>
           ))}
         </div>
       )}
@@ -965,9 +964,9 @@ function HostedToolCallBlock({ block }: { block: HostedToolCallContent }) {
       <div style={{ color: "var(--text-muted)" }}>⌕ {label}</div>
       {detail && (
         url ? (
-          <a href={url} target="_blank" rel="noreferrer" style={{ color: "var(--accent)", overflowWrap: "anywhere" }}>
+          <ExternalLink href={url} style={{ color: "var(--accent)", overflowWrap: "anywhere" }}>
             {detail}
-          </a>
+          </ExternalLink>
         ) : (
           <div style={{ color: "var(--text)", overflowWrap: "anywhere" }}>{detail}</div>
         )
