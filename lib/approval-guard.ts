@@ -387,7 +387,14 @@ export function createApprovalGuardExtension(
           && isResolvedPathWithinRoots(toolPath, sandboxTemporaryRoots(sandboxPolicy))
         ) return undefined;
 
-        if (approval.mode === "full-access" || decision.action === "allow") return undefined;
+        // "Approve for me" treats ordinary reads beyond the workspace as
+        // low-friction discovery. Sensitive paths are classified high-risk
+        // above and still require explicit consent.
+        const autoApprovedExternalRead = approval.mode === "approve-for-me"
+          && decision.action === "ask"
+          && decision.risk === "medium"
+          && decision.reasons.every((reason) => reason === "read outside the workspace");
+        if (approval.mode === "full-access" || decision.action === "allow" || autoApprovedExternalRead) return undefined;
         if (!ctx.hasUI) {
           return {
             block: true,

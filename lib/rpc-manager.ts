@@ -306,6 +306,10 @@ export class AgentSessionWrapper {
     return this.inner.sessionManager.getCwd();
   }
 
+  get approvalMode() {
+    return this.approvalController.mode;
+  }
+
   get streamingMessage() {
     return this.inner.agent.state?.streamingMessage;
   }
@@ -1808,6 +1812,7 @@ const SUBAGENT_CONTROLLER = createSubagentController({
         : {}),
       chatOnly: options?.chatOnly,
       sandboxPolicy: options?.sandboxPolicy,
+      approvalController: options?.approvalController,
       suppressCompletionNotifications: true,
     });
     registerRpcWrapper(wrapper);

@@ -190,7 +190,7 @@ b26bf3ad feat: fork chats into projects
 - [x] 默认端口实例已切换为 My pi 生产服务，并完成 HTTP、launchd 与构建产物检查。
 - [x] `ximo_home_1` 已部署同一版本的生产服务（systemd user service，仅监听 `127.0.0.1:30141`），并通过 SSH tunnel 验证 handshake、Projects/Sessions、Bubblewrap 与 Codex usage。
 - [x] 为远端 systemd 服务配置权限为 `0600` 的专用 proxy environment file；当前为 shell 代理变量快照。
-- [x] 稳定版部署前再次执行依赖审计和完整回归（`npm audit` 0；1156 passed、1 platform skip；TypeScript、ESLint、production E2E passed）。
+- [x] 稳定版部署前再次执行依赖审计和完整回归（`npm audit` 0；1158 passed；TypeScript、ESLint、production E2E passed）。
 - [x] Linux 使用独立预构建 release、systemd 独立部署任务、健康检查及失败自动回滚，避免运行时覆盖 `.next`。
 - [x] 为 Project/Session 分页、分支、Handoff、Side、扩展 UI、设置短窗口及桌面/移动视口增加生产浏览器 E2E。
 - [x] 保持生产服务仅监听 loopback；当前无需 `PI_WEB_PASSWORD`，远程访问使用私有 SSH tunnel。
@@ -205,7 +205,7 @@ b26bf3ad feat: fork chats into projects
 ## 当前验证基线
 
 ```text
-完整测试：1156 passed，1 skipped（macOS-only）
+完整测试：1158 passed
 TypeScript：passed
 ESLint：passed
 生产构建：passed
@@ -222,7 +222,7 @@ Git working tree：clean（写入本文件前）
 http://127.0.0.1:30141
 ```
 
-当前分支与 Linux `ximo_home_1` 正式实例为 `a57ed039`。Linux 实例由 enabled/active 的 systemd user service 管理，仅监听 `127.0.0.1:30141`，并保留 `2651468c` 部署目录用于快速回滚；`Linger=no` 是已知运维选择。macOS 实例继续由 launchd + Safari Web App 管理，使用同一 `my-pi` 发布流程。
+macOS 与 Linux `ximo_home_1` 正式实例均部署当前 `my-pi` 稳定版本。Linux 实例由 enabled/active 的 systemd user service 管理，仅监听 `127.0.0.1:30141`，并保留上一生产部署目录用于快速回滚；`Linger=no` 是已知运维选择。macOS 实例继续由 launchd + Safari Web App 管理，使用同一 `my-pi` 发布流程。
 
 ## 不变原则
 

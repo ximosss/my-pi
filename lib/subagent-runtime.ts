@@ -43,6 +43,7 @@ import { addWorktree, removeWorktree } from "./worktree";
 import { randomUUID } from "node:crypto";
 import { readSessionGoal } from "./session-goal";
 import { createApprovalGuardExtension } from "./approval-guard";
+import { appendSessionApprovalMode, type ApprovalMode, type ApprovalModeController } from "./session-approval";
 import { createProjectCommandBashExtension } from "./project-command-env";
 import { appendSessionSandbox } from "./session-sandbox";
 import { narrowSandboxToWorktree } from "./sandbox/policy";
@@ -54,6 +55,7 @@ interface HostSession {
   readonly sessionFile: string;
   readonly cwd: string;
   readonly sandboxPolicy?: SandboxPolicy;
+  readonly approvalMode: ApprovalMode;
   isAlive(): boolean;
   isRunning(): boolean;
   waitUntilReady(): Promise<void>;
@@ -63,7 +65,7 @@ export interface SubagentRuntimeDependencies {
   getSession(sessionId: string): HostSession | undefined;
   registerSession(
     inner: AgentSessionLike,
-    options?: { exactSystemPrompt?: string; chatOnly?: boolean; sandboxPolicy?: SandboxPolicy },
+    options?: { exactSystemPrompt?: string; chatOnly?: boolean; sandboxPolicy?: SandboxPolicy; approvalController?: ApprovalModeController },
   ): void;
   reopenSession(sessionId: string, sessionFile: string): Promise<HostSession>;
   resolveSessionPath(sessionId: string): Promise<string | null>;
@@ -176,6 +178,7 @@ export function createSubagentController(
       const sandboxPolicy = isolatedWorktree
         ? narrowSandboxToWorktree(parentSandboxPolicy, isolatedWorktree.path)
         : parentSandboxPolicy;
+      const approvalController: ApprovalModeController = { mode: parent.approvalMode };
       const inheritContext = request.inheritContext ?? profile.inheritContext;
       const maxTurns = request.maxTurns ?? profile.maxTurns;
       if (maxTurns !== undefined && (!Number.isFinite(maxTurns) || maxTurns < 0)) {
@@ -224,7 +227,7 @@ export function createSubagentController(
             : {}),
           appendSystemPrompt,
           extensionFactories: [
-            createApprovalGuardExtension(sandboxPolicy),
+            createApprovalGuardExtension(sandboxPolicy, approvalController),
             createProjectCommandBashExtension({
               cwd: childCwd,
               settings: settingsManager,
@@ -275,6 +278,7 @@ export function createSubagentController(
       };
       sessionManager.appendCustomEntry(SUBAGENT_META_TYPE, metadata);
       appendSessionSandbox(sessionManager, "inherit", sandboxPolicy);
+      appendSessionApprovalMode(sessionManager, approvalController.mode);
       sessionManager.appendSessionInfo(metadata.description);
 
       const requestedModel = parseSubagentModel(parentModelRuntime, request.model ?? profile.model);
@@ -294,6 +298,7 @@ export function createSubagentController(
           : {}),
         chatOnly,
         sandboxPolicy,
+        approvalController,
       });
 
       const initialRun: SubagentRunInfo = {
