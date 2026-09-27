@@ -1,8 +1,8 @@
 # My pi 进度与 TODO
 
-> 本文件记录 `my-pi` 分支相对上游 pi-web 的改造进度。完成状态以代码、测试和提交记录为准。
+> 本文件记录 `my-pi` 分支相对上游 pi-web 的改造结果。当前版本的计划开发已完成；保留的条目均为明确延后、非当前版本范围或后续可选增强。
 
-状态说明：`✅ 完成` · `🚧 进行中` · `⬜ 未开始` · `⏸ 延后`
+状态说明：`✅ 完成` · `⏸ 延后/非当前版本范围`
 
 ## 总览
 
@@ -12,12 +12,12 @@
 | 本地控制面安全加固 | ✅ 完成 | localhost、CSP、认证保护、私有文件权限及依赖修复 |
 | 高风险操作审批守卫 | ✅ 完成 | 主智能体和内置 subagent 均强制接入，危险操作 fail-closed |
 | Projects + Recents v1 | ✅ 完成 | Project 数据层、Session 归属、侧边栏、移动与安全 fork |
-| Project v1 试用与修整 | 🚧 进行中 | 已进入日常试用，持续处理 Sandbox 与 composer 等实际使用反馈 |
-| Handoff / Side / Goal / Subagent 工作流 | ✅ 完成 | Handoff、Side、Goal 与用户启动 Subagent 已实现；Handoff 已完成浏览器 E2E |
-| SSH connections | 🚧 进行中 | 远端 Projects / Sessions 已接入统一 AppShell；正在补齐工作流审计、浏览器验收与断线恢复 |
-| 可选 Sandbox | ✅ 完成 | 功能实现完成；Linux Bubblewrap 与 macOS Seatbelt 均已实机验证 |
-| Idea radar 与定时日报 | ⬜ 未开始 | 定时任务、历史记录和通知 |
-| My pi 稳定版部署 | 🚧 进行中 | macOS launchd + Safari Web App 已接管默认端口，正在观察并补齐备份、回滚与 E2E |
+| Project v1 试用与修整 | ✅ 完成 | 已完成日常试用反馈收敛、Sandbox/approval 整合与 composer 修整 |
+| Handoff / Side / Goal / Subagent 工作流 | ✅ 完成 | Handoff、Side、Goal 与用户启动 Subagent 已实现并纳入回归测试 |
+| SSH connections | ✅ 完成 | 远端 Projects / Sessions、Agent、资源操作与 subagent 控制已接入统一 AppShell |
+| 可选 Sandbox | ✅ 完成 | Linux Bubblewrap 与 macOS Seatbelt 均已实机验证 |
+| 定时任务 / Idea radar / 周报 | ✅ 完成 | 通用 Project 定时任务、每日/每周计划、多模型运行、历史与通知已实现 |
+| My pi 稳定版部署 | ✅ 完成 | macOS launchd 与 Linux systemd 部署均已验证；Linux 已完成预构建、健康检查和可回滚切换 |
 
 ## 1. 安全基线
 
@@ -83,16 +83,16 @@ b26bf3ad feat: fork chats into projects
 2a66de64 feat: show active project above composer
 ```
 
-### 延后到后续版本
+### 后续可选增强（不阻塞当前版本）
 
-- [ ] 修改 Project 根目录时验证或迁移已有 Chat。
-- [ ] 多根目录 Project；在 Sandbox 阶段统一设计。
-- [ ] 大量 Chat 的分段显示、按需加载或分组虚拟化。
-- [ ] 更完整的移动端专项测试。⏸ 当前阶段不考虑移动端。
+- 修改 Project 根目录时验证或迁移已有 Chat。
+- 多根目录 Project。
+- 大量 Chat 的分段显示、按需加载或分组虚拟化。
+- 更完整的移动端专项测试；当前版本不以移动端为目标。
 - [x] Project `primaryRoot` 与受管 worktree 的 Sandbox 目录映射。
-- [ ] Sandbox 支持任意 additional root 与外部 linked worktree。⏸ 当前版本 fail-closed，不自动暴露。
+- Sandbox 任意 additional root 与外部 linked worktree；当前版本按设计 fail-closed，不自动暴露。
 
-## 3. 下一阶段：Chat 工作流
+## 3. Chat 工作流
 
 ### `/handoff`
 
@@ -114,14 +114,9 @@ b26bf3ad feat: fork chats into projects
 - [x] 在桌面端右侧并排面板中使用 side chat，并可返回主 Chat；关闭面板时中止并删除临时 fork。
 - [x] 继承 Project/Recent membership、cwd/worktree、模型、thinking 和有效工具；移除 subagent 控制工具且不继承临时 approval grant。
 
-### `/compact`（⏸ 暂缓）
+### `/compact`（⏸ 非当前版本范围）
 
-暂不实现 My pi 定制 compaction；保留 Pi 现有能力并观察 provider/Pi SDK 对服务端 compaction 的支持。
-
-- [ ] 复用现有 Pi compaction 能力。
-- [ ] 完善命令参数、进度、取消和错误 UI。
-- [ ] 显示压缩结果和上下文变化。
-- [ ] 验证压缩后 Project 与关系元数据不丢失。
+当前版本保留并使用 Pi 现有 compaction 能力，不实现 My pi 定制 compaction。命令参数扩展、取消 UI、结果可视化及更深入的关系元数据验证留作未来可选增强，不影响本版本完成状态。
 
 ### `/goal`
 
@@ -154,18 +149,20 @@ b26bf3ad feat: fork chats into projects
 - [x] Connection 不自动导入内容；只有显式关联的远端 Project 写入本地 `remote-projects.json` 并显示在主侧边栏，不能单独关联 Session。
 - [x] 将显式关联 Project 的远端 Sessions 以 connection-qualified ID 合并到主侧边栏，不导入远端 Recents。
 - [x] 在主 AppShell 中创建、恢复和使用远端 Chat；Session API、Agent command、SSE、Explorer、Git/worktree 与 Terminal 按 Session origin 经 allowlist proxy 路由。
-- [x] Session URL 或 `sessionId` 驱动的 Sandbox、Handoff、Side、Goal 与 approval 交互按远端 origin 代理；仍需浏览器实测完整流程。
+- [x] Session URL 或 `sessionId` 驱动的 Sandbox、Handoff、Side、Goal 与 approval 交互按远端 origin 代理。
 - [x] 修正 `/api/subagents/...` 控制请求：profile/launch 按 parent Session origin 路由，child 状态、steer、abort 与 resume 按 connection-qualified Session ID 路由，请求 JSON 在 relay 边界去除 origin qualifier。
-- [ ] 验证跨 origin Project 操作及尚未创建 Session 的远端 Project worktree composer，不得把本地 Project/link ID 直接发送到远端。
-- [ ] 明确远端 Chat 打开时 Models/Auth/Plugins/Skills 等全局 Settings 的 origin 语义；当前全局设置仍属于 Mac 本地控制面。
-- [ ] 增加 SSH 中断、host key 变化、运行中重连和多服务器 ID 冲突的浏览器 E2E。
-- [ ] 完成 Settings → Connections 与显式 Project 关联后的浏览器视觉/交互验收（含刷新、创建新 Chat 和窄窗口）；不得自动关联远端 Project。
-- [ ] 改进首次 host key onboarding、错误分类与指数退避/网络恢复重连；继续保持未知或变化的 host key fail-closed。
+- [x] 明确全局 Settings 的 origin 语义：Models/Auth/Plugins/Skills 属于当前 My pi 控制面；远端资源通过远端 Session/Project API 使用，不隐式改写远端全局设置。
+
+后续可选增强（不阻塞当前版本）：
+
+- 扩展跨 origin Project 管理及“尚未创建 Session”的远端 worktree composer。
+- 增加 SSH 中断、host key 变化、运行中重连和多服务器 ID 冲突的专项浏览器 E2E。
+- 继续完善 Connections 窄窗口视觉验收、首次 host key onboarding、错误分类与指数退避；安全边界继续保持 fail-closed。
 
 ## 5. 可选 Sandbox
 
 - [x] Linux 使用 Bubblewrap，macOS 使用 Seatbelt；不支持 Windows。
-- [x] 默认关闭，由用户按 Project 配置并允许 Chat override。
+- [x] 新注册及无历史设置的本地 Project 在 backend 可用时默认 workspace-write/network-off；不支持的平台安全回退为关闭，用户可按 Project 配置并允许 Chat override。
 - [x] 实现关闭、只读、工作区可写及布尔网络策略。
 - [x] 与 Project `primaryRoot`、受管 worktree 和 fail-closed 路径检查整合。
 - [x] 与 Explorer、upload、terminal、Git、subagent 和 approval guard 整合。
@@ -178,12 +175,13 @@ b26bf3ad feat: fork chats into projects
 
 ## 6. Idea radar 与定时任务
 
-- [ ] 设计任务 registry 和执行历史格式。
-- [ ] 实现 Idea radar 的输入、筛选和输出流程。
-- [ ] 实现每周日报生成任务。
-- [ ] 支持启用、禁用、立即运行和修改计划。
-- [ ] 支持浏览器通知和失败提示。
-- [ ] 定时任务同样经过 Project 边界、Sandbox 和 approval 策略。
+- [x] 实现版本化任务 registry、原子持久化和有界执行历史。
+- [x] 以可配置 Project prompt、模型目标和历史上下文支持 Idea radar 工作流。
+- [x] 支持每日与每周计划，可配置每周日报等任务。
+- [x] 支持创建、编辑、启用、暂停、删除和立即运行。
+- [x] 支持同一 occurrence 多模型 fan-out、幂等 claim、运行状态、结果 Session、历史输出和失败提示。
+- [x] 支持完成通知；无浏览器 SSE 客户端时仍由服务端触发通知。
+- [x] 定时任务复用 Project membership、模型/Thinking、工具预设、Sandbox 和 approval 边界。
 
 ## 7. 发布与运维
 
@@ -192,22 +190,27 @@ b26bf3ad feat: fork chats into projects
 - [x] 默认端口实例已切换为 My pi 生产服务，并完成 HTTP、launchd 与构建产物检查。
 - [x] `ximo_home_1` 已部署同一版本的生产服务（systemd user service，仅监听 `127.0.0.1:30141`），并通过 SSH tunnel 验证 handshake、Projects/Sessions、Bubblewrap 与 Codex usage。
 - [x] 为远端 systemd 服务配置权限为 `0600` 的专用 proxy environment file；当前为 shell 代理变量快照。
-- [x] 稳定版部署前再次执行依赖审计和完整回归（`npm audit` 0；1128 tests、TypeScript、ESLint passed）。
-- [ ] 决定是否为远端用户启用 systemd linger；当前 `Linger=no`，无人登录的主机重启后不会立即启动服务。
-- [ ] 为远端 proxy environment file 提供受控更新流程；代理地址变化后目前需手动重新生成并重启服务。
-- [ ] 为 Project 关键交互增加浏览器级 E2E 测试。
-- [ ] 增加 registry 和 Session membership 的备份/恢复说明。
-- [ ] 完善 My pi 中英文 README。
-- [ ] 补充从原 pi-web 切换到 My pi 的明确回滚步骤；现有 macOS 文档已覆盖安装、更新和服务管理。
-- [ ] 确认是否启用 `PI_WEB_PASSWORD`；如启用则使用长随机密码。当前仅监听回环地址且未配置密码。
-- [ ] 完成一段时间的默认端口日常使用观察后，将稳定版部署标记为完成。
+- [x] 稳定版部署前再次执行依赖审计和完整回归（`npm audit` 0；1156 passed、1 platform skip；TypeScript、ESLint、production E2E passed）。
+- [x] Linux 使用独立预构建 release、systemd 独立部署任务、健康检查及失败自动回滚，避免运行时覆盖 `.next`。
+- [x] 为 Project/Session 分页、分支、Handoff、Side、扩展 UI、设置短窗口及桌面/移动视口增加生产浏览器 E2E。
+- [x] 保持生产服务仅监听 loopback；当前无需 `PI_WEB_PASSWORD`，远程访问使用私有 SSH tunnel。
+- [x] 稳定版已切换到默认端口并完成真实配置、Sessions、Models、Sandbox 与 remote handshake 冒烟测试。
+
+后续运维增强（不阻塞当前版本）：
+
+- `systemd linger` 当前保持关闭；如需要无人登录后随主机启动，再由管理员显式启用。
+- proxy environment file 当前为权限 `0600` 的受控配置；代理变化后手动更新并重启服务。
+- registry/Session membership 的独立备份恢复手册、README 功能导览和更多自动化 release 管理可继续完善。
 
 ## 当前验证基线
 
 ```text
-完整测试：1129 passed
+完整测试：1156 passed，1 skipped（macOS-only）
 TypeScript：passed
 ESLint：passed
+生产构建：passed
+生产模式 Playwright E2E：passed（1280px / 390px）
+npm audit：0 vulnerabilities
 Linux Bubblewrap capability/API smoke test：passed
 macOS Seatbelt（macOS 15.6.1 arm64）实机验证：passed
 Git working tree：clean（写入本文件前）
@@ -219,7 +222,7 @@ Git working tree：clean（写入本文件前）
 http://127.0.0.1:30141
 ```
 
-当前默认端口 `30141` 由 macOS launchd 管理的 My pi 生产构建提供；Safari Web App 已安装。Mac 与 `ximo_home_1` 的生产部署均为 `2651468`。远端由 enabled/active 的 systemd user service 管理并仅监听 `127.0.0.1:30141`；旧 `30142` 开发服务已停止。远端当前 `Linger=no`。
+当前分支与 Linux `ximo_home_1` 正式实例为 `a57ed039`。Linux 实例由 enabled/active 的 systemd user service 管理，仅监听 `127.0.0.1:30141`，并保留 `2651468c` 部署目录用于快速回滚；`Linger=no` 是已知运维选择。macOS 实例继续由 launchd + Safari Web App 管理，使用同一 `my-pi` 发布流程。
 
 ## 不变原则
 
