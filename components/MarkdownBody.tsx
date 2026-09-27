@@ -51,6 +51,13 @@ export function MarkdownBody({ children, className, isStreaming, cwd, onOpenFile
     a({ href, children, ...props }) {
       // `node` is react-markdown metadata, not a DOM attribute.
       delete props.node;
+      // A streaming response can insert or move a link underneath the pointer.
+      // Safari Web Apps may treat the pending pointer/press as activation and
+      // open a scope-less child window. Keep links inert until the message has
+      // settled so only a deliberate click can navigate.
+      if (isStreaming) {
+        return <span className={props.className}>{children}</span>;
+      }
       const filePath = onOpenFile ? resolveLocalFileHref(href, cwd) : null;
       const openFile = onOpenFile;
       if (!filePath || !openFile) {

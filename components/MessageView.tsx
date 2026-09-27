@@ -902,7 +902,7 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDur
     return <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} onSubagentAction={onSubagentAction} />;
   }
   if (block.type === "hostedToolCall") {
-    return <HostedToolCallBlock block={block as HostedToolCallContent} />;
+    return <HostedToolCallBlock block={block as HostedToolCallContent} isStreaming={isStreaming} />;
   }
   return null;
 }
@@ -914,22 +914,24 @@ function TextBlock({ block, isStreaming, cwd, onOpenFile }: { block: TextContent
       <SafeMarkdownBody isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile}>{block.text}</SafeMarkdownBody>
       {citations.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-          {citations.map((citation, index) => (
-            <ExternalLink
-              key={`${citation.url}-${index}`}
-              href={citation.url}
-              style={{ fontSize: 11, color: "var(--accent)", textDecoration: "none" }}
-            >
-              [{index + 1}] {citation.title || citation.url}
-            </ExternalLink>
-          ))}
+          {citations.map((citation, index) => {
+            const label = `[${index + 1}] ${citation.title || citation.url}`;
+            const style = { fontSize: 11, color: "var(--accent)", textDecoration: "none" };
+            return isStreaming ? (
+              <span key={`${citation.url}-${index}`} style={style}>{label}</span>
+            ) : (
+              <ExternalLink key={`${citation.url}-${index}`} href={citation.url} style={style}>
+                {label}
+              </ExternalLink>
+            );
+          })}
         </div>
       )}
     </>
   );
 }
 
-function HostedToolCallBlock({ block }: { block: HostedToolCallContent }) {
+function HostedToolCallBlock({ block, isStreaming }: { block: HostedToolCallContent; isStreaming?: boolean }) {
   const action = block.action;
   let label = "Searching the web";
   let detail: string | undefined;
@@ -963,7 +965,7 @@ function HostedToolCallBlock({ block }: { block: HostedToolCallContent }) {
     }}>
       <div style={{ color: "var(--text-muted)" }}>⌕ {label}</div>
       {detail && (
-        url ? (
+        url && !isStreaming ? (
           <ExternalLink href={url} style={{ color: "var(--accent)", overflowWrap: "anywhere" }}>
             {detail}
           </ExternalLink>
