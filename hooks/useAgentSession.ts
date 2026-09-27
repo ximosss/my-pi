@@ -13,6 +13,7 @@ import type {
   UserMessage,
 } from "@/lib/types";
 import { isBlockingExtensionUiRequest } from "@/lib/browser-notifications";
+import { reportClientDiagnostic } from "@/lib/client-diagnostics";
 import { normalizeToolCalls } from "@/lib/normalize";
 import { isPromptRejectedError, sendAgentCommand } from "@/lib/agent-client";
 import { clearDraft, rekeyDraft, restoreDraftSubmission } from "@/lib/draft-store";
@@ -1207,6 +1208,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         break;
       }
       case "agent_start":
+        reportClientDiagnostic("agent_start", { sessionId: sessionIdRef.current });
         cancelEventStreamGrace();
         sdkAgentActiveRef.current = true;
         agentRunningRef.current = true;
@@ -1301,6 +1303,19 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         } else {
           const delta = event.assistantMessageEvent as ClientAssistantMessageEvent | undefined;
           if (delta) {
+            if (delta.type === "hostedtool_start" || delta.type === "hostedtool_end") {
+              reportClientDiagnostic(delta.type, {
+                sessionId: sessionIdRef.current,
+                contentIndex: delta.contentIndex,
+                ...(delta.type === "hostedtool_end"
+                  ? {
+                      hostedToolName: delta.hostedToolCall.name,
+                      hostedToolStatus: delta.hostedToolCall.status,
+                      hostedActionType: delta.hostedToolCall.action?.type,
+                    }
+                  : {}),
+              });
+            }
             dispatch({ type: "delta", event: delta });
             if (delta.type !== "toolcall_start" && delta.type !== "toolcall_delta") {
               setAgentPhase(null);
@@ -1320,6 +1335,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         break;
       }
       case "message_end": {
+        reportClientDiagnostic("message_end", { sessionId: sessionIdRef.current });
         // Same late-event guard: after reconcile finished this run,
         // loadSession already loaded this message from the session file —
         // appending it again would duplicate it.
