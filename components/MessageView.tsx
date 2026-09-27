@@ -28,6 +28,7 @@ import type {
   ImageContent,
   ToolCallContent,
   ThinkingContent,
+  HostedToolCallContent,
 } from "@/lib/types";
 
 // CJK chars ~1 token each (GLM/DeepSeek/GPT-o200k); other chars ~4 chars/token.
@@ -899,11 +900,80 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDur
     const duration = toolCallDurations?.get(tc.toolCallId);
     return <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} onSubagentAction={onSubagentAction} />;
   }
+  if (block.type === "hostedToolCall") {
+    return <HostedToolCallBlock block={block as HostedToolCallContent} />;
+  }
   return null;
 }
 
 function TextBlock({ block, isStreaming, cwd, onOpenFile }: { block: TextContent; isStreaming?: boolean; cwd?: string; onOpenFile?: (filePath: string) => void }) {
-  return <SafeMarkdownBody isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile}>{block.text}</SafeMarkdownBody>;
+  const citations = (block.annotations ?? []).filter((annotation) => annotation.type === "url_citation" && annotation.url);
+  return (
+    <>
+      <SafeMarkdownBody isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile}>{block.text}</SafeMarkdownBody>
+      {citations.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+          {citations.map((citation, index) => (
+            <a
+              key={`${citation.url}-${index}`}
+              href={citation.url}
+              target="_blank"
+              rel="noreferrer"
+              style={{ fontSize: 11, color: "var(--accent)", textDecoration: "none" }}
+            >
+              [{index + 1}] {citation.title || citation.url}
+            </a>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function HostedToolCallBlock({ block }: { block: HostedToolCallContent }) {
+  const action = block.action;
+  let label = "Searching the web";
+  let detail: string | undefined;
+  let url: string | undefined;
+
+  if (action?.type === "search") {
+    label = "Searched the web";
+    detail = typeof action.query === "string"
+      ? action.query
+      : (Array.isArray(action.queries) ? action.queries.filter((query): query is string => typeof query === "string").join(", ") : undefined);
+  } else if (action?.type === "open_page") {
+    label = "Opened web page";
+    url = typeof action.url === "string" ? action.url : undefined;
+    detail = url;
+  } else if (action?.type === "find_in_page") {
+    label = "Searched within page";
+    url = typeof action.url === "string" ? action.url : undefined;
+    detail = typeof action.pattern === "string" ? action.pattern : undefined;
+  }
+
+  return (
+    <div style={{
+      margin: "4px 0",
+      padding: "7px 10px",
+      border: "1px solid var(--border)",
+      borderRadius: 6,
+      background: "var(--tool-bg)",
+      fontFamily: "var(--font-mono)",
+      fontSize: 12,
+      lineHeight: 1.45,
+    }}>
+      <div style={{ color: "var(--text-muted)" }}>⌕ {label}</div>
+      {detail && (
+        url ? (
+          <a href={url} target="_blank" rel="noreferrer" style={{ color: "var(--accent)", overflowWrap: "anywhere" }}>
+            {detail}
+          </a>
+        ) : (
+          <div style={{ color: "var(--text)", overflowWrap: "anywhere" }}>{detail}</div>
+        )
+      )}
+    </div>
+  );
 }
 
 export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {

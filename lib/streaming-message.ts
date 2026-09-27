@@ -63,6 +63,7 @@ function applyDelta(
         ...(current?.type === "text" ? current : {}),
         type: "text",
         text: event.content,
+        ...(event.annotations === undefined ? {} : { annotations: event.annotations }),
       }));
     case "thinking_start":
       return updateContentBlock(state, event.contentIndex, (current) => (
@@ -79,6 +80,21 @@ function applyDelta(
         ...(current?.type === "thinking" ? current : {}),
         type: "thinking",
         thinking: event.content,
+      }));
+    case "hostedtool_start":
+      return updateContentBlock(state, event.contentIndex, (current) => (
+        current?.type === "hostedToolCall"
+          ? current
+          : { type: "hostedToolCall", id: "", name: "web_search", status: "in_progress" }
+      ));
+    case "hostedtool_end":
+      return updateContentBlock(state, event.contentIndex, () => ({
+        type: "hostedToolCall",
+        id: event.hostedToolCall.id,
+        name: event.hostedToolCall.name,
+        status: event.hostedToolCall.status,
+        action: event.hostedToolCall.action,
+        rawItem: event.hostedToolCall.rawItem,
       }));
     case "toolcall_start":
       return updateContentBlock(state, event.contentIndex, (current) => {

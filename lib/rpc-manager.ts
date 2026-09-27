@@ -6,6 +6,7 @@ import { existsSync, realpathSync, writeFileSync } from "fs";
 import { resolve } from "path";
 import { createApprovalGuardExtension } from "./approval-guard";
 import { generateApprovalExplanation } from "./approval-explanation";
+import { createCodexWebSearchExtension } from "./codex-web-search-extension";
 import { validateAgentImages } from "./image-attachments";
 import { invalidateModelsCache } from "./models-cache";
 import { resolveVisibleModels, selectInitialModelScope } from "./model-scope";
@@ -2353,6 +2354,7 @@ export async function startRpcSession(
         : {
             extensionFactories: [
               createApprovalGuardExtension(resolvedSandbox.policy, approvalController, explainApproval),
+              createCodexWebSearchExtension(),
               createProjectCommandBashExtension({
                 cwd: sessionCwd,
                 settings: settingsManager,

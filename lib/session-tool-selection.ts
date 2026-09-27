@@ -1,5 +1,5 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
-import { PRESET_FULL } from "./tool-presets";
+import { HOSTED_TOOL_NAMES, PRESET_FULL } from "./tool-presets";
 import type { SessionEntry } from "./types";
 
 export const TOOL_SELECTION_TYPE = "pi-web:tool-selection";
@@ -9,7 +9,7 @@ export interface SessionToolSelectionData {
   tools: string[];
 }
 
-const BUILTIN_TOOL_NAMES = new Set(PRESET_FULL);
+const BUILTIN_TOOL_NAMES = new Set([...PRESET_FULL, ...HOSTED_TOOL_NAMES]);
 
 function parseToolSelectionData(data: unknown): string[] | undefined {
   if (typeof data !== "object" || data === null || Array.isArray(data)) return undefined;
@@ -36,7 +36,7 @@ export function readSessionToolSelection(entries: readonly SessionEntry[]): stri
 export function validateSessionToolSelection(tools: unknown): string[] {
   const parsed = parseToolSelectionData({ version: 1, tools });
   if (parsed === undefined) {
-    throw new Error("toolNames must contain only built-in tool names");
+    throw new Error("toolNames must contain only supported first-party tool names");
   }
   return parsed;
 }

@@ -19,6 +19,14 @@ export interface SessionEntryBase {
 export interface TextContent {
   type: "text";
   text: string;
+  annotations?: Array<{
+    type?: string;
+    url?: string;
+    title?: string;
+    start_index?: number;
+    end_index?: number;
+    [key: string]: unknown;
+  }>;
 }
 
 export interface ImageContent {
@@ -47,7 +55,23 @@ export interface ToolCallContent {
   rawInput?: string;
 }
 
-export type AssistantContentBlock = TextContent | ImageContent | ThinkingContent | ToolCallContent;
+export type WebSearchAction =
+  | { type: "search"; query?: string; queries?: string[] }
+  | { type: "open_page"; url: string }
+  | { type: "find_in_page"; url: string; pattern: string }
+  | { type: string; [key: string]: unknown };
+
+/** A provider-executed tool call; unlike ToolCallContent it has no local tool result. */
+export interface HostedToolCallContent {
+  type: "hostedToolCall";
+  id: string;
+  name: string;
+  status?: string;
+  action?: WebSearchAction;
+  rawItem?: Record<string, unknown>;
+}
+
+export type AssistantContentBlock = TextContent | ImageContent | ThinkingContent | ToolCallContent | HostedToolCallContent;
 
 export interface UserMessage {
   role: "user";

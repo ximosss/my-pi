@@ -25,10 +25,11 @@
     "!.next/**/*.js.map",
     "public",
     "next.config.ts",
+    "patches",
     "package.json"
   ],
   "scripts": {
-    "postinstall": "node bin/prepare-terminal.js",
+    "postinstall": "patch-package && node bin/prepare-terminal.js",
     "dev": "NEXT_TELEMETRY_DISABLED=1 next dev -H 127.0.0.1 -p 30141",
     "dev:lan": "NEXT_TELEMETRY_DISABLED=1 next dev -H 0.0.0.0 -p 30141",
     "build": "NEXT_TELEMETRY_DISABLED=1 next build --webpack",
@@ -51,6 +52,7 @@
     "js-yaml": "^5.2.3",
     "next": "16.3.5",
     "node-pty": "1.2.0-beta.15",
+    "patch-package": "^8.0.1",
     "proper-lockfile": "4.1.2",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",

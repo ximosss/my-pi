@@ -14,7 +14,9 @@ export const PRESET_READ_ONLY: string[] = ["read", "grep", "find", "ls"];
 export const PRESET_DEFAULT: string[] = ["read", "bash", "edit", "write"];
 export const PRESET_FULL: string[] = ["bash", "read", "edit", "write", "grep", "find", "ls"];
 
-const BUILTIN_TOOL_NAMES = new Set([...PRESET_FULL, "powershell"]);
+export const HOSTED_TOOL_NAMES: string[] = ["web_search"];
+
+const BUILTIN_TOOL_NAMES = new Set([...PRESET_FULL, "powershell", ...HOSTED_TOOL_NAMES]);
 
 export function isToolPreset(value: unknown): value is ToolPreset {
   return typeof value === "string" && (TOOL_PRESET_VALUES as readonly string[]).includes(value);
@@ -30,7 +32,7 @@ export function getPresetFromToolNames(toolNames: readonly string[]): ToolPreset
 
   const active = toolNames
     .map((name) => name === "powershell" ? "bash" : name)
-    .filter((name) => BUILTIN_TOOL_NAMES.has(name))
+    .filter((name) => BUILTIN_TOOL_NAMES.has(name) && !HOSTED_TOOL_NAMES.includes(name))
     .sort()
     .join(",");
 
@@ -42,7 +44,7 @@ export function getPresetFromToolNames(toolNames: readonly string[]): ToolPreset
 
 export function getToolNamesForPreset(preset: ToolPreset): string[] {
   if (preset === "none") return [...PRESET_NONE];
-  if (preset === "read-only") return [...PRESET_READ_ONLY];
-  if (preset === "full") return [...PRESET_FULL];
-  return [...PRESET_DEFAULT];
+  if (preset === "read-only") return [...PRESET_READ_ONLY, ...HOSTED_TOOL_NAMES];
+  if (preset === "full") return [...PRESET_FULL, ...HOSTED_TOOL_NAMES];
+  return [...PRESET_DEFAULT, ...HOSTED_TOOL_NAMES];
 }
