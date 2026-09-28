@@ -15,7 +15,11 @@ export const PRESET_DEFAULT: string[] = ["read", "bash", "edit", "write"];
 export const PRESET_FULL: string[] = ["bash", "read", "edit", "write", "grep", "find", "ls"];
 
 export const CODEX_HOSTED_WEB_SEARCH_MARKER = "__pi_web_codex_hosted_search";
-export const HOSTED_TOOL_NAMES: string[] = [CODEX_HOSTED_WEB_SEARCH_MARKER];
+export const CODEX_HOSTED_IMAGE_GENERATION_MARKER = "__pi_web_codex_hosted_image_generation";
+export const HOSTED_TOOL_NAMES: string[] = [
+  CODEX_HOSTED_WEB_SEARCH_MARKER,
+  CODEX_HOSTED_IMAGE_GENERATION_MARKER,
+];
 
 const BUILTIN_TOOL_NAMES = new Set([...PRESET_FULL, "powershell", ...HOSTED_TOOL_NAMES]);
 

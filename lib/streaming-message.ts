@@ -85,7 +85,12 @@ function applyDelta(
       return updateContentBlock(state, event.contentIndex, (current) => (
         current?.type === "hostedToolCall"
           ? current
-          : { type: "hostedToolCall", id: "", name: "web_search", status: "in_progress" }
+          : {
+              type: "hostedToolCall",
+              id: "",
+              name: event.hostedToolName ?? "web_search",
+              status: "in_progress",
+            }
       ));
     case "hostedtool_end":
       return updateContentBlock(state, event.contentIndex, () => ({

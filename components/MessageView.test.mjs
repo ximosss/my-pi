@@ -147,6 +147,32 @@ test("renders a streamed content block after a temporary index gap", () => {
   assert.match(html, /Searching the web/);
 });
 
+test("renders a completed hosted image generation result", () => {
+  const html = renderMessage({
+    role: "assistant",
+    provider: "openai-codex",
+    model: "gpt-test",
+    content: [{
+      type: "hostedToolCall",
+      id: "ig-1",
+      name: "image_generation",
+      status: "completed",
+      rawItem: {
+        type: "image_generation_call",
+        id: "ig-1",
+        status: "completed",
+        revised_prompt: "A small orange robot",
+        result: "YWJj",
+      },
+    }],
+  });
+
+  assert.match(html, /Generated image/);
+  assert.match(html, /A small orange robot/);
+  assert.match(html, /<img[^>]+src="data:image\/png;base64,YWJj"/);
+  assert.match(html, /download="generated-ig-1.png"/);
+});
+
 test("renders subagents as live summary cards with session controls", () => {
   const block = {
     type: "toolCall",

@@ -13,11 +13,13 @@ type JsonMessageUpdateEvent = Extract<
 type JsonAssistantMessageEvent = JsonMessageUpdateEvent["assistantMessageEvent"];
 type JsonToolCallStartEvent = Extract<JsonAssistantMessageEvent, { type: "toolcall_start" }>;
 type JsonToolCallDeltaEvent = Extract<JsonAssistantMessageEvent, { type: "toolcall_delta" }>;
+type JsonHostedToolStartEvent = Extract<JsonAssistantMessageEvent, { type: "hostedtool_start" }>;
 
 export type ClientAssistantMessageEvent =
-  | Exclude<JsonAssistantMessageEvent, { type: "toolcall_start" | "toolcall_delta" }>
+  | Exclude<JsonAssistantMessageEvent, { type: "toolcall_start" | "toolcall_delta" | "hostedtool_start" }>
   | (JsonToolCallStartEvent & { id?: string; toolName?: string })
-  | (JsonToolCallDeltaEvent & { id?: string; toolName?: string });
+  | (JsonToolCallDeltaEvent & { id?: string; toolName?: string })
+  | (JsonHostedToolStartEvent & { hostedToolName?: string });
 
 export type ClientMessageUpdateEvent = Omit<JsonMessageUpdateEvent, "assistantMessageEvent"> & {
   assistantMessageEvent: ClientAssistantMessageEvent;
@@ -54,6 +56,19 @@ function toolCallMetadata(
   return id !== null && toolName !== null ? { id, toolName } : null;
 }
 
+function hostedToolMetadata(
+  event: Record<string, unknown>,
+): { hostedToolName: string } | null {
+  if (event.type !== "hostedtool_start" || !isObject(event.partial)) return null;
+  const content = event.partial.content;
+  const contentIndex = event.contentIndex;
+  if (!Array.isArray(content) || typeof contentIndex !== "number") return null;
+
+  const block = content[contentIndex];
+  if (!isObject(block) || block.type !== "hostedToolCall" || typeof block.name !== "string") return null;
+  return { hostedToolName: block.name };
+}
+
 /** Apply pi-web's event filters plus Pi 0.84's message_update projection. */
 export function toClientAgentEvent(
   event: AgentEventLike,
@@ -75,7 +90,8 @@ export function toClientAgentEvent(
       } as ClientMessageUpdateEvent;
     }
 
-    const metadata = toolCallMetadata(assistantMessageEvent as Record<string, unknown>);
+    const record = assistantMessageEvent as Record<string, unknown>;
+    const metadata = toolCallMetadata(record) ?? hostedToolMetadata(record);
     const { partial: _partial, ...deltaEvent } = assistantMessageEvent;
     void _partial;
     return {

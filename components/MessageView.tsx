@@ -931,6 +931,10 @@ function TextBlock({ block, isStreaming, cwd, onOpenFile }: { block: TextContent
 }
 
 function HostedToolCallBlock({ block }: { block: HostedToolCallContent }) {
+  if (block.name === "image_generation") {
+    return <HostedImageGenerationBlock block={block} />;
+  }
+
   const action = block.action;
   let label = "Searching the web";
   let detail: string | undefined;
@@ -971,6 +975,76 @@ function HostedToolCallBlock({ block }: { block: HostedToolCallContent }) {
         ) : (
           <div style={{ color: "var(--text)", overflowWrap: "anywhere" }}>{detail}</div>
         )
+      )}
+    </div>
+  );
+}
+
+function HostedImageGenerationBlock({ block }: { block: HostedToolCallContent }) {
+  const rawItem = block.rawItem;
+  const result = typeof rawItem?.result === "string" && rawItem.result.length > 0
+    ? rawItem.result
+    : null;
+  const revisedPrompt = typeof rawItem?.revised_prompt === "string"
+    ? rawItem.revised_prompt
+    : null;
+  const imageSrc = result ? `data:image/png;base64,${result}` : null;
+  const failed = block.status === "failed";
+  const label = failed
+    ? "Image generation failed"
+    : imageSrc
+      ? "Generated image"
+      : "Generating image";
+
+  return (
+    <div style={{
+      margin: "4px 0",
+      padding: "8px 10px",
+      border: "1px solid var(--border)",
+      borderRadius: 6,
+      background: "var(--tool-bg)",
+      fontSize: 12,
+      lineHeight: 1.45,
+    }}>
+      <div style={{ color: failed ? "#ef4444" : "var(--text-muted)", fontFamily: "var(--font-mono)" }}>
+        ◫ {label}
+      </div>
+      {revisedPrompt && (
+        <div style={{ marginTop: 5, color: "var(--text)", whiteSpace: "pre-wrap" }}>
+          {revisedPrompt}
+        </div>
+      )}
+      {imageSrc && (
+        <div style={{ marginTop: 8 }}>
+          <ImagePreview src={imageSrc} alt={revisedPrompt ?? "Generated image"}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={imageSrc}
+              alt={revisedPrompt ?? "Generated image"}
+              loading="lazy"
+              style={{
+                display: "block",
+                maxWidth: "min(100%, 640px)",
+                maxHeight: 640,
+                borderRadius: 6,
+                objectFit: "contain",
+              }}
+            />
+          </ImagePreview>
+          <a
+            href={imageSrc}
+            download={`generated-${block.id || "image"}.png`}
+            style={{
+              display: "inline-block",
+              marginTop: 6,
+              color: "var(--accent)",
+              fontSize: 11,
+              textDecoration: "none",
+            }}
+          >
+            Download PNG
+          </a>
+        </div>
       )}
     </div>
   );

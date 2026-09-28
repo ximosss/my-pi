@@ -1,5 +1,10 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
-import { CODEX_HOSTED_WEB_SEARCH_MARKER, HOSTED_TOOL_NAMES, PRESET_FULL } from "./tool-presets";
+import {
+  CODEX_HOSTED_IMAGE_GENERATION_MARKER,
+  CODEX_HOSTED_WEB_SEARCH_MARKER,
+  HOSTED_TOOL_NAMES,
+  PRESET_FULL,
+} from "./tool-presets";
 import type { SessionEntry } from "./types";
 
 export const TOOL_SELECTION_TYPE = "pi-web:tool-selection";
@@ -10,11 +15,13 @@ export interface SessionToolSelectionData {
 }
 
 const LEGACY_CODEX_HOSTED_WEB_SEARCH_NAME = "web_search";
+const LEGACY_CODEX_HOSTED_IMAGE_GENERATION_NAME = "image_generation";
 const BUILTIN_TOOL_NAMES = new Set([...PRESET_FULL, ...HOSTED_TOOL_NAMES]);
 
 function normalizeFirstPartyToolName(tool: unknown): string | undefined {
   if (typeof tool !== "string") return undefined;
   if (tool === LEGACY_CODEX_HOSTED_WEB_SEARCH_NAME) return CODEX_HOSTED_WEB_SEARCH_MARKER;
+  if (tool === LEGACY_CODEX_HOSTED_IMAGE_GENERATION_NAME) return CODEX_HOSTED_IMAGE_GENERATION_MARKER;
   return BUILTIN_TOOL_NAMES.has(tool) ? tool : undefined;
 }
 
