@@ -1,7 +1,8 @@
 import type { ExtensionAPI, InlineExtension } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { CODEX_HOSTED_WEB_SEARCH_MARKER } from "./tool-presets";
 
-const TOOL_NAME = "web_search";
+const HOSTED_TOOL_NAME = "web_search";
 
 export type CodexWebSearchMode = "disabled" | "cached" | "indexed" | "live";
 
@@ -14,8 +15,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isWebSearchFunctionTool(value: unknown): boolean {
-  return isRecord(value) && value.type === "function" && value.name === TOOL_NAME;
+function isWebSearchMarkerTool(value: unknown): boolean {
+  return isRecord(value)
+    && value.type === "function"
+    && value.name === CODEX_HOSTED_WEB_SEARCH_MARKER;
+}
+
+export function supportsCodexHostedWebSearch(model: unknown): boolean {
+  if (!isRecord(model)) return false;
+  return model.provider === "openai-codex"
+    && model.api === "openai-codex-responses"
+    && typeof model.id === "string"
+    && /^gpt(?:-|$)/i.test(model.id);
 }
 
 /** Replace Pi's registry marker with the provider-executed Responses tool. */
@@ -24,9 +35,9 @@ export function injectCodexHostedWebSearch(
   mode: CodexWebSearchMode = "cached",
 ): unknown {
   if (!isRecord(payload) || !Array.isArray(payload.tools)) return payload;
-  if (!payload.tools.some(isWebSearchFunctionTool)) return payload;
+  if (!payload.tools.some(isWebSearchMarkerTool)) return payload;
 
-  const tools = payload.tools.filter((tool) => !isWebSearchFunctionTool(tool));
+  const tools = payload.tools.filter((tool) => !isWebSearchMarkerTool(tool));
   if (mode === "disabled") return { ...payload, tools };
 
   return {
@@ -34,7 +45,7 @@ export function injectCodexHostedWebSearch(
     tools: [
       ...tools,
       {
-        type: TOOL_NAME,
+        type: HOSTED_TOOL_NAME,
         external_web_access: mode !== "cached",
         ...(mode === "indexed" ? { indexed_web_access: true } : {}),
       },
@@ -50,19 +61,21 @@ export function createCodexWebSearchExtension(
     hidden: true,
     factory(pi: ExtensionAPI) {
       pi.registerTool({
-        name: TOOL_NAME,
+        name: CODEX_HOSTED_WEB_SEARCH_MARKER,
         label: "Web Search",
         description: "Search the web for current or external information, open result pages, and find text in a page. The provider executes this tool directly.",
         parameters: Type.Object({}),
         async execute() {
-          throw new Error("Native web search is only available through a compatible OpenAI Codex Responses model.");
+          throw new Error("Native web search is only available through a compatible OpenAI Codex Responses GPT model.");
         },
       });
 
-      pi.on("before_provider_request", (event, ctx) => {
-        if (ctx.model?.provider !== "openai-codex" || ctx.model.api !== "openai-codex-responses") return;
-        return injectCodexHostedWebSearch(event.payload, mode);
-      });
+      pi.on("before_provider_request", (event, ctx) => (
+        injectCodexHostedWebSearch(
+          event.payload,
+          supportsCodexHostedWebSearch(ctx.model) ? mode : "disabled",
+        )
+      ));
     },
   };
 }

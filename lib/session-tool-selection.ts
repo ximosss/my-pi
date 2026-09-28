@@ -1,5 +1,5 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
-import { HOSTED_TOOL_NAMES, PRESET_FULL } from "./tool-presets";
+import { CODEX_HOSTED_WEB_SEARCH_MARKER, HOSTED_TOOL_NAMES, PRESET_FULL } from "./tool-presets";
 import type { SessionEntry } from "./types";
 
 export const TOOL_SELECTION_TYPE = "pi-web:tool-selection";
@@ -9,17 +9,23 @@ export interface SessionToolSelectionData {
   tools: string[];
 }
 
+const LEGACY_CODEX_HOSTED_WEB_SEARCH_NAME = "web_search";
 const BUILTIN_TOOL_NAMES = new Set([...PRESET_FULL, ...HOSTED_TOOL_NAMES]);
+
+function normalizeFirstPartyToolName(tool: unknown): string | undefined {
+  if (typeof tool !== "string") return undefined;
+  if (tool === LEGACY_CODEX_HOSTED_WEB_SEARCH_NAME) return CODEX_HOSTED_WEB_SEARCH_MARKER;
+  return BUILTIN_TOOL_NAMES.has(tool) ? tool : undefined;
+}
 
 function parseToolSelectionData(data: unknown): string[] | undefined {
   if (typeof data !== "object" || data === null || Array.isArray(data)) return undefined;
   const candidate = data as { version?: unknown; tools?: unknown };
-  if (
-    candidate.version !== 1
-    || !Array.isArray(candidate.tools)
-    || candidate.tools.some((tool) => typeof tool !== "string" || !BUILTIN_TOOL_NAMES.has(tool))
-  ) return undefined;
-  return [...new Set(candidate.tools as string[])];
+  if (candidate.version !== 1 || !Array.isArray(candidate.tools)) return undefined;
+
+  const tools = candidate.tools.map(normalizeFirstPartyToolName);
+  if (tools.some((tool) => tool === undefined)) return undefined;
+  return [...new Set(tools as string[])];
 }
 
 /** Return the newest valid persisted selection. Undefined identifies legacy sessions. */

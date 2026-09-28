@@ -198,6 +198,7 @@ b26bf3ad feat: fork chats into projects
 
 后续运维增强（不阻塞当前版本）：
 
+- ⏸ 将当前 `patch-package` + `bin/sync-patched-pi-ai.mjs` 的 `pi-ai` 运行时补丁上游化；若短期无法上游发布，则改为发布受控 fork，并通过 npm alias/overrides 保证 `pi-coding-agent` 与应用只解析到同一份运行时，移除对固定 `node_modules` 嵌套路径的复制。
 - `systemd linger` 当前保持关闭；如需要无人登录后随主机启动，再由管理员显式启用。
 - proxy environment file 当前为权限 `0600` 的受控配置；代理变化后手动更新并重启服务。
 - registry/Session membership 的独立备份恢复手册、README 功能导览和更多自动化 release 管理可继续完善。
