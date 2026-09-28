@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { Noto_Sans_Mono } from "next/font/google";
-import { ClientDiagnostics } from "@/components/ClientDiagnostics";
 import { PwaRegistration } from "@/components/PwaRegistration";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import { NONCE_REQUEST_HEADER } from "@/lib/response-security";
@@ -74,7 +73,6 @@ export default async function RootLayout({
       </head>
       <body translate="no" className="notranslate" suppressHydrationWarning>
         {children}
-        <ClientDiagnostics />
         <PwaRegistration />
       </body>
     </html>

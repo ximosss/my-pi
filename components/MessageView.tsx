@@ -2,14 +2,13 @@
 
 import { memo, useState, useRef, useEffect, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
-import { ExternalLink } from "./ExternalLink";
 import { MarkdownBody } from "./MarkdownBody";
 import { ImagePreview } from "./ImagePreview";
 import { ThinkingIcon } from "./ThinkingIcon";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
-import { getAssistantErrorMessage, getThinkingPreview, isEmptyThinkingBlock } from "@/lib/message-display";
+import { getAssistantErrorMessage, getThinkingPreview, isAssistantContentBlock, isEmptyThinkingBlock } from "@/lib/message-display";
 import { parseUnifiedPatch, type SplitDiffCell } from "@/lib/patch";
 import { isEditToolName } from "@/lib/tool-names";
 import { isThinkingExpandedByDefault, THINKING_EXPANDED_EVENT } from "@/lib/thinking-expansion-preference";
@@ -266,7 +265,7 @@ function haveSameRelevantToolResults(
 ): boolean {
   if (previous === next || message.role !== "assistant") return true;
   for (const block of (message as AssistantMessage).content ?? []) {
-    if (block.type === "toolCall" && previous?.get(block.toolCallId) !== next?.get(block.toolCallId)) {
+    if (isAssistantContentBlock(block) && block.type === "toolCall" && previous?.get(block.toolCallId) !== next?.get(block.toolCallId)) {
       return false;
     }
   }
@@ -636,7 +635,7 @@ function AssistantMessageView({
   const time = showTimestamp ? formatTime(message.timestamp) : null;
   const blockItems = useMemo(() => (message.content ?? [])
     .map((block, originalIndex) => ({ block, originalIndex }))
-    .filter(({ block }) => !isEmptyThinkingBlock(block, { isStreaming })), [message.content, isStreaming]);
+    .filter(({ block }) => isAssistantContentBlock(block) && !isEmptyThinkingBlock(block, { isStreaming })), [message.content, isStreaming]);
   const blocks = useMemo(() => blockItems.map(({ block }) => block), [blockItems]);
   const providerError = getAssistantErrorMessage(message, { isStreaming });
   const [hovered, setHovered] = useState(false);
@@ -902,7 +901,7 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDur
     return <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} onSubagentAction={onSubagentAction} />;
   }
   if (block.type === "hostedToolCall") {
-    return <HostedToolCallBlock block={block as HostedToolCallContent} isStreaming={isStreaming} />;
+    return <HostedToolCallBlock block={block as HostedToolCallContent} />;
   }
   return null;
 }
@@ -914,24 +913,24 @@ function TextBlock({ block, isStreaming, cwd, onOpenFile }: { block: TextContent
       <SafeMarkdownBody isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile}>{block.text}</SafeMarkdownBody>
       {citations.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-          {citations.map((citation, index) => {
-            const label = `[${index + 1}] ${citation.title || citation.url}`;
-            const style = { fontSize: 11, color: "var(--accent)", textDecoration: "none" };
-            return isStreaming ? (
-              <span key={`${citation.url}-${index}`} style={style}>{label}</span>
-            ) : (
-              <ExternalLink key={`${citation.url}-${index}`} href={citation.url} style={style}>
-                {label}
-              </ExternalLink>
-            );
-          })}
+          {citations.map((citation, index) => (
+            <a
+              key={`${citation.url}-${index}`}
+              href={citation.url}
+              target="_blank"
+              rel="noreferrer"
+              style={{ fontSize: 11, color: "var(--accent)", textDecoration: "none" }}
+            >
+              [{index + 1}] {citation.title || citation.url}
+            </a>
+          ))}
         </div>
       )}
     </>
   );
 }
 
-function HostedToolCallBlock({ block, isStreaming }: { block: HostedToolCallContent; isStreaming?: boolean }) {
+function HostedToolCallBlock({ block }: { block: HostedToolCallContent }) {
   const action = block.action;
   let label = "Searching the web";
   let detail: string | undefined;
@@ -965,10 +964,10 @@ function HostedToolCallBlock({ block, isStreaming }: { block: HostedToolCallCont
     }}>
       <div style={{ color: "var(--text-muted)" }}>⌕ {label}</div>
       {detail && (
-        url && !isStreaming ? (
-          <ExternalLink href={url} style={{ color: "var(--accent)", overflowWrap: "anywhere" }}>
+        url ? (
+          <a href={url} target="_blank" rel="noreferrer" style={{ color: "var(--accent)", overflowWrap: "anywhere" }}>
             {detail}
-          </ExternalLink>
+          </a>
         ) : (
           <div style={{ color: "var(--text)", overflowWrap: "anywhere" }}>{detail}</div>
         )

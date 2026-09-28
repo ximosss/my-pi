@@ -4,6 +4,16 @@ interface DisplayOptions {
   isStreaming?: boolean;
 }
 
+export function isAssistantContentBlock(block: unknown): block is AssistantContentBlock {
+  if (typeof block !== "object" || block === null || !("type" in block)) return false;
+  const type = (block as { type?: unknown }).type;
+  return type === "text"
+    || type === "image"
+    || type === "thinking"
+    || type === "toolCall"
+    || type === "hostedToolCall";
+}
+
 export function getThinkingPreview(thinking: string): string {
   return thinking.trimStart().match(/^[^\r\n]{0,240}/u)?.[0].trimEnd() ?? "";
 }
@@ -21,7 +31,9 @@ export function getDisplayableAssistantBlocks(
   message: AssistantMessage,
   options: DisplayOptions = {},
 ): AssistantContentBlock[] {
-  return (message.content ?? []).filter((block) => !isEmptyThinkingBlock(block, options));
+  return (message.content ?? []).filter((block): block is AssistantContentBlock => (
+    isAssistantContentBlock(block) && !isEmptyThinkingBlock(block, options)
+  ));
 }
 
 export function getAssistantErrorMessage(

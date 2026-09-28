@@ -36,13 +36,6 @@ test("opens non-file markdown links in a safe new tab", () => {
   assert.doesNotMatch(html, /\snode=/);
 });
 
-test("keeps links inert while streamed content is still moving", () => {
-  const html = renderMarkdown("[docs](https://example.com/docs)", { isStreaming: true });
-
-  assert.match(html, /<span>docs<\/span>/);
-  assert.doesNotMatch(html, /<a\b|href=|target=/);
-});
-
 test("keeps local file markdown links in the app", () => {
   const relativeHtml = renderMarkdown("[file](components/MarkdownBody.tsx)");
   const fileUrlHtml = renderMarkdown("[report](file:///home/me/project/report.html)");

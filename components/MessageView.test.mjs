@@ -128,33 +128,23 @@ test("keeps streamed tool input out of collapsed markup while counting it", () =
   assert.equal(getTokenEstimateText(block), block.rawInput);
 });
 
-test("does not activate streamed hosted-tool URLs or citations", () => {
-  const message = {
-    role: "assistant",
-    content: [
-      {
-        type: "hostedToolCall",
-        id: "search-1",
-        name: "web_search",
-        status: "completed",
-        action: { type: "open_page", url: "https://example.com/page" },
-      },
-      {
-        type: "text",
-        text: "Result",
-        annotations: [{ type: "url_citation", url: "https://example.com/source", title: "Source" }],
-      },
-    ],
+test("renders a streamed content block after a temporary index gap", () => {
+  const content = [];
+  content[2] = {
+    type: "hostedToolCall",
+    id: "search-2",
+    name: "web_search",
+    status: "in_progress",
   };
 
-  const streamingHtml = renderMessage(message, { isStreaming: true });
-  assert.doesNotMatch(streamingHtml, /<a\b/);
-  assert.match(streamingHtml, /https:\/\/example\.com\/page/);
-  assert.match(streamingHtml, /\[1\] Source/);
+  const html = renderMessage({
+    role: "assistant",
+    provider: "openai-codex",
+    model: "gpt-test",
+    content: [...content],
+  }, { isStreaming: true });
 
-  const settledHtml = renderMessage(message);
-  assert.match(settledHtml, /href="https:\/\/example\.com\/page"/);
-  assert.match(settledHtml, /href="https:\/\/example\.com\/source"/);
+  assert.match(html, /Searching the web/);
 });
 
 test("renders subagents as live summary cards with session controls", () => {

@@ -5,7 +5,6 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import { resolveLocalFileHref, shouldOpenLocalFileInApp } from "@/lib/file-links";
 import { encodeFilePathForApi } from "@/lib/file-paths";
 import { markdownRehypePlugins, markdownRemarkPlugins, markdownUrlTransform, normalizeDisplayMath } from "@/lib/markdown";
-import { ExternalLink } from "./ExternalLink";
 import { MermaidBlock, CodeBlock } from "./MermaidBlock";
 
 interface MarkdownBodyProps {
@@ -51,20 +50,13 @@ export function MarkdownBody({ children, className, isStreaming, cwd, onOpenFile
     a({ href, children, ...props }) {
       // `node` is react-markdown metadata, not a DOM attribute.
       delete props.node;
-      // A streaming response can insert or move a link underneath the pointer.
-      // Safari Web Apps may treat the pending pointer/press as activation and
-      // open a scope-less child window. Keep links inert until the message has
-      // settled so only a deliberate click can navigate.
-      if (isStreaming) {
-        return <span className={props.className}>{children}</span>;
-      }
       const filePath = onOpenFile ? resolveLocalFileHref(href, cwd) : null;
       const openFile = onOpenFile;
       if (!filePath || !openFile) {
         return (
-          <ExternalLink href={href} {...props}>
+          <a href={href} {...props} target="_blank" rel="noopener noreferrer">
             {children}
-          </ExternalLink>
+          </a>
         );
       }
 
