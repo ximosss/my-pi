@@ -15,6 +15,22 @@ import {
   NONCE_REQUEST_HEADER,
 } from "@/lib/response-security";
 
+const REMOTE_PROXY_REWRITE_HEADER = "x-my-pi-remote-proxy-rewrite";
+const CONNECTION_ID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+const INTERNAL_REMOTE_PROXY_PATH = new RegExp(`^/api/connections/(${CONNECTION_ID_PATTERN})/proxy(?:/|$)`, "i");
+
+function internalRemoteProxyRewrite(request: NextRequest): boolean {
+  const connectionId = INTERNAL_REMOTE_PROXY_PATH.exec(request.nextUrl.pathname)?.[1];
+  const marker = request.headers.get(REMOTE_PROXY_REWRITE_HEADER);
+  return Boolean(connectionId && marker && connectionId.toLowerCase() === marker.toLowerCase());
+}
+
+function rewriteRemoteSessionApi(request: NextRequest, url: URL, connectionId: string): NextResponse {
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set(REMOTE_PROXY_REWRITE_HEADER, connectionId);
+  return NextResponse.rewrite(url, { request: { headers: requestHeaders } });
+}
+
 function remoteSessionApiRewrite(request: NextRequest): NextResponse | null {
   const querySessionId = request.nextUrl.searchParams.get("sessionId");
   const queryOrigin = querySessionId?.match(/^ssh:([0-9a-f-]{36}):([0-9a-f-]{36})$/i);
@@ -22,7 +38,7 @@ function remoteSessionApiRewrite(request: NextRequest): NextResponse | null {
     const url = request.nextUrl.clone();
     url.pathname = `/api/connections/${queryOrigin[1]}/proxy${request.nextUrl.pathname}`;
     url.searchParams.set("sessionId", queryOrigin[2]);
-    return NextResponse.rewrite(url);
+    return rewriteRemoteSessionApi(request, url, queryOrigin[1]);
   }
   const match = request.nextUrl.pathname.match(/^\/api\/(agent|sessions|subagents)\/([^/]+)(\/.*)?$/);
   if (!match) return null;
@@ -32,11 +48,18 @@ function remoteSessionApiRewrite(request: NextRequest): NextResponse | null {
   if (!origin) return null;
   const url = request.nextUrl.clone();
   url.pathname = `/api/connections/${origin[1]}/proxy/api/${match[1]}/${origin[2]}${match[3] ?? ""}`;
-  return NextResponse.rewrite(url);
+  return rewriteRemoteSessionApi(request, url, origin[1]);
 }
 
 function nextApiResponse(request: NextRequest): NextResponse {
-  return remoteSessionApiRewrite(request) ?? NextResponse.next();
+  const rewritten = remoteSessionApiRewrite(request);
+  if (rewritten) return rewritten;
+  if (request.headers.has(REMOTE_PROXY_REWRITE_HEADER)) {
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.delete(REMOTE_PROXY_REWRITE_HEADER);
+    return NextResponse.next({ request: { headers: requestHeaders } });
+  }
+  return NextResponse.next();
 }
 
 function nextPageResponse(request: NextRequest): NextResponse {
@@ -58,8 +81,14 @@ export function proxy(request: NextRequest) {
 
   const isApiRequest = request.nextUrl.pathname === "/api"
     || request.nextUrl.pathname.startsWith("/api/");
+  // A remote-session rewrite re-enters this middleware on the internal proxy
+  // path. The public request already passed the full Origin check; repeat only
+  // the Host check here because Next normalizes the internal authority while
+  // retaining the browser's original Origin. The marker is connection-bound,
+  // and browsers cannot add it cross-origin without a blocked CORS preflight.
+  const isInternalRemoteRewrite = isApiRequest && internalRemoteProxyRewrite(request);
   const isTrustedRequest = isApiRequest
-    ? isApiRequestAllowed(request)
+    ? (isInternalRemoteRewrite ? isApiRequestHostAllowed(request) : isApiRequestAllowed(request))
     : isApiRequestHostAllowed(request);
 
   if (!isTrustedRequest) {

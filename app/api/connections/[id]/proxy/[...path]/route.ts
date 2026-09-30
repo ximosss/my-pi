@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { remoteFetch } from "@/lib/connection-manager";
 import { getConnection } from "@/lib/connections";
-import { isApiRequestAllowed } from "@/lib/request-security";
 import { transformRemoteSessionReferences, unwrapRemoteSessionReferences } from "@/lib/remote-resource";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +45,11 @@ async function legacySandboxResponse(connectionId: string, sessionId: string): P
 }
 
 async function proxyRequest(req: Request, params: Promise<{ id: string; path: string[] }>) {
-  if (!isApiRequestAllowed(req)) return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
+  // proxy.ts has already applied Host, Origin, and web-auth checks to every
+  // /api request before it reaches this route. Rechecking here is incorrect
+  // after an internal rewrite because Next may normalize the request authority
+  // while preserving the browser's original Origin, making a valid same-origin
+  // request appear cross-origin.
   const { id, path } = await params;
   const apiPath = path[0] === "api" ? path.slice(1) : path;
   if (!getConnection(id)) return NextResponse.json({ error: "Connection not found" }, { status: 404 });
