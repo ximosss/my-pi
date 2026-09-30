@@ -4,7 +4,7 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true });
-const { getSessionListIndices } = await jiti.import("./SessionSidebar.tsx");
+const { getSessionListIndices, parseStoredProjectIds, registeredProjectIdForSelection } = await jiti.import("./SessionSidebar.tsx");
 
 const source = await readFile(new URL("./SessionSidebar.tsx", import.meta.url), "utf8");
 const sessionItemSource = source.slice(source.indexOf("function SessionItem("));
@@ -145,7 +145,49 @@ test("renders explicit Projects and Recents from session membership", () => {
   assert.match(source, /family\.root\.projectId === project\.id/);
   assert.match(source, /family\.root\.projectId === null/);
   assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), project\.primaryRoot, project\.id\)/);
-  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), selectedCwd, null\)/);
+  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), selectedCwd, projectId\)/);
+});
+
+test("project collapse state is stored as collapsed ids and survives project refreshes", () => {
+  assert.deepEqual([...parseStoredProjectIds('["project-a","project-b","project-a",3,null]')], ["project-a", "project-b"]);
+  assert.deepEqual([...parseStoredProjectIds("invalid")], []);
+  assert.match(source, /COLLAPSED_PROJECT_IDS_STORAGE_KEY = "pi-web:collapsed-project-ids:v1"/);
+  assert.match(source, /const expanded = !collapsedProjectIds\.has\(project\.id\)/);
+  assert.match(source, /saveCollapsedProjectIds\(next\)/);
+  assert.doesNotMatch(source, /current\.size > 0 \? current : new Set\(next\.map/);
+});
+
+test("top-level New preserves registered Project membership for remote roots and worktrees", () => {
+  const projects = [{
+    id: "remote-project",
+    primaryRoot: "/home/ximo/Workspace/bird-text2sql-rl",
+    additionalRoots: [],
+  }, {
+    id: "local-project",
+    primaryRoot: "/Users/nximo/Local/pi-web",
+    additionalRoots: ["/Users/nximo/Shared/pi-web-data"],
+  }];
+
+  assert.equal(
+    registeredProjectIdForSelection(
+      projects,
+      "/home/ximo/Workspace/bird-text2sql-rl",
+      "/home/ximo/Workspace/bird-text2sql-rl",
+    ),
+    "remote-project",
+  );
+  assert.equal(
+    registeredProjectIdForSelection(
+      projects,
+      "/Users/nximo/Local/pi-web-worktrees/fix",
+      "/Users/nximo/Local/pi-web",
+    ),
+    "local-project",
+  );
+  assert.equal(
+    registeredProjectIdForSelection(projects, "/tmp/unregistered", "/tmp/unregistered"),
+    null,
+  );
 });
 
 test("hides subagent rows and aggregates their state into the main session row", () => {

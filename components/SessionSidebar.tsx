@@ -174,9 +174,51 @@ interface ValidatedProject {
   key: string;
 }
 
+export function registeredProjectIdForSelection(
+  projects: Array<Pick<SidebarProject, "id" | "primaryRoot" | "additionalRoots">>,
+  cwd: string,
+  projectRoot: string | null,
+): string | null {
+  return projects.find((project) => (
+    [project.primaryRoot, ...project.additionalRoots].some((root) => root === cwd || root === projectRoot)
+  ))?.id ?? null;
+}
+
 const UNREAD_SESSIONS_STORAGE_KEY = "pi-web:unread-session-ids";
+const COLLAPSED_PROJECT_IDS_STORAGE_KEY = "pi-web:collapsed-project-ids:v1";
 const LAST_CUSTOM_CWD_STORAGE_KEY = "pi-web:last-custom-cwd";
 const RUNNING_SESSIONS_POLL_MS = 2500;
+
+export function parseStoredProjectIds(raw: string | null): Set<string> {
+  if (!raw) return new Set();
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((id): id is string => typeof id === "string" && id.length > 0))
+      : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function loadCollapsedProjectIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    return parseStoredProjectIds(window.localStorage.getItem(COLLAPSED_PROJECT_IDS_STORAGE_KEY));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCollapsedProjectIds(ids: Set<string>): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (ids.size === 0) window.localStorage.removeItem(COLLAPSED_PROJECT_IDS_STORAGE_KEY);
+    else window.localStorage.setItem(COLLAPSED_PROJECT_IDS_STORAGE_KEY, JSON.stringify([...ids]));
+  } catch {
+    // Persistence is best-effort.
+  }
+}
 
 function loadLastCustomCwd(): string {
   if (typeof window === "undefined") return "";
@@ -416,7 +458,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   const [moveChatError, setMoveChatError] = useState<string | null>(null);
   const [moveChatForkProjectId, setMoveChatForkProjectId] = useState<string | null>(null);
   const [projects, setProjects] = useState<SidebarProject[]>([]);
-  const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(() => new Set());
+  const [collapsedProjectIds, setCollapsedProjectIds] = useState<Set<string>>(() => new Set());
   const [recentsOpen, setRecentsOpen] = useState(true);
   const [customPathValue, setCustomPathValue] = useState(loadLastCustomCwd);
   const [customPathError, setCustomPathError] = useState<string | null>(null);
@@ -509,7 +551,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
       const data = await response.json() as { projects?: SidebarProject[] };
       const next = data.projects ?? [];
       setProjects(next);
-      setExpandedProjectIds((current) => current.size > 0 ? current : new Set(next.map((project) => project.id)));
     } catch (projectError) {
       console.error("[my-pi] failed to load projects:", projectError);
     }
@@ -523,10 +564,19 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     void loadProjects();
   }, [loadProjects, loadSessions, refreshKey]);
 
-  // Browser storage is unavailable during server rendering. Restore the panel
-  // preference after hydration so a collapsed explorer stays collapsed on reload.
+  // Browser storage is unavailable during server rendering. Restore sidebar
+  // preferences after hydration. Project collapse state is independent from
+  // project/session refreshes, and storage events keep other tabs in sync.
   useEffect(() => {
     setExplorerOpen(loadExplorerOpen());
+    setCollapsedProjectIds(loadCollapsedProjectIds());
+    const syncCollapsedProjects = (event: StorageEvent) => {
+      if (event.key === COLLAPSED_PROJECT_IDS_STORAGE_KEY) {
+        setCollapsedProjectIds(parseStoredProjectIds(event.newValue));
+      }
+    };
+    window.addEventListener("storage", syncCollapsedProjects);
+    return () => window.removeEventListener("storage", syncCollapsedProjects);
   }, []);
 
   // Persist unread markers so they survive a browser refresh before the user
@@ -972,8 +1022,16 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     if (!selectedCwd) return;
     // Generate a temporary UUID client-side — no backend call needed.
     // Pi will be spawned lazily when the user sends the first message.
-    onNewSession?.(makeTemporarySessionId(), selectedCwd, null);
-  }, [makeTemporarySessionId, selectedCwd, onNewSession]);
+    // Keep explicit Project membership here as well as on each Project row's
+    // + button. Remote roots do not exist on this host, so dropping the id
+    // would incorrectly send them through the local-session creation path.
+    const projectId = registeredProjectIdForSelection(
+      projects,
+      selectedCwd,
+      projectFor(selectedCwd)?.root ?? null,
+    );
+    onNewSession?.(makeTemporarySessionId(), selectedCwd, projectId);
+  }, [makeTemporarySessionId, selectedCwd, onNewSession, projectFor, projects]);
 
   const handleNewProjectSession = useCallback((project: SidebarProject) => {
     setSelectedCwd(project.primaryRoot);
@@ -1005,7 +1063,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
         const data = await response.json() as { project?: SidebarProject; error?: string };
         if (!response.ok || !data.project) throw new Error(data.error ?? `HTTP ${response.status}`);
         setProjects((current) => [...current, data.project!]);
-        setExpandedProjectIds((current) => new Set(current).add(data.project!.id));
         setSelectedCwd(data.project.primaryRoot);
         if (adoptExisting) {
           const adoptResponse = await fetch(`/api/projects/${encodeURIComponent(data.project.id)}/adopt-sessions`, { method: "POST" });
@@ -1017,6 +1074,13 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
       } else if (projectDialog.mode === "remove" && projectDialog.project) {
         const response = await fetch(`/api/projects/${encodeURIComponent(projectDialog.project.id)}`, { method: "DELETE" });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        setCollapsedProjectIds((current) => {
+          if (!current.has(projectDialog.project!.id)) return current;
+          const next = new Set(current);
+          next.delete(projectDialog.project!.id);
+          saveCollapsedProjectIds(next);
+          return next;
+        });
         await Promise.all([loadProjects(), loadSessions(false, true)]);
       }
       setProjectDialog(null);
@@ -1919,7 +1983,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
             </div>
             {orderedProjects.map((project) => {
               const families = projectFamilies.get(project.id) ?? [];
-              const expanded = expandedProjectIds.has(project.id);
+              const expanded = !collapsedProjectIds.has(project.id);
               return (
                 <div key={project.id}>
                   <div data-project-menu style={{ position: "relative", display: "flex", alignItems: "center", minHeight: 38, padding: "0 8px" }}>
@@ -1927,9 +1991,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
                       type="button"
                       onClick={() => {
                         setSelectedCwd(project.primaryRoot);
-                        setExpandedProjectIds((current) => {
+                        setCollapsedProjectIds((current) => {
                           const next = new Set(current);
                           if (next.has(project.id)) next.delete(project.id); else next.add(project.id);
+                          saveCollapsedProjectIds(next);
                           return next;
                         });
                       }}
