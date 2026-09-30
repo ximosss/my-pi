@@ -174,16 +174,6 @@ interface ValidatedProject {
   key: string;
 }
 
-export function registeredProjectIdForSelection(
-  projects: Array<Pick<SidebarProject, "id" | "primaryRoot" | "additionalRoots">>,
-  cwd: string,
-  projectRoot: string | null,
-): string | null {
-  return projects.find((project) => (
-    [project.primaryRoot, ...project.additionalRoots].some((root) => root === cwd || root === projectRoot)
-  ))?.id ?? null;
-}
-
 const UNREAD_SESSIONS_STORAGE_KEY = "pi-web:unread-session-ids";
 const COLLAPSED_PROJECT_IDS_STORAGE_KEY = "pi-web:collapsed-project-ids:v1";
 const LAST_CUSTOM_CWD_STORAGE_KEY = "pi-web:last-custom-cwd";
@@ -1020,18 +1010,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
 
   const handleNewSession = useCallback(() => {
     if (!selectedCwd) return;
-    // Generate a temporary UUID client-side — no backend call needed.
+    // The global New button always creates an unassigned chat in Recents.
+    // Project membership is reserved for the + button on a Project row.
     // Pi will be spawned lazily when the user sends the first message.
-    // Keep explicit Project membership here as well as on each Project row's
-    // + button. Remote roots do not exist on this host, so dropping the id
-    // would incorrectly send them through the local-session creation path.
-    const projectId = registeredProjectIdForSelection(
-      projects,
-      selectedCwd,
-      projectFor(selectedCwd)?.root ?? null,
-    );
-    onNewSession?.(makeTemporarySessionId(), selectedCwd, projectId);
-  }, [makeTemporarySessionId, selectedCwd, onNewSession, projectFor, projects]);
+    onNewSession?.(makeTemporarySessionId(), selectedCwd, null);
+  }, [makeTemporarySessionId, selectedCwd, onNewSession]);
 
   const handleNewProjectSession = useCallback((project: SidebarProject) => {
     setSelectedCwd(project.primaryRoot);
