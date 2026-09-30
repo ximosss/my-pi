@@ -174,6 +174,17 @@ interface ValidatedProject {
   key: string;
 }
 
+export function isRemoteProjectSelection(
+  projects: Array<Pick<SidebarProject, "primaryRoot" | "additionalRoots" | "remote">>,
+  cwd: string,
+  projectRoot: string | null,
+): boolean {
+  return projects.some((project) => (
+    project.remote
+    && [project.primaryRoot, ...project.additionalRoots].some((root) => root === cwd || root === projectRoot)
+  ));
+}
+
 const UNREAD_SESSIONS_STORAGE_KEY = "pi-web:unread-session-ids";
 const COLLAPSED_PROJECT_IDS_STORAGE_KEY = "pi-web:collapsed-project-ids:v1";
 const LAST_CUSTOM_CWD_STORAGE_KEY = "pi-web:last-custom-cwd";
@@ -887,20 +898,24 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     setCustomPathError(null);
     setDropdownOpen(false);
   }, []);
-  const handleDefaultCwd = useCallback(async () => {
+  const requestDefaultCwd = useCallback(async (): Promise<string | null> => {
     try {
       const res = await fetch("/api/default-cwd", { method: "POST" });
       const data = await res.json() as { cwd?: string; error?: string };
-      if (data.cwd) {
-        setSelectedCwd(data.cwd);
-        setCustomPathOpen(false);
-        setCustomPathError(null);
-        setDropdownOpen(false);
-      }
+      return res.ok && data.cwd ? data.cwd : null;
     } catch {
-      // ignore
+      return null;
     }
   }, []);
+
+  const handleDefaultCwd = useCallback(async () => {
+    const cwd = await requestDefaultCwd();
+    if (!cwd) return;
+    setSelectedCwd(cwd);
+    setCustomPathOpen(false);
+    setCustomPathError(null);
+    setDropdownOpen(false);
+  }, [requestDefaultCwd]);
 
   const handleCreateWorktree = useCallback(async () => {
     const branch = wtNewBranch.trim();
@@ -1008,13 +1023,20 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
   ), []);
 
-  const handleNewSession = useCallback(() => {
+  const handleNewSession = useCallback(async () => {
     if (!selectedCwd) return;
-    // The global New button always creates an unassigned chat in Recents.
-    // Project membership is reserved for the + button on a Project row.
+    // The global New button always creates a local, unassigned chat in Recents.
+    // A remote cwd is only valid through its Project, so fall back to the local
+    // default directory instead of accidentally sending it to the local APIs.
+    const projectRoot = projectFor(selectedCwd)?.root ?? null;
+    const cwd = isRemoteProjectSelection(projects, selectedCwd, projectRoot)
+      ? await requestDefaultCwd()
+      : selectedCwd;
+    if (!cwd) return;
+    if (cwd !== selectedCwd) setSelectedCwd(cwd);
     // Pi will be spawned lazily when the user sends the first message.
-    onNewSession?.(makeTemporarySessionId(), selectedCwd, null);
-  }, [makeTemporarySessionId, selectedCwd, onNewSession]);
+    onNewSession?.(makeTemporarySessionId(), cwd, null);
+  }, [makeTemporarySessionId, selectedCwd, onNewSession, projectFor, projects, requestDefaultCwd]);
 
   const handleNewProjectSession = useCallback((project: SidebarProject) => {
     setSelectedCwd(project.primaryRoot);
@@ -1082,6 +1104,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
 
   // Sessions of every worktree in the selected project are shown together
   const selectedProject = projectFor(selectedCwd);
+  const selectedProjectIsRemote = Boolean(
+    selectedCwd
+    && isRemoteProjectSelection(projects, selectedCwd, selectedProject?.root ?? null),
+  );
 
   // Per-project activity counts (running / unread) for the workspace selector.
   // Uses the same stable server key as the project list and filtering.
@@ -1334,7 +1360,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
                 flexShrink: 0,
                 transition: "background 0.12s, color 0.12s, border-color 0.12s",
               }}
-             title={selectedCwd ? t("sidebar.newSessionTitle", { path: selectedCwd }) : t("sidebar.selectProject")}
+             title={selectedCwd
+               ? selectedProjectIsRemote
+                 ? t("sidebar.new")
+                 : t("sidebar.newSessionTitle", { path: selectedCwd })
+               : t("sidebar.selectProject")}
               onMouseEnter={(e) => {
                 if (!selectedCwd) return;
                 e.currentTarget.style.background = "var(--bg-selected)";

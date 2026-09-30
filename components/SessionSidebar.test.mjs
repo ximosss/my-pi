@@ -4,7 +4,7 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true });
-const { getSessionListIndices, parseStoredProjectIds } = await jiti.import("./SessionSidebar.tsx");
+const { getSessionListIndices, isRemoteProjectSelection, parseStoredProjectIds } = await jiti.import("./SessionSidebar.tsx");
 
 const source = await readFile(new URL("./SessionSidebar.tsx", import.meta.url), "utf8");
 const sessionItemSource = source.slice(source.indexOf("function SessionItem("));
@@ -145,7 +145,7 @@ test("renders explicit Projects and Recents from session membership", () => {
   assert.match(source, /family\.root\.projectId === project\.id/);
   assert.match(source, /family\.root\.projectId === null/);
   assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), project\.primaryRoot, project\.id\)/);
-  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), selectedCwd, null\)/);
+  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), cwd, null\)/);
 });
 
 test("project collapse state is stored as collapsed ids and survives project refreshes", () => {
@@ -157,8 +157,25 @@ test("project collapse state is stored as collapsed ids and survives project ref
   assert.doesNotMatch(source, /current\.size > 0 \? current : new Set\(next\.map/);
 });
 
-test("top-level New creates an unassigned Recents chat", () => {
-  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), selectedCwd, null\)/);
+test("top-level New creates only local unassigned Recents chats", () => {
+  const projects = [{
+    primaryRoot: "/home/ximo/remote-project",
+    additionalRoots: [],
+    remote: true,
+  }, {
+    primaryRoot: "/Users/nximo/Local/project",
+    additionalRoots: [],
+  }];
+  assert.equal(
+    isRemoteProjectSelection(projects, "/home/ximo/remote-project-worktrees/fix", "/home/ximo/remote-project"),
+    true,
+  );
+  assert.equal(
+    isRemoteProjectSelection(projects, "/Users/nximo/Local/project", "/Users/nximo/Local/project"),
+    false,
+  );
+  assert.match(source, /isRemoteProjectSelection\(projects, selectedCwd, projectRoot\)[\s\S]*?await requestDefaultCwd\(\)/);
+  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), cwd, null\)/);
   assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), project\.primaryRoot, project\.id\)/);
 });
 
