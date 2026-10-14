@@ -27,4 +27,6 @@ Side sessions cannot create another side session, hand off, clone, rename, edit
 inherited prompts, or navigate inherited branches.
 
 The first implementation is desktop-only and reuses the resizable right panel.
-Only one side conversation may be open in a browser workspace at a time.
+Each main session may have one side conversation open in a browser workspace.
+Switching main sessions shows the matching side while preserving other sessions'
+side tabs; closing a side only deletes that side's temporary fork.

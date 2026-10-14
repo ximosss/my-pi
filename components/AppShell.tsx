@@ -474,7 +474,10 @@ export function AppShell() {
   const [terminalTabs, setTerminalTabs] = useState<TerminalTab[]>([]);
   const [terminalsRestored, setTerminalsRestored] = useState(false);
   useEffect(() => {
-    if (!selectedSession || sideTabs.length > 0) return;
+    if (!selectedSession || sideTabs.some((tab) => (
+      tab.session?.relation?.kind === "side"
+      && tab.session.relation.sourceSessionId === selectedSession.id
+    ))) return;
     const side = sessionCatalog
       .filter((candidate) => candidate.relation?.kind === "side" && candidate.relation.sourceSessionId === selectedSession.id)
       .filter((candidate) => !dismissedSideSessionIdsRef.current.has(candidate.id))
@@ -487,10 +490,10 @@ export function AppShell() {
       kind: "side",
       session: side,
     };
-    setSideTabs([tab]);
+    setSideTabs((tabs) => [...tabs, tab]);
     setActiveFileTabId(tab.id);
     setRightPanelOpen(true);
-  }, [selectedSession, sessionCatalog, sideTabs.length, translate]);
+  }, [selectedSession, sessionCatalog, sideTabs, translate]);
 
   const visibleSideTabs = useMemo(() => sideTabs.filter((tab) => (
     tab.session?.relation?.kind === "side"
@@ -1086,8 +1089,11 @@ export function AppShell() {
   const handleSideConversationRequested = useCallback(async (prompt: string, leafId: string | null) => {
     if (isMobile) throw new Error("Side conversations are currently available on desktop only");
     if (!selectedSession) throw new Error("No active session for a side conversation");
-    if (sideTabs.length > 0) {
-      const existing = sideTabs[0];
+    const existing = sideTabs.find((tab) => (
+      tab.session?.relation?.kind === "side"
+      && tab.session.relation.sourceSessionId === selectedSession.id
+    ));
+    if (existing) {
       setActiveFileTabId(existing.id);
       setRightPanelOpen(true);
       throw new Error("A side conversation is already open");
@@ -1109,9 +1115,11 @@ export function AppShell() {
       kind: "side",
       session: sessionData.info,
     };
-    setSideTabs([tab]);
-    setActiveFileTabId(tab.id);
-    setRightPanelOpen(true);
+    setSideTabs((tabs) => [...tabs, tab]);
+    if (activeSessionIdRef.current === selectedSession.id) {
+      setActiveFileTabId(tab.id);
+      setRightPanelOpen(true);
+    }
     setRefreshKey((key) => key + 1);
   }, [isMobile, selectedSession, sideTabs, translate]);
 
