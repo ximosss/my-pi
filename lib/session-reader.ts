@@ -15,6 +15,7 @@ import { resolveProject, type ProjectInfo } from "./worktree";
 import { readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
 import { readHandoffRelation } from "./session-handoff";
 import { listSessionsIncremental } from "./session-list-scanner";
+import { attachmentMessagePreview } from "./chat-attachments";
 
 export { getAgentDir };
 
@@ -166,7 +167,7 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
       created: s.created.toISOString(),
       modified: s.modified.toISOString(),
       messageCount: s.messageCount,
-      firstMessage: s.firstMessage || "(no messages)",
+      firstMessage: attachmentMessagePreview(s.firstMessage) || "(no messages)",
       parentSessionId: originSessionId,
       ...(s.projectId !== undefined ? { projectId: s.projectId } : {}),
       ...(s.sideSourceSessionId

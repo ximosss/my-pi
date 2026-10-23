@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import React from "react";
 import ts from "typescript";
+import { createJiti } from "jiti";
 
 const source = await readFile(new URL("./FileViewer.tsx", import.meta.url), "utf8");
 
@@ -65,4 +66,35 @@ test("lightweight source rows are skipped for highlighted, diff, and preview vie
     assert.equal(rows[0].props.children[1].props.children, "line");
   }
   assert.equal(render(large, "source", false, false, true)[0].props.children[1].props.style.whiteSpace, "pre-wrap");
+});
+
+test("binary spreadsheet view never reads ZIP bytes as text and pins downloads to the source Chat", async () => {
+  const paths = await import("../lib/file-paths.ts");
+  const { fileDownloadUrl } = await createJiti(import.meta.url).import("../lib/file-opening.ts");
+  const { isBinarySpreadsheetPath } = await import("../lib/file-types.ts");
+  const file = ts.createSourceFile("FileViewer.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const selected = file.statements.filter((node) => ts.isFunctionDeclaration(node) && ["getFileApiUrl", "SpreadsheetFileViewer", "FileViewer"].includes(node.name?.text));
+  const code = selected.map((node) => node.getText(file).replace(/^export\s+/, "")).join("\n");
+  const { outputText } = ts.transpileModule(code, { compilerOptions: { jsx: ts.JsxEmit.React } });
+  const TextFileViewer = () => null;
+  const FileActions = ({ filePath, sessionId }) => React.createElement("a", { href: fileDownloadUrl(filePath, sessionId), download: paths.getFileName(filePath) });
+  const bindings = { React, FileActions, isBinarySpreadsheetPath, useI18n: () => ({ t: (key) => key }), ...paths, isImagePath: () => false, isAudioPath: () => false, isVideoPath: () => false, isDocumentPreviewPath: () => false, TextFileViewer };
+  const { FileViewer } = new Function(...Object.keys(bindings), `${outputText}\nreturn { FileViewer };`)(...Object.values(bindings));
+  const sourceSessionId = "ssh:12345678-1234-4123-8123-123456789abc:87654321-1234-4123-8123-123456789abc";
+  const props = { filePath: "/work/预算 [1] #2.XLSX", cwd: "/work", sourceSessionId };
+  const selectedView = FileViewer(props);
+  assert.equal(selectedView.type.name, "SpreadsheetFileViewer");
+  const view = selectedView.type(selectedView.props);
+  assert.equal(view.props["data-testid"], "spreadsheet-download-view");
+  const visit = (node) => Array.isArray(node) ? node.flatMap(visit) : React.isValidElement(node) ? typeof node.type === "function" ? visit(node.type(node.props)) : [node, ...visit(node.props.children)] : [];
+  const links = visit(view).filter((node) => node.type === "a");
+  assert.equal(links.length, 1);
+  const url = new URL(links[0].props.href, "http://test");
+  assert.equal(url.searchParams.get("sessionId"), sourceSessionId);
+  assert.equal(url.searchParams.get("type"), "download");
+  assert.equal(links[0].props.download, "预算 [1] #2.XLSX");
+  assert.ok(!code.includes("fetch("), "Spreadsheet fallback must not fetch binary content for text decoding");
+  assert.equal(FileViewer({ ...props, filePath: "/work/budget.csv" }).type, TextFileViewer);
+  assert.equal(FileViewer({ ...props, filePath: "/work/demo.html" }).type, TextFileViewer);
+  assert.equal(FileViewer({ ...props, initialDisplayMode: "diff" }).type.name, "SpreadsheetFileViewer");
 });

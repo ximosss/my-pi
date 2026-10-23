@@ -1,16 +1,12 @@
 import { NextResponse } from "next/server";
-import { mkdirSync } from "fs";
-import { homedir } from "os";
-import { join } from "path";
+import { createChatWorkspace } from "@/lib/chat-workspace";
 import { allowFileRoot } from "@/lib/file-access";
 
 // POST /api/default-cwd
-// Creates ~/pi-cwd-<YYYYMMDD> if it doesn't exist and returns the path.
+// Creates a fresh ~/pi-chats/<uuid> workspace and returns its path.
 export async function POST() {
   try {
-    const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const dir = join(homedir(), `pi-cwd-${date}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = createChatWorkspace();
     allowFileRoot(dir);
     return NextResponse.json({ cwd: dir });
   } catch (error) {

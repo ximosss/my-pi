@@ -21,6 +21,11 @@
 # production
 /build
 
+# Local user-supplied Codex resources, manifests, backups and test artifacts.
+/.local/
+/.my-pi/
+/output/
+
 # misc
 .DS_Store
 *.pem

@@ -6,6 +6,15 @@ import { resolveProject } from "../worktree";
 import { isPathWithinRoots } from "../path-security";
 import { relative, resolve, sep } from "node:path";
 import type { SandboxOverride, SandboxPolicy } from "./types";
+import { chatWorkspaceRootForPath, isChatWorkspace } from "../chat-workspace";
+
+function unassignedSandboxPolicy(cwd: string): SandboxPolicy {
+  return {
+    mode: isChatWorkspace(cwd) ? "workspace-write" : "off",
+    projectRoot: cwd,
+    network: false,
+  };
+}
 
 export interface ResolvedSessionSandbox {
   override: SandboxOverride;
@@ -29,6 +38,10 @@ export function applySandboxOverride(
 
 /** Resolve current Project defaults, falling back to the persisted effective snapshot. */
 export async function resolveProjectSandboxForCwd(cwd: string): Promise<SandboxPolicy> {
+  // An unsent independent chat has no sessionId yet. Do not borrow settings
+  // from a broadly registered ancestor Project (for example the home folder).
+  const chatRoot = chatWorkspaceRootForPath(cwd);
+  if (chatRoot) return unassignedSandboxPolicy(chatRoot);
   const projects = listProjects();
   for (const project of projects) {
     if (isPathWithinRoots(cwd, new Set([project.primaryRoot, ...project.additionalRoots]))) {
@@ -48,13 +61,14 @@ export async function resolveProjectSandboxForCwd(cwd: string): Promise<SandboxP
     const projectInfo = await resolveProject(cwd);
     return applySandboxOverride(project, "inherit", projectInfo.isWorktree ? cwd : undefined);
   }
-  return { mode: "off", projectRoot: cwd, network: false };
+  return unassignedSandboxPolicy(cwd);
 }
 
 async function resolveSessionSandboxWithOverride(
   cwd: string,
   entries: readonly SessionEntry[],
   requestedOverride?: SandboxOverride,
+  isNewSession = false,
 ): Promise<ResolvedSessionSandbox> {
   const persisted: SessionSandboxData | undefined = readSessionSandbox(entries);
   const membership = readSessionProjectMembership(entries);
@@ -85,7 +99,7 @@ async function resolveSessionSandboxWithOverride(
     return {
       override: requestedOverride,
       policy: {
-        mode: requestedOverride === "inherit" ? "off" : requestedOverride,
+        mode: requestedOverride === "inherit" ? unassignedSandboxPolicy(cwd).mode : requestedOverride,
         projectRoot: cwd,
         network: false,
       },
@@ -97,9 +111,14 @@ async function resolveSessionSandboxWithOverride(
     return { override: persisted.override, policy: persisted.effective, shouldPersist: false };
   }
 
+  // Apply the safer default only during creation of an explicitly unassigned
+  // managed chat. Reopening legacy chats must not silently change their policy.
+  const useWorkspaceDefault = isNewSession && membership.explicit && membership.projectId === null;
   return {
     override: "inherit",
-    policy: { mode: "off", projectRoot: cwd, network: false },
+    policy: useWorkspaceDefault
+      ? unassignedSandboxPolicy(cwd)
+      : { mode: "off", projectRoot: cwd, network: false },
     shouldPersist: membership.explicit,
   };
 }
@@ -107,8 +126,9 @@ async function resolveSessionSandboxWithOverride(
 export async function resolveSessionSandbox(
   cwd: string,
   entries: readonly SessionEntry[],
+  options: { isNewSession?: boolean } = {},
 ): Promise<ResolvedSessionSandbox> {
-  return resolveSessionSandboxWithOverride(cwd, entries);
+  return resolveSessionSandboxWithOverride(cwd, entries, undefined, options.isNewSession);
 }
 
 export async function resolveSessionSandboxOverride(

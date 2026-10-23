@@ -50,6 +50,7 @@ For port and hostname, command-line options override the corresponding environme
 | `PI_WEB_SKIP_VERSION_CHECK=1` | Legacy override that disables update checks | Unset |
 | `PI_WEB_ALLOWED_HOSTS` | Additional exact proxy or custom hostnames, comma-separated | Unset |
 | `PI_WEB_PASSWORD` | Enable browser password login; API clients may use Basic Auth with username `pi` | Authentication disabled |
+| `PI_WEB_LOCAL_FILE_ACTIONS=1` | Opt in to Finder/Explorer reveal on this same desktop computer; never enable on remote/forwarded servers. See [file artifacts](./docs/file-artifacts.md). | Disabled |
 | `PI_WEB_IDLE_TIMEOUT_MS` | Session idle timeout in milliseconds, up to `2147483647`; `0` disables idle shutdown; invalid or out-of-range values use the default | `600000` (10 min) |
 | `PI_WEB_SEARCH_MODE` | OpenAI Codex native web-search mode: `disabled`, `cached`, `indexed`, or `live` | `cached` |
 

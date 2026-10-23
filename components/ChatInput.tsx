@@ -33,6 +33,9 @@ import { OpenAICodexUsageBadge } from "./OpenAICodexUsageBadge";
 import { ApprovalModeControl } from "./ApprovalModeControl";
 import type { ApprovalMode } from "@/lib/session-approval";
 import { DEFAULT_SESSION_APPROVAL_MODE } from "@/lib/session-defaults";
+import { useChatFileUpload } from "@/hooks/useChatFileUpload";
+import { ChatAttachmentCards } from "./ChatAttachmentCards";
+import { buildAttachmentMessage, parseAttachmentMessage, mergeChatFiles, MAX_CHAT_ATTACHMENTS, MAX_CHAT_ATTACHMENT_BYTES, MAX_CHAT_ATTACHMENT_TOTAL_BYTES, type ChatFileAttachment } from "@/lib/chat-attachments";
 
 export { filterModelOptions } from "./ModelSelector";
 
@@ -93,6 +96,7 @@ interface Props {
   /** Session working directory — enables the @ file autocomplete menu */
   cwd?: string | null;
   sessionId?: string | null;
+  onEnsureSession?: () => Promise<string | null>;
   projectContext?: { name: string; primaryRoot: string } | null;
   hasActiveSession?: boolean;
 }
@@ -103,6 +107,7 @@ export interface ChatInputHandle {
   replaceMessage: (message: UserMessage) => void;
   prependText: (text: string) => void;
   addImages: (files: File[]) => void;
+  addFiles: (files: File[]) => void;
   rekeyDraft: (previousKey: string, nextKey: string) => void;
   restoreSubmission: (text: string, images?: ChatDraftImage[], targetDraftKey?: string) => void;
 }
@@ -595,6 +600,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   draftKey,
   cwd,
   sessionId,
+  onEnsureSession,
   projectContext,
   hasActiveSession = false,
   compact = false,
@@ -611,8 +617,11 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const [attachedImages, setAttachedImages] = useState<AttachedImage[]>(() => (
     draftKey ? draftImagesToAttachedImages(getDraft(draftKey)?.images) : []
   ));
+  const [attachedFiles, setAttachedFiles] = useState<ChatFileAttachment[]>(() => draftKey ? getDraft(draftKey)?.files ?? [] : []);
+  const attachedFilesRef = useRef(attachedFiles);
+  attachedFilesRef.current = attachedFiles;
   const trimmedValue = value.trimStart();
-  const bashMode = attachedImages.length === 0 && trimmedValue.startsWith("!");
+  const bashMode = attachedImages.length === 0 && attachedFiles.length === 0 && trimmedValue.startsWith("!");
   const bashExcluded = bashMode && trimmedValue.startsWith("!!");
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
@@ -694,6 +703,23 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   valueRef.current = value;
   attachedImagesRef.current = attachedImages;
 
+  const fileUpload = useChatFileUpload({
+    cwd, sessionId, draftKey, ensureSession: onEnsureSession,
+    onUploaded(files, targetDraftKey) {
+      if (targetDraftKey !== draftKeyRef.current) {
+        if (targetDraftKey) {
+          const stored = getDraft(targetDraftKey) ?? { value: "", images: [] };
+          setDraft(targetDraftKey, { ...stored, files: mergeChatFiles(stored.files, files) });
+        }
+        return;
+      }
+      const next = mergeChatFiles(attachedFilesRef.current, files);
+      attachedFilesRef.current = next;
+      if (targetDraftKey) setDraft(targetDraftKey, { value: valueRef.current, images: attachedImagesRef.current.map(imageToDraftImage), files: next });
+      setAttachedFiles(next);
+    },
+  });
+
   useImperativeHandle(ref, () => ({
     insertIfEmpty(text: string) {
       const ta = textareaRef.current;
@@ -712,9 +738,12 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     replaceMessage(message: UserMessage) {
       const ta = textareaRef.current;
       const current = ta ? ta.value : value;
-      if (!canRestoreUserMessage(current, attachedImagesRef.current.length, pendingImageCountRef.current)) return;
+      if (!canRestoreUserMessage(current, attachedImagesRef.current.length + attachedFilesRef.current.length, pendingImageCountRef.current) || fileUpload.uploading) return;
 
-      const restoredText = getUserMessageText(message);
+      const parsed = parseAttachmentMessage(getUserMessageText(message));
+      const restoredText = parsed.text;
+      attachedFilesRef.current = parsed.files;
+      setAttachedFiles(parsed.files);
       const restoredImages = draftImagesToAttachedImages(getUserMessageDraftImages(message));
       valueRef.current = restoredText;
       attachedImagesRef.current = restoredImages;
@@ -738,7 +767,11 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       const current = ta ? ta.value : value;
       // Mirrors the TUI's queue restore: queued text first, then whatever
       // the user already typed, separated by a blank line.
-      const combined = [text, current].filter((t) => t.trim()).join("\n\n");
+      const parsed = parseAttachmentMessage(text);
+      const nextFiles = mergeChatFiles(parsed.files, attachedFilesRef.current);
+      attachedFilesRef.current = nextFiles;
+      setAttachedFiles(nextFiles);
+      const combined = [parsed.text, current].filter((t) => t.trim()).join("\n\n");
       valueRef.current = combined;
       setValue(combined);
       setAtQuery(null);
@@ -760,9 +793,11 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       const currentDraft = {
         value: valueRef.current,
         images: attachedImagesRef.current.map(imageToDraftImage),
+        files: attachedFilesRef.current,
       };
       const moved = rekeyStoredDraft(previousKey, nextKey, currentDraft) ?? { value: "", images: [] };
       const unchanged = moved.value === currentDraft.value
+        && JSON.stringify(moved.files ?? []) === JSON.stringify(currentDraft.files)
         && moved.images.length === currentDraft.images.length
         && moved.images.every((image, index) => (
           image.data === currentDraft.images[index]?.data
@@ -772,6 +807,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       if (unchanged) return;
 
       const movedImages = draftImagesToAttachedImages(moved.images);
+      attachedFilesRef.current = moved.files ?? [];
+      setAttachedFiles(moved.files ?? []);
       valueRef.current = moved.value;
       attachedImagesRef.current = movedImages;
       setValue(moved.value);
@@ -794,6 +831,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       const storedDraft = !targetsCurrentComposer && destinationDraftKey
         ? getDraft(destinationDraftKey)
         : null;
+      const parsedSubmission = parseAttachmentMessage(text);
       const restoredDraft = mergeRestoredSubmissionDraft(
         text,
         images,
@@ -801,12 +839,15 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         targetsCurrentComposer
           ? attachedImagesRef.current.map(imageToDraftImage)
           : (storedDraft?.images ?? []),
+        targetsCurrentComposer ? attachedFilesRef.current : storedDraft?.files,
       );
       // The first optimistic message switches ChatWindow out of its empty-state
       // layout and remounts this component. Persist synchronously so recovery is
       // not lost if this instance is the one being unmounted.
       if (destinationDraftKey) setDraft(destinationDraftKey, restoredDraft);
       if (!targetsCurrentComposer) return;
+      attachedFilesRef.current = restoredDraft.files ?? [];
+      setAttachedFiles(restoredDraft.files ?? []);
       const restoredImages = images?.length
         ? [
             ...draftImagesToAttachedImages(images).slice(
@@ -821,7 +862,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       valueRef.current = restoredDraft.value;
       attachedImagesRef.current = restoredImages;
       setValue((current) => {
-        const restored = mergeRestoredSubmissionText(text, current);
+        const restored = mergeRestoredSubmissionText(parsedSubmission.text, current);
         valueRef.current = restored;
         return restored;
       });
@@ -873,6 +914,9 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     addImages(files: File[]) {
       processImageFiles(files);
     },
+    addFiles(files: File[]) {
+      processFiles(files);
+    },
   }));
 
   const processImageFiles = useCallback(async (files: File[]) => {
@@ -905,6 +949,28 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     }
   }, [compact]);
 
+  const processFiles = useCallback((files: File[]) => {
+    if (compact) return;
+    const images = files.filter((file) => file.type.startsWith("image/"));
+    if (images.length) void processImageFiles(images);
+    const documents = files.filter((file) => !file.type.startsWith("image/"));
+    if (!documents.length) return;
+    if (toolPreset === "none") { fileUpload.setError(t("chat.fileToolsRequired")); return; }
+    if (sandbox?.effective.mode === "read-only") { fileUpload.setError(t("chat.fileReadOnly")); return; }
+    if (fileUpload.uploading) return;
+    if (documents.length + attachedFilesRef.current.length > MAX_CHAT_ATTACHMENTS) { fileUpload.setError(t("chat.fileCountLimit")); return; }
+    if (documents.some((file) => file.size > MAX_CHAT_ATTACHMENT_BYTES) || documents.reduce((sum, file) => sum + file.size, 0) > MAX_CHAT_ATTACHMENT_TOTAL_BYTES) {
+      fileUpload.setError(t("chat.fileSizeLimit")); return;
+    }
+    void fileUpload.upload(documents);
+  }, [compact, processImageFiles, toolPreset, sandbox?.effective.mode, fileUpload, t]);
+
+  const removeFile = (id: string) => {
+    const next = attachedFilesRef.current.filter((file) => file.id !== id);
+    attachedFilesRef.current = next;
+    setAttachedFiles(next);
+  };
+
   const removeImage = useCallback((index: number) => {
     setAttachedImages((prev) => {
       const next = [...prev];
@@ -931,6 +997,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     if (draftKey) clearDraft(draftKey);
     if (draftKeyRef.current && draftKeyRef.current !== draftKey) clearDraft(draftKeyRef.current);
     clearImages();
+    attachedFilesRef.current = [];
+    setAttachedFiles([]);
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
@@ -941,8 +1009,9 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     setDraft(draftKey, {
       value,
       images: attachedImages.map(imageToDraftImage),
+      files: attachedFiles,
     });
-  }, [attachedImages, draftKey, value]);
+  }, [attachedImages, attachedFiles, draftKey, value]);
 
   useEffect(() => {
     const previousDraftKey = draftKeyRef.current;
@@ -952,6 +1021,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       setDraft(previousDraftKey, {
         value: valueRef.current,
         images: attachedImagesRef.current.map(imageToDraftImage),
+        files: attachedFilesRef.current,
       });
     }
 
@@ -959,6 +1029,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     draftKeyRef.current = draftKey;
     const nextValue = draft?.value ?? "";
     const nextImages = draftImagesToAttachedImages(draft?.images);
+    attachedFilesRef.current = draft?.files ?? [];
+    setAttachedFiles(draft?.files ?? []);
     valueRef.current = nextValue;
     attachedImagesRef.current = nextImages;
     setValue(nextValue);
@@ -1000,7 +1072,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   }, []);
 
   const runBuiltinCommand = useCallback(async (msg: string): Promise<boolean> => {
-    if (attachedImages.length || !msg.startsWith("/") || !onBuiltinCommand) return false;
+    if (attachedImages.length || attachedFiles.length || !msg.startsWith("/") || !onBuiltinCommand) return false;
     if (builtinCommandPendingRef.current) return true;
     builtinCommandPendingRef.current = true;
     setBuiltinCommandPending(true);
@@ -1013,18 +1085,20 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       builtinCommandPendingRef.current = false;
       setBuiltinCommandPending(false);
     }
-  }, [attachedImages.length, clearInput, onBuiltinCommand]);
+  }, [attachedImages.length, attachedFiles.length, clearInput, onBuiltinCommand]);
 
   const handleSend = useCallback(async () => {
     const msg = value.trim();
-    if (!msg && !attachedImages.length) return;
+    if ((!msg && !attachedImages.length && !attachedFiles.length) || fileUpload.uploading) return;
+    if (attachedFiles.length && toolPreset === "none") { fileUpload.setError(t("chat.fileToolsRequired")); return; }
     onAudioUnlock?.();
     const builtinAllowed = !isStreaming || canRunBuiltinSlashCommandWhileStreaming(msg);
     if (builtinAllowed && await runBuiltinCommand(msg)) return;
     if (isStreaming) return;
+    const message = buildAttachmentMessage(msg, attachedFiles);
     clearInput();
-    onSend(msg, attachedImages.length ? attachedImages : undefined);
-  }, [value, attachedImages, isStreaming, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
+    onSend(message, attachedImages.length ? attachedImages : undefined);
+  }, [value, attachedImages, attachedFiles, fileUpload, toolPreset, t, isStreaming, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
 
   const slashQuery = !compact && value.startsWith("/") && !/\s/.test(value.slice(1))
     ? value.slice(1).toLowerCase()
@@ -1060,7 +1134,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     ? t(slashQuery ? "chat.match" : "chat.command")
     : t(slashQuery ? "chat.matches" : "chat.commands", { count: filteredSlashCommands.length });
   const hasInputText = Boolean(value.trim());
-  const canQueueStreamingMessage = hasInputText || attachedImages.length > 0;
+  const canSubmit = !fileUpload.uploading && (hasInputText || attachedImages.length > 0 || attachedFiles.length > 0);
+  const canQueueStreamingMessage = !fileUpload.uploading && (hasInputText || attachedImages.length > 0 || attachedFiles.length > 0);
   // Warn when images are attached but the selected model is known not to accept
   // image input (#584), including a resolved default. Unknown models stay silent.
   const showImageUnsupportedWarning = (
@@ -1255,10 +1330,12 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   }, []);
 
   const sendQueued = useCallback((mode: "steer" | "followup") => {
-    const msg = value.trim();
-    if (!msg && !attachedImages.length) return;
+    const text = value.trim();
+    if ((!text && !attachedImages.length && !attachedFiles.length) || fileUpload.uploading) return;
+    if (attachedFiles.length && toolPreset === "none") { fileUpload.setError(t("chat.fileToolsRequired")); return; }
+    const msg = buildAttachmentMessage(text, attachedFiles);
     onAudioUnlock?.();
-    if (!attachedImages.length && onBuiltinCommand && canRunBuiltinSlashCommandWhileStreaming(msg)) {
+    if (!attachedImages.length && !attachedFiles.length && onBuiltinCommand && canRunBuiltinSlashCommandWhileStreaming(msg)) {
       void runBuiltinCommand(msg);
       return;
     }
@@ -1274,7 +1351,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     } else if (mode === "followup" && onFollowUp) {
       onFollowUp(msg, attachedImages.length ? attachedImages : undefined);
     }
-  }, [value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, clearInput, onAudioUnlock, runBuiltinCommand]);
+  }, [value, attachedImages, attachedFiles, fileUpload, toolPreset, t, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, clearInput, onAudioUnlock, runBuiltinCommand]);
 
   const getNextSlashIndex = useCallback((direction: "up" | "down" | "left" | "right") => {
     const lastIndex = displayedSlashCommands.length - 1;
@@ -1465,11 +1542,11 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
 
   const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = Array.from(e.clipboardData?.items ?? []);
-    const imageItems = items.filter((item) => item.type.startsWith("image/"));
-    if (!compact && imageItems.length) {
+    const fileItems = items.filter((item) => item.kind === "file");
+    if (!compact && fileItems.length) {
       e.preventDefault();
-      const files = imageItems.map((item) => item.getAsFile()).filter((f): f is File => f !== null);
-      processImageFiles(files);
+      const files = fileItems.map((item) => item.getAsFile()).filter((f): f is File => f !== null);
+      processFiles(files);
       return;
     }
 
@@ -1503,7 +1580,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       ta.focus();
       ta.setSelectionRange(start + markdown.length, start + markdown.length);
     });
-  }, [compact, processImageFiles, updateAtQuery]);
+  }, [compact, processFiles, updateAtQuery]);
 
   useEffect(() => {
     if (slashQuery === null) {
@@ -1671,12 +1748,11 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       {!compact && <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
         multiple
         style={{ display: "none" }}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
-          processImageFiles(files);
+          processFiles(files);
           e.target.value = "";
         }}
       />}
@@ -1811,6 +1887,12 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
             {compactError}
           </div>
         )}
+        {fileUpload.error && <ModelNoticeBanner tone="error" title={t("chat.fileUploadError")} body={fileUpload.error} onClose={() => fileUpload.setError(null)} />}
+        {(fileUpload.uploading || fileUpload.error) && <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--text-muted)", marginBottom: 8 }}>
+          {fileUpload.uploading ? <><span role="status">{t("chat.fileUploading", { progress: fileUpload.progress })}</span><progress max={100} value={fileUpload.progress} style={{ width: 100 }} /><button type="button" onClick={fileUpload.cancel}>{t("files.cancel")}</button></>
+            : fileUpload.canRetry ? <button type="button" onClick={() => void fileUpload.retry()}>{t("chat.fileRetry")}</button> : null}
+        </div>}
+        <ChatAttachmentCards files={attachedFiles} onRemove={removeFile} sessionId={sessionId} />
         {/* Image previews */}
         {attachedImages.length > 0 && (
           <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
@@ -2321,21 +2403,21 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
           ) : (
             <button
               onClick={handleSend}
-              disabled={!value.trim() && !attachedImages.length}
+              disabled={!canSubmit}
               style={{
                 flexShrink: 0,
                 alignSelf: "flex-end",
                 display: "flex", alignItems: "center", gap: 6,
                 padding: "7px 14px",
-                background: (value.trim() || attachedImages.length) ? "var(--accent)" : "var(--bg-panel)",
+                background: canSubmit ? "var(--accent)" : "var(--bg-panel)",
                 border: "none",
                 borderRadius: 8,
-                color: (value.trim() || attachedImages.length) ? "var(--accent-contrast)" : "var(--text-dim)",
-                cursor: (value.trim() || attachedImages.length) ? "pointer" : "not-allowed",
+                color: canSubmit ? "var(--accent-contrast)" : "var(--text-dim)",
+                cursor: canSubmit ? "pointer" : "not-allowed",
                 fontSize: 13,
                 fontWeight: 600,
                 letterSpacing: "-0.01em",
-                boxShadow: (value.trim() || attachedImages.length) ? "0 1px 3px color-mix(in srgb, var(--accent) 25%, transparent)" : "none",
+                boxShadow: canSubmit ? "0 1px 3px color-mix(in srgb, var(--accent) 25%, transparent)" : "none",
                 transition: "background 0.15s, box-shadow 0.15s",
               }}
             >
@@ -2371,30 +2453,30 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
           <div style={{ flex: isMobile ? "1 1 auto" : compactComposerLayout ? "1 1 0" : "0 1 auto", minWidth: 0, maxWidth: "100%", display: "flex", alignItems: "center", gap: 2, overflow: "hidden" }}>
             <button
               onClick={() => fileInputRef.current?.click()}
-             title={t("chat.attachImage")}
+              disabled={fileUpload.uploading}
+              title={t("chat.attachFile")}
+              aria-label={t("chat.attachFile")}
               style={{
                 flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
                 width: 32, height: 32, padding: 0,
                 background: "none", border: "none",
                 borderRadius: 9,
-                color: attachedImages.length ? "var(--accent)" : "var(--text-muted)",
-                cursor: "pointer",
+                color: attachedImages.length || attachedFiles.length ? "var(--accent)" : "var(--text-muted)",
+                cursor: fileUpload.uploading ? "wait" : "pointer",
                 opacity: 1,
                 transition: "background 0.12s, color 0.12s",
               }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.background = "var(--bg-hover)";
-                e.currentTarget.style.color = attachedImages.length ? "var(--accent)" : "var(--text)";
+                e.currentTarget.style.color = attachedImages.length || attachedFiles.length ? "var(--accent)" : "var(--text)";
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = "none";
-                e.currentTarget.style.color = attachedImages.length ? "var(--accent)" : "var(--text-muted)";
+                e.currentTarget.style.color = attachedImages.length || attachedFiles.length ? "var(--accent)" : "var(--text-muted)";
               }}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <polyline points="21 15 16 10 5 21" />
+                <path d="m21.4 11.6-9.2 9.2a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.9-2.9l9.2-9.2" />
               </svg>
             </button>
             {/* Model selector - visible always, disabled while the session or switch is busy */}

@@ -174,7 +174,10 @@ test("top-level New creates only local unassigned Recents chats", () => {
     isRemoteProjectSelection(projects, "/Users/nximo/Local/project", "/Users/nximo/Local/project"),
     false,
   );
-  assert.match(source, /isRemoteProjectSelection\(projects, selectedCwd, projectRoot\)[\s\S]*?await requestDefaultCwd\(\)/);
+  const handler = source.slice(source.indexOf("  const handleNewSession ="), source.indexOf("  const handleNewProjectSession ="));
+  assert.match(handler, /const cwd = await requestDefaultCwd\(\)/);
+  assert.doesNotMatch(handler, /if \(!selectedCwd\)|projectFor\(|isRemoteProjectSelection\(/);
+  assert.doesNotMatch(source, /onClick=\{handleNewSession\}\s*disabled=\{!selectedCwd\}/);
   assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), cwd, null\)/);
   assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), project\.primaryRoot, project\.id\)/);
 });

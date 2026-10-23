@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback, useMemo, type CSSProperties, type MouseEvent } from "react";
+import { useEffect, useState, useRef, useCallback, useMemo, type CSSProperties } from "react";
 import {
   Prism as SyntaxHighlighter,
   createElement as renderSyntaxNode,
@@ -14,12 +14,14 @@ import {
   DOCX_PREVIEW_MAX_BYTES,
   getFileExt,
   isAudioPath,
+  isBinarySpreadsheetPath,
   isDocumentPreviewPath,
   isImagePath,
   isVideoPath,
 } from "@/lib/file-types";
 import { encodeFilePathForApi, getFileDirectory, getFileName, getRelativeFilePath } from "@/lib/file-paths";
-import { resolveLocalFileHref, shouldOpenLocalFileInApp } from "@/lib/file-links";
+import { resolveLocalFileHref } from "@/lib/file-links";
+import { LocalFileLink } from "./LocalFileLink";
 import { parseFrontmatter } from "@/lib/frontmatter";
 import { markdownPreviewRehypePlugins, markdownPreviewRemarkPlugins, markdownUrlTransform, normalizeDisplayMath } from "@/lib/markdown";
 import { CodeBlock, MermaidBlock } from "./MermaidBlock";
@@ -27,6 +29,7 @@ import { FrontmatterCard } from "./FrontmatterCard";
 import { parseUnifiedPatch } from "@/lib/patch";
 import type { GitFileDiffResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
+import { FileActions } from "./FileActions";
 import {
   resolveInitialFileDisplayMode,
   type FileViewerDisplayMode as DisplayMode,
@@ -223,23 +226,9 @@ function getFileApiUrl(
   return `/api/files/${encoded}?${searchParams.toString()}`;
 }
 
+// Shared toolbar slot: download stays available even without native capabilities.
 function DownloadLink({ filePath, sourceSessionId }: { filePath: string; sourceSessionId?: string | null }) {
-  const { t } = useI18n();
-  return (
-    <a
-      href={getFileApiUrl(filePath, "download", sourceSessionId)}
-      download={getFileName(filePath)}
-      title={t("i18n.downloadFile")}
-      aria-label={t("i18n.downloadFile")}
-      className="file-viewer-icon-button"
-    >
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-        <polyline points="7 10 12 15 17 10" />
-        <line x1="12" y1="15" x2="12" y2="3" />
-      </svg>
-    </a>
-  );
+  return <FileActions filePath={filePath} sessionId={sourceSessionId} />;
 }
 
 type DiffLine = {
@@ -1078,6 +1067,23 @@ function DocumentViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }:
   );
 }
 
+function SpreadsheetFileViewer({ filePath, cwd, sourceSessionId }: Props) {
+  const { t } = useI18n();
+  // Binary spreadsheet containers must not fall through to UTF-8 source decoding.
+  return (
+    <div data-testid="spreadsheet-download-view" style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      <div className="file-viewer-toolbar" style={{ padding: "8px 16px", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 12, overflowWrap: "anywhere" }}>
+        {getRelativeFilePath(filePath, cwd)}
+      </div>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, padding: 24, textAlign: "center" }}>
+        <strong style={{ overflowWrap: "anywhere" }}>{getFileName(filePath)}</strong>
+        <p style={{ color: "var(--text-muted)", fontSize: 13, maxWidth: 400 }}>{t("files.spreadsheetDownloadHint")}</p>
+        <FileActions filePath={filePath} sessionId={sourceSessionId} labels />
+      </div>
+    </div>
+  );
+}
+
 export function FileViewer({
   filePath,
   cwd,
@@ -1102,6 +1108,9 @@ export function FileViewer({
   }
   if (isDocumentPreviewPath(filePath)) {
     return <DocumentViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watchEnabled={watchEnabled} />;
+  }
+  if (isBinarySpreadsheetPath(filePath)) {
+    return <SpreadsheetFileViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} />;
   }
   return (
     <TextFileViewer
@@ -1322,10 +1331,7 @@ function TextFileViewer({
   }, [fetchGitDiff, filePath, gitRefreshKey]);
 
   useEffect(() => {
-    // HTML gets the same rendered-first treatment as markdown: a generated page
-    // is usually more useful viewed than read as source. Both have a preview
-    // mode already; the source tab stays one click away. A restored choice or
-    // explicit mode hint always wins over this default.
+    // Render Markdown and HTML first unless an explicit/restored mode wins.
     if (
       defaultPreviewEligibleRef.current
       && !data?.truncated
@@ -1707,7 +1713,7 @@ function TextFileViewer({
             srcDoc={content}
             sandbox="allow-scripts"
             style={{ width: "100%", height: "100%", border: "none", background: "var(--bg)" }}
-             title={t("i18n.htmlPreview")}
+            title={t("i18n.htmlPreview")}
           />
         ) : isMarkdown && effectiveDisplayMode === "preview" ? (
           <div
@@ -1750,13 +1756,7 @@ function TextFileViewer({
                     return <a href={href} {...props}>{children}</a>;
                   }
 
-                  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
-                    if (!shouldOpenLocalFileInApp(event)) return;
-                    event.preventDefault();
-                    onOpenFile(linkedFile);
-                  };
-
-                  return <a href={href} {...props} onClick={handleClick}>{children}</a>;
+                  return <LocalFileLink href={href} {...props} filePath={linkedFile} sessionId={sourceSessionId} onOpenFile={onOpenFile}>{children}</LocalFileLink>;
                 },
                 img({ src, alt, ...props }) {
                   delete props.node;
@@ -1768,7 +1768,8 @@ function TextFileViewer({
                     : src;
                   // Dynamic local paths are served directly by the file API.
                   // eslint-disable-next-line @next/next/no-img-element
-                  return <img src={imageSrc} alt={alt ?? ""} loading="lazy" {...props} />;
+                  const image = <img src={imageSrc} alt={alt ?? ""} loading="lazy" {...props} />;
+                  return imagePath ? <span className="local-file-image">{image}<FileActions filePath={imagePath} sessionId={sourceSessionId} /></span> : image;
                 },
               }}
             >

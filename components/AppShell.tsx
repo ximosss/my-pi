@@ -1170,7 +1170,7 @@ export function AppShell() {
     fileName: string,
     options?: { sourceSessionId?: string | null; modeHint?: "diff" },
   ) => {
-    const sourceSessionId = options?.sourceSessionId;
+    const sourceSessionId = options?.sourceSessionId === undefined ? selectedSession?.id : options.sourceSessionId;
     const modeHint = options?.modeHint;
     const tabId = `file:${filePath}`;
     setFileTabs((prev) => openFileTab(prev, {
@@ -1184,7 +1184,7 @@ export function AppShell() {
     setRightPanelOpen(true);
     // On mobile the file panel is full-screen; close the drawer so it shows.
     if (isMobile) setSidebarOpen(false);
-  }, [isMobile]);
+  }, [isMobile, selectedSession?.id]);
 
   const handleOpenLinkedFile = useCallback((filePath: string) => {
     handleOpenFile(filePath, getFileName(filePath), { sourceSessionId: selectedSession?.id ?? null });
@@ -1211,9 +1211,16 @@ export function AppShell() {
 
   // Global keyboard shortcuts (handles Esc, Ctrl+Alt+N, Ctrl+J, etc.)
   useGlobalKeyboardShortcuts({
-    onNewSession: (cwd: string) => handleNewSession(`kb-${Date.now()}`, cwd),
+    onNewSession: async () => {
+      try {
+        const response = await fetch("/api/default-cwd", { method: "POST" });
+        const data = await response.json() as { cwd?: string };
+        if (response.ok && data.cwd) handleNewSession(crypto.randomUUID(), data.cwd, null);
+      } catch {
+        // Keep the current chat intact if workspace allocation fails.
+      }
+    },
     onToggleTerminal: isMobile ? undefined : handleToggleTerminal,
-    activeCwd,
   });
 
   const handleTerminalClosed = (tab: TerminalTab) => {
@@ -1249,7 +1256,7 @@ export function AppShell() {
   const handleViewFullHistory = useCallback(() => {
     if (!selectedSession) return;
     window.open(
-      `/api/sessions/${encodeURIComponent(selectedSession.id)}/export?inline=1`,
+      `/history/${encodeURIComponent(selectedSession.id)}`,
       "_blank",
       "noopener,noreferrer",
     );
@@ -2661,7 +2668,7 @@ export function AppShell() {
               onAttentionNeeded={handleAttentionNeeded}
               modelsRefreshKey={modelsRefreshKey}
               chatInputRef={sideChatInputRef}
-              onOpenFile={handleOpenLinkedFile}
+              onOpenFile={(filePath) => handleOpenFile(filePath, getFileName(filePath), { sourceSessionId: activeSideTab.session!.id })}
               onOpenSession={handleOpenSession}
               soundEnabled={soundEnabled}
               onSoundToggle={onSoundToggle}

@@ -1326,6 +1326,62 @@ pre, code {
   text-decoration: none;
 }
 
+.file-actions {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.file-actions-labeled .file-viewer-icon-button {
+  width: auto;
+  height: auto;
+  min-height: 30px;
+  flex-basis: auto;
+  padding: 5px 8px;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.local-file-link {
+  display: inline;
+}
+
+.local-file-link > .file-actions {
+  margin-inline-start: 5px;
+}
+
+.local-file-image {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.local-file-image > .file-actions {
+  display: flex;
+  width: fit-content;
+  margin-block: 4px;
+}
+
+.file-action-feedback {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  width: max-content;
+  max-width: min(280px, 75vw);
+  padding: 7px 9px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
 .file-viewer-icon-button:hover {
   background: var(--bg-hover) !important;
   color: var(--text);

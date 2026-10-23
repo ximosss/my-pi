@@ -1,6 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
 import { isResolvedPathWithinRoots, resolvePathForContainment } from "../path-security";
 import { sandboxReadRoots } from "./policy";
+import { codexDocumentProtectedPaths } from "../codex-documents";
 import type { SandboxPolicy } from "./types";
 
 export interface SandboxProtectedPath {
@@ -29,9 +30,12 @@ export function sandboxProtectedRelativePaths(): SandboxProtectedPath[] {
 }
 
 export function sandboxProtectedPaths(policy: SandboxPolicy): SandboxProtectedPath[] {
-  return [...sandboxReadRoots(policy)].flatMap((root) => (
-    sandboxProtectedRelativePaths().map(({ path, directory }) => ({ path: resolve(root, path), directory }))
-  ));
+  return [
+    ...[...sandboxReadRoots(policy)].flatMap((root) => (
+      sandboxProtectedRelativePaths().map(({ path, directory }) => ({ path: resolve(root, path), directory }))
+    )),
+    ...codexDocumentProtectedPaths(),
+  ];
 }
 
 function sameResolvedPath(left: string, right: string): boolean {

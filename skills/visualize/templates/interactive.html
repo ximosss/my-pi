@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Oscillation explorer — illustrative example</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+    body { margin: 0; background: #fff; color: #172033; }
+    main { max-width: 56rem; margin: auto; padding: clamp(1rem, 4vw, 2rem); }
+    h1 { font-size: clamp(1.25rem, 4vw, 1.75rem); margin: 0 0 .5rem; }
+    p { margin: .5rem 0 1.25rem; }
+    .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; }
+    label { display: grid; gap: .5rem; }
+    input { width: 100%; min-height: 44px; margin: 0; accent-color: #245dcc; }
+    output { font-variant-numeric: tabular-nums; }
+    svg { display: block; width: 100%; height: auto; margin-top: 1rem; overflow: hidden; }
+    .axis { stroke: #667085; stroke-width: 1; }
+    .grid { stroke: #d7dde5; stroke-width: 1; }
+    .wave { stroke: #245dcc; stroke-width: 2.5; fill: none; stroke-linejoin: round; }
+    text { fill: #172033; font: 12px system-ui, sans-serif; }
+    #summary { min-height: 3em; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #171c26; color: #edf1f7; }
+      text { fill: #edf1f7; }
+      .grid { stroke: #394454; }
+      .axis { stroke: #a6b1c2; }
+      .wave { stroke: #8cb4ff; }
+      input { accent-color: #8cb4ff; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Oscillation explorer</h1>
+    <p>Illustrative mathematical data: adjust amplitude and frequency to compare the resulting wave.</p>
+    <div class="controls">
+      <label for="amplitude">
+        <span>Amplitude: <output id="amplitude-value" for="amplitude">1.0</output></span>
+        <input id="amplitude" type="range" min="0" max="2" step="0.1" value="1">
+      </label>
+      <label for="frequency">
+        <span>Frequency: <output id="frequency-value" for="frequency">1.0 Hz</output></span>
+        <input id="frequency" type="range" min="0.5" max="3" step="0.1" value="1">
+      </label>
+    </div>
+    <svg id="chart" role="img" aria-labelledby="chart-title chart-description" viewBox="0 0 640 300" width="640" height="300">
+      <title id="chart-title">Sine wave over two seconds</title>
+      <desc id="chart-description">An illustrative wave with adjustable amplitude and frequency.</desc>
+      <defs><clipPath id="plot-clip"><rect x="64" y="20" width="552" height="224"/></clipPath></defs>
+      <g id="grid"></g>
+      <path class="axis" d="M64 20V244H616" fill="none"/>
+      <path id="wave" class="wave" clip-path="url(#plot-clip)"/>
+      <text id="time-label" x="340" y="288" text-anchor="middle">Time (s)</text>
+      <text transform="translate(17 132) rotate(-90)" text-anchor="middle">Displacement (units)</text>
+    </svg>
+    <p id="summary" aria-live="polite"></p>
+    <noscript>This interactive example requires JavaScript. The wave is calculated locally; no network is used.</noscript>
+  </main>
+  <script>
+    (() => {
+      const amplitude = document.getElementById('amplitude');
+      const frequency = document.getElementById('frequency');
+      const amplitudeValue = document.getElementById('amplitude-value');
+      const frequencyValue = document.getElementById('frequency-value');
+      const chart = document.getElementById('chart');
+      const grid = document.getElementById('grid');
+      const wave = document.getElementById('wave');
+      const summary = document.getElementById('summary');
+      const description = document.getElementById('chart-description');
+      const ns = 'http://www.w3.org/2000/svg';
+      const y = value => 132 - value / 2.2 * 112;
+      let lastWidth = 0;
+
+      function add(tag, attributes, text) {
+        const element = document.createElementNS(ns, tag);
+        for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
+        if (text !== undefined) element.textContent = text;
+        grid.appendChild(element);
+      }
+
+      function render() {
+        // Match logical width to the viewport so labels do not shrink on phones.
+        const width = Math.max(280, Math.round(chart.getBoundingClientRect().width));
+        lastWidth = width;
+        chart.setAttribute('viewBox', `0 0 ${width} 300`);
+        chart.setAttribute('height', '300');
+        chart.setAttribute('width', String(width));
+        const right = width - 24;
+        const plotWidth = right - 64;
+        const plotX = t => 64 + t / 2 * plotWidth;
+        chart.querySelector('clipPath rect').setAttribute('width', String(plotWidth));
+        chart.querySelector('.axis').setAttribute('d', `M64 20V244H${right}`);
+        const xTitle = document.getElementById('time-label');
+        xTitle.setAttribute('x', String((64 + right) / 2));
+        grid.replaceChildren();
+        for (const value of [-2, -1, 0, 1, 2]) {
+          add('line', { x1: 64, x2: right, y1: y(value), y2: y(value), class: 'grid' });
+          add('text', { x: 54, y: y(value) + 4, 'text-anchor': 'end' }, String(value));
+        }
+        const ticks = width < 440 ? [0, 1, 2] : [0, 0.5, 1, 1.5, 2];
+        for (const time of ticks) {
+          add('text', { x: plotX(time), y: 264, 'text-anchor': 'middle' }, String(time));
+        }
+        const a = Number(amplitude.value);
+        const f = Number(frequency.value);
+        const points = [];
+        for (let i = 0; i <= 400; i++) {
+          const time = i / 400 * 2;
+          points.push(`${i === 0 ? 'M' : 'L'}${plotX(time).toFixed(2)},${y(a * Math.sin(2 * Math.PI * f * time)).toFixed(2)}`);
+        }
+        wave.setAttribute('d', points.join(' '));
+        amplitudeValue.textContent = a.toFixed(1);
+        frequencyValue.textContent = `${f.toFixed(1)} Hz`;
+        summary.textContent = `Amplitude ${a.toFixed(1)} units; frequency ${f.toFixed(1)} Hz; period ${(1 / f).toFixed(2)} s.`;
+        description.textContent = `Illustrative sine wave over two seconds. ${summary.textContent}`;
+      }
+
+      amplitude.addEventListener('input', render);
+      frequency.addEventListener('input', render);
+      new ResizeObserver(() => {
+        if (Math.round(chart.getBoundingClientRect().width) !== lastWidth) render();
+      }).observe(chart);
+      render();
+    })();
+  </script>
+</body>
+</html>

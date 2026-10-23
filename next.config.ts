@@ -20,6 +20,8 @@ const SECURITY_HEADERS = [
 
 const nextConfig: NextConfig = {
   outputFileTracingRoot: configDir,
+  // User-supplied Codex resources must never be bundled into a release.
+  outputFileTracingExcludes: { "/*": ["./.local/**/*"] },
   // Pi Web only displays local static icons through next/image. Serving those
   // directly removes the high-risk image-optimizer parser from the attack
   // surface of this privileged local control plane.

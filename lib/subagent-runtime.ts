@@ -41,6 +41,8 @@ import { isBuiltInSubagentsEnabled, readSubagentSettings } from "./subagent-sett
 import { SubagentQueue } from "./subagent-queue";
 import { addWorktree, removeWorktree } from "./worktree";
 import { randomUUID } from "node:crypto";
+import { codexDocumentSkillOptions } from "./codex-documents";
+import { withSkillPolicy } from "./skill-policy";
 import { readSessionGoal } from "./session-goal";
 import { createApprovalGuardExtension } from "./approval-guard";
 import { appendSessionApprovalMode, type ApprovalMode, type ApprovalModeController } from "./session-approval";
@@ -216,6 +218,7 @@ export function createSubagentController(
         resourceLoaderOptions: {
           noExtensions: !profile.loadExtensions,
           noSkills: !profile.loadSkills,
+          ...(profile.loadSkills ? codexDocumentSkillOptions() : {}),
           noPromptTemplates: true,
           noThemes: true,
           noContextFiles: true,
@@ -239,6 +242,10 @@ export function createSubagentController(
           ? { resourceLoaderReloadOptions: projectTrustReloadOptions(childCwd, agentDir) }
           : {}),
       });
+
+      if (profile.loadSkills) {
+        services.resourceLoader = await withSkillPolicy(services.resourceLoader, childCwd, agentDir);
+      }
 
       const extensionToolNames = profile.loadExtensions
         ? profile.extensionTools?.length

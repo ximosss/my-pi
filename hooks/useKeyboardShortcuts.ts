@@ -21,12 +21,10 @@ export function registerAbortHandler(handler: (() => void) | null): void {
 // ---------------------------------------------------------------------------
 
 interface UseGlobalKeyboardShortcutsOptions {
-  /** Called when Ctrl+Alt+N is pressed. Receives current cwd. */
-  onNewSession?: (cwd: string) => void;
+  /** Called when Ctrl+Alt+N is pressed. Allocates an independent Recent chat. */
+  onNewSession?: () => void;
   /** Called when Ctrl+J is pressed. */
   onToggleTerminal?: () => void;
-  /** The currently selected project directory (sidebar cwd). */
-  activeCwd?: string | null;
 }
 
 export function isTerminalToggleShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "metaKey" | "shiftKey" | "repeat">): boolean {
@@ -43,7 +41,7 @@ export function isTerminalToggleShortcut(event: Pick<KeyboardEvent, "key" | "ctr
  *
  * Shortcuts handled here:
  *   Esc          – stop the running agent (via module-level abort handler)
- *   Ctrl+Alt+N   – create a new session in the active project directory
+ *   Ctrl+Alt+N   – create a new unassigned chat with its own workspace
  *   Ctrl+J       – toggle the workspace terminal
  *
  * Note: Esc inside <textarea> or <input> is deliberately NOT handled here.
@@ -54,7 +52,7 @@ export function isTerminalToggleShortcut(event: Pick<KeyboardEvent, "key" | "ctr
 export function useGlobalKeyboardShortcuts(
   options: UseGlobalKeyboardShortcutsOptions,
 ): void {
-  const { onNewSession, onToggleTerminal, activeCwd } = options;
+  const { onNewSession, onToggleTerminal } = options;
 
   useEffect(() => {
     if (!onToggleTerminal) return;
@@ -86,13 +84,13 @@ export function useGlobalKeyboardShortcuts(
 
       // ---- Ctrl+Alt+N: new session ----
       if (e.key === "n" && e.ctrlKey && e.altKey) {
-        if (!activeCwd || !onNewSession) return;
+        if (!onNewSession) return;
         e.preventDefault();
-        onNewSession(activeCwd);
+        onNewSession();
       }
     };
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [activeCwd, onNewSession]);
+  }, [onNewSession]);
 }

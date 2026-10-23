@@ -1024,19 +1024,14 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
   ), []);
 
   const handleNewSession = useCallback(async () => {
-    if (!selectedCwd) return;
-    // The global New button always creates a local, unassigned chat in Recents.
-    // A remote cwd is only valid through its Project, so fall back to the local
-    // default directory instead of accidentally sending it to the local APIs.
-    const projectRoot = projectFor(selectedCwd)?.root ?? null;
-    const cwd = isRemoteProjectSelection(projects, selectedCwd, projectRoot)
-      ? await requestDefaultCwd()
-      : selectedCwd;
+    // Global New always gets a private local workspace, regardless of the
+    // previously selected chat or Project. Project + keeps its explicit cwd.
+    const cwd = await requestDefaultCwd();
     if (!cwd) return;
     if (cwd !== selectedCwd) setSelectedCwd(cwd);
     // Pi will be spawned lazily when the user sends the first message.
     onNewSession?.(makeTemporarySessionId(), cwd, null);
-  }, [makeTemporarySessionId, selectedCwd, onNewSession, projectFor, projects, requestDefaultCwd]);
+  }, [makeTemporarySessionId, selectedCwd, onNewSession, requestDefaultCwd]);
 
   const handleNewProjectSession = useCallback((project: SidebarProject) => {
     setSelectedCwd(project.primaryRoot);
@@ -1104,10 +1099,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
 
   // Sessions of every worktree in the selected project are shown together
   const selectedProject = projectFor(selectedCwd);
-  const selectedProjectIsRemote = Boolean(
-    selectedCwd
-    && isRemoteProjectSelection(projects, selectedCwd, selectedProject?.root ?? null),
-  );
 
   // Per-project activity counts (running / unread) for the workspace selector.
   // Uses the same stable server key as the project list and filtering.
@@ -1343,13 +1334,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
           <div style={{ display: "flex", gap: 6 }}>
             <button
               onClick={handleNewSession}
-              disabled={!selectedCwd}
               style={{
                 display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
                 background: "var(--bg-hover)",
                 border: "1px solid var(--border)",
-                color: selectedCwd ? "var(--text-muted)" : "var(--text-dim)",
-                cursor: selectedCwd ? "pointer" : "not-allowed",
+                color: "var(--text-muted)",
+                cursor: "pointer",
                 height: 32,
                 paddingLeft: 10,
                 paddingRight: 12,
@@ -1360,20 +1350,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
                 flexShrink: 0,
                 transition: "background 0.12s, color 0.12s, border-color 0.12s",
               }}
-             title={selectedCwd
-               ? selectedProjectIsRemote
-                 ? t("sidebar.new")
-                 : t("sidebar.newSessionTitle", { path: selectedCwd })
-               : t("sidebar.selectProject")}
+              title={t("sidebar.new")}
               onMouseEnter={(e) => {
-                if (!selectedCwd) return;
                 e.currentTarget.style.background = "var(--bg-selected)";
                 e.currentTarget.style.color = "var(--accent)";
                 e.currentTarget.style.borderColor = "rgba(37,99,235,0.35)";
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = "var(--bg-hover)";
-                e.currentTarget.style.color = selectedCwd ? "var(--text-muted)" : "var(--text-dim)";
+                e.currentTarget.style.color = "var(--text-muted)";
                 e.currentTarget.style.borderColor = "var(--border)";
               }}
             >

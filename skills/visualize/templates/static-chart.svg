@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" role="img" aria-labelledby="title description">
+  <title id="title">Illustrative quarterly totals</title>
+  <desc id="description">Synthetic example, not measured data: Q1 30 units, Q2 50 units, Q3 40 units, Q4 70 units. The value axis begins at zero.</desc>
+  <rect width="640" height="360" fill="#ffffff"/>
+  <g font-family="system-ui, sans-serif" fill="#172033">
+    <text x="64" y="34" font-size="20" font-weight="600">Quarterly totals — example data</text>
+    <text x="64" y="58" font-size="14">Synthetic values; replace with verified observations.</text>
+    <g stroke="#d7dde5" stroke-width="1">
+      <path d="M80 280H600 M80 230H600 M80 180H600 M80 130H600 M80 80H600"/>
+    </g>
+    <path d="M80 80V280H600" fill="none" stroke="#667085"/>
+    <g font-size="14" text-anchor="end">
+      <text x="68" y="285">0</text><text x="68" y="235">20</text>
+      <text x="68" y="185">40</text><text x="68" y="135">60</text>
+      <text x="68" y="85">80</text>
+    </g>
+    <g fill="#245dcc">
+      <rect x="110" y="205" width="80" height="75"/>
+      <rect x="240" y="155" width="80" height="125"/>
+      <rect x="370" y="180" width="80" height="100"/>
+      <rect x="500" y="105" width="80" height="175"/>
+    </g>
+    <g font-size="16" text-anchor="middle">
+      <text x="150" y="195">30</text><text x="280" y="145">50</text>
+      <text x="410" y="170">40</text><text x="540" y="95">70</text>
+      <text x="150" y="306">Q1</text><text x="280" y="306">Q2</text>
+      <text x="410" y="306">Q3</text><text x="540" y="306">Q4</text>
+      <text x="340" y="341">Quarter</text>
+      <text transform="translate(24 180) rotate(-90)">Total (units)</text>
+    </g>
+  </g>
+</svg>

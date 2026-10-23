@@ -83,6 +83,11 @@ export function isVideoPath(filePath: string): boolean {
   return getVideoMime(filePath) !== null;
 }
 
+/** Binary spreadsheet containers must not fall through to UTF-8 source view. */
+export function isBinarySpreadsheetPath(filePath: string): boolean {
+  return getBaseName(filePath).includes(".") && ["xlsx", "xls", "xlsm", "xlsb", "ods", "xltx", "xltm"].includes(getFileExt(filePath));
+}
+
 export function isDocumentPreviewPath(filePath: string): boolean {
   return documentPreviewKind(filePath) !== null;
 }

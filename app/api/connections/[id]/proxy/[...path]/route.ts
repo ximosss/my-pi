@@ -11,6 +11,7 @@ const LOCAL_ONLY_PREFIXES = [
   "web-auth",
   "push",
   "app-update",
+  "local-file-actions",
 ];
 
 function allowedPath(parts: string[]): boolean {

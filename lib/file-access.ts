@@ -5,6 +5,7 @@ import { getAdditionalAllowedRoots, normalizeSlashes } from "./allowed-roots";
 import { isExistingPathWithinRoots, isPathWithinRoots } from "./path-security";
 import { listAllSessions } from "./session-reader";
 import { listProjects } from "./projects";
+import { isChatWorkspace } from "./chat-workspace";
 export { allowFileRoot, normalizeSlashes } from "./allowed-roots";
 export { isWindowsAbsolutePath } from "./paths";
 
@@ -50,6 +51,19 @@ export async function getAllowedFileRoots(): Promise<Set<string>> {
     }
   } catch {
     // ignore if home is unreadable
+  }
+
+  // Include allocated chat workspaces even before the first message persists
+  // a session. Authorize individual UUID directories, never the whole parent.
+  try {
+    const chatRoot = path.join(homedir(), "pi-chats");
+    for (const entry of readdirSync(chatRoot, { withFileTypes: true })) {
+      if (entry.isDirectory() && isChatWorkspace(path.join(chatRoot, entry.name))) {
+        roots.add(normalizeSlashes(path.join(chatRoot, entry.name)));
+      }
+    }
+  } catch {
+    // No independently allocated chat workspaces yet.
   }
 
   for (const root of getAdditionalAllowedRoots()) roots.add(root);

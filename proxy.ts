@@ -63,6 +63,9 @@ function nextApiResponse(request: NextRequest): NextResponse {
 }
 
 function nextPageResponse(request: NextRequest): NextResponse {
+  // History documents use the exporter's standalone scripts and security
+  // headers, not the app shell's nonce-based CSP.
+  if (/^\/history\/[^/]+$/.test(request.nextUrl.pathname)) return NextResponse.next();
   const nonce = createRequestNonce();
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set(NONCE_REQUEST_HEADER, nonce);
@@ -118,7 +121,7 @@ export function proxy(request: NextRequest) {
   if (!authenticated) {
     if (!isApiRequest) {
       const loginUrl = new URL("/login", request.url);
-      if (request.nextUrl.search) {
+      if (request.nextUrl.search || request.nextUrl.pathname.startsWith("/history/")) {
         loginUrl.searchParams.set("next", `${request.nextUrl.pathname}${request.nextUrl.search}`);
       }
       return NextResponse.redirect(loginUrl);
@@ -135,4 +138,4 @@ export function proxy(request: NextRequest) {
   return isApiRequest ? nextApiResponse(request) : nextPageResponse(request);
 }
 
-export const config = { matcher: ["/", "/login", "/api/:path*", "/_next/image"] };
+export const config = { matcher: ["/", "/login", "/history/:path*", "/api/:path*", "/_next/image"] };

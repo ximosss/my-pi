@@ -62,6 +62,15 @@ and diagnose an existing Session. New Chats inherit their Project by default.
 Changing policy rebuilds command resources rather than mutating a running
 process boundary.
 
+New unassigned Chats created in managed `~/pi-chats/<uuid>` workspaces default
+to `workspace-write` with network disabled, rooted at that individual directory.
+Their initial policy is persisted before tools are constructed, and `inherit`
+restores this independent-workspace default rather than borrowing a Project's
+settings. Unsent Chat Explorer/file requests use the same individual workspace
+boundary. Existing Chats retain their persisted policies; legacy Chats without
+a snapshot are not implicitly migrated. If the backend is unavailable, enabled
+Sandbox commands fail closed instead of silently running on the host.
+
 A built-in subagent receives the parent's effective policy and cannot request a
 broader one. For ordinary sessions, the primary checkout and active linked
 worktree follow the selected mode. An isolated-worktree subagent receives a

@@ -61,9 +61,15 @@ export interface SkillInfo {
     scope?: string;
   };
   install?: SkillInstallInfo;
+  policy?: {
+    globalEnabled: boolean;
+    projectOverride: "inherit" | "enabled" | "disabled";
+    effectiveEnabled: boolean;
+  };
 }
 
 export interface SkillsResponse {
+  projectRoot?: string;
   skills: SkillInfo[];
   diagnostics: ResourceDiagnostic[];
   projectResourcesLoaded: boolean;

@@ -33,6 +33,7 @@ import {
   ConfigSidebarText,
   ConfigSplitView,
   ConfigStatusDot,
+  ConfigSelect,
   ConfigSwitch,
 } from "./SettingsUi";
 
@@ -71,6 +72,8 @@ function shortVersion(version?: string): string {
 function SkillDetail({
   skill,
   cwd,
+  scope,
+  onPolicyChange,
   onToggle,
   toggling,
   saveError,
@@ -83,6 +86,8 @@ function SkillDetail({
 }: {
   skill: Skill;
   cwd: string;
+  scope: SkillInstallScope;
+  onPolicyChange: (skill: Skill, value: boolean | "inherit") => void;
   onToggle: (skill: Skill) => void;
   toggling: boolean;
   saveError: string | null;
@@ -96,6 +101,7 @@ function SkillDetail({
   const { t } = useI18n();
   const label = sourceLabel(skill);
   const enabled = !skill.disableModelInvocation;
+  const policy = skill.policy ?? { globalEnabled: true, projectOverride: "inherit", effectiveEnabled: true };
 
   function displayPath(p: string): string {
     if (label === "project" && p.startsWith(cwd)) {
@@ -119,20 +125,33 @@ function SkillDetail({
             </span>
           </ConfigDetailHeaderInfo>
           <ConfigDetailActions>
-            <ConfigSwitch
-              checked={enabled}
-              loading={toggling}
-              label={enabled ? t("i18n.visibleInPrompt") : t("i18n.hiddenFromPrompt")}
-              onChange={() => onToggle(skill)}
-            />
+            {scope === "global" ? (
+              <ConfigSwitch
+                checked={policy.globalEnabled}
+                loading={toggling}
+                label={t("skills.policy.globalEnabled")}
+                onChange={() => onPolicyChange(skill, !policy.globalEnabled)}
+              />
+            ) : (
+              <ConfigSelect
+                value={policy.projectOverride}
+                disabled={toggling}
+                label={t("skills.policy.projectOverride")}
+                options={[
+                  { value: "inherit", label: t("skills.policy.inherit") },
+                  { value: "enabled", label: t("skills.policy.enabled") },
+                  { value: "disabled", label: t("skills.policy.disabled") },
+                ]}
+                onChange={(value) => onPolicyChange(skill, value === "inherit" ? "inherit" : value === "enabled")}
+              />
+            )}
           </ConfigDetailActions>
         </ConfigDetailHeader>
         <div className="skill-detail-status-row">
-          {!enabled && (
-            <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
-              {t("i18n.hiddenButInvocable")}
-            </span>
-          )}
+          <span style={{ fontSize: 12, color: "var(--text-dim)" }}>
+            {t("skills.policy.effective")}: {policy.effectiveEnabled ? t("skills.policy.enabled") : t("skills.policy.disabled")}
+            {" · "}{policy.projectOverride === "inherit" ? t("skills.policy.inherit") : t("skills.policy.projectOverride")}
+          </span>
           {saveError && (
             <span style={{ fontSize: 12, color: "#f87171", overflowWrap: "anywhere" }}>
               {saveError}
@@ -140,6 +159,21 @@ function SkillDetail({
           )}
         </div>
       </div>
+
+      <details>
+        <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--text-muted)" }}>{t("skills.policy.advanced")}</summary>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
+          <span style={{ fontSize: 12 }}>{t("skills.policy.autoDiscover")}</span>
+          <ConfigSwitch
+            checked={enabled}
+            loading={toggling}
+            label={enabled ? t("i18n.visibleInPrompt") : t("i18n.hiddenFromPrompt")}
+            onChange={() => onToggle(skill)}
+          />
+        </div>
+        <p style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("skills.policy.frontmatterWarning")}</p>
+        {!enabled && <p style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("i18n.hiddenButInvocable")}</p>}
+      </details>
 
       {skill.install?.skillsShUrl && (
         <ConfigField label="Source">
@@ -574,6 +608,9 @@ export function SkillsConfig({
   const [updatingSkill, setUpdatingSkill] = useState<string | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [projectResourcesLoaded, setProjectResourcesLoaded] = useState(true);
+  const [policyScope, setPolicyScope] = useState<SkillInstallScope>("global");
+  const [projectRoot, setProjectRoot] = useState(cwd);
+  const [reloadRequired, setReloadRequired] = useState(false);
 
   const loadSkills = useCallback(async () => {
     setLoading(true);
@@ -585,6 +622,7 @@ export function SkillsConfig({
       const list = d.skills ?? [];
       setSkills(list);
       setProjectResourcesLoaded(d.projectResourcesLoaded ?? true);
+      setProjectRoot(d.projectRoot ?? cwd);
       setSelected((current) => {
         if (current && list.some((skill) => skill.filePath === current)) return current;
         const initialSkill = list.find((skill) => !skill.disableModelInvocation) ?? list[0];
@@ -715,6 +753,7 @@ export function SkillsConfig({
         setSaveError(d.error ?? `HTTP ${res.status}`);
         return;
       }
+      setReloadRequired(true);
       setSkills((prev) =>
         prev.map((s) =>
           s.filePath === skill.filePath
@@ -733,6 +772,30 @@ export function SkillsConfig({
     }
   }, []);
 
+  const changePolicy = useCallback(async (skill: Skill, enabled: boolean | "inherit") => {
+    setToggling((current) => new Set(current).add(skill.filePath));
+    setSaveError(null);
+    try {
+      const res = await fetch("/api/skills", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cwd, filePath: skill.filePath, scope: policyScope, enabled }),
+      });
+      const data = await res.json() as { error?: string };
+      if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`);
+      setReloadRequired(true);
+      await loadSkills();
+    } catch (error) {
+      setSaveError(String(error));
+    } finally {
+      setToggling((current) => {
+        const next = new Set(current);
+        next.delete(skill.filePath);
+        return next;
+      });
+    }
+  }, [cwd, policyScope, loadSkills]);
+
   const selectedSkill = skills.find((s) => s.filePath === selected) ?? null;
 
   return (
@@ -744,10 +807,28 @@ export function SkillsConfig({
           </div>
         )}
 
+        {reloadRequired && (
+          <div role="status" className="config-trust-notice">{t("skills.policy.reloadNotice")}</div>
+        )}
+
         {/* Body */}
         <ConfigSplitView>
           {/* Left: skill list */}
           <ConfigSidebar>
+            <div style={{ padding: 12, borderBottom: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 8 }}>
+              <ConfigSelect
+                value={policyScope}
+                label={t("skills.policy.scope")}
+                options={[
+                  { value: "global", label: t("skills.policy.globalScope") },
+                  { value: "project", label: t("skills.policy.projectScope") },
+                ]}
+                onChange={(value) => { setPolicyScope(value as SkillInstallScope); setSaveError(null); }}
+              />
+              <span title={projectRoot} style={{ fontSize: 11, color: "var(--text-dim)", overflowWrap: "anywhere" }}>
+                {policyScope === "project" ? shortenPath(projectRoot) : t("skills.policy.globalHint")}
+              </span>
+            </div>
             <ConfigSidebarList>
               {loading ? (
                 <div className="config-sidebar-message">
@@ -807,7 +888,9 @@ export function SkillsConfig({
                   const renderSkillRow = (skill: Skill) => {
                     const isSelected =
                       !addMode && selected === skill.filePath;
-                    const disabled = skill.disableModelInvocation;
+                    const disabled = policyScope === "global"
+                      ? skill.policy?.globalEnabled === false
+                      : skill.policy?.effectiveEnabled === false;
                     return (
                       <ConfigSidebarItem
                         key={skill.filePath}
@@ -821,6 +904,13 @@ export function SkillsConfig({
                         <ConfigSidebarText className={`is-grow${disabled ? " is-muted" : ""}`}>
                           {skill.name}
                         </ConfigSidebarText>
+                        {policyScope === "project" && (
+                          <span style={{ fontSize: 10, color: "var(--text-dim)", flexShrink: 0 }}>
+                            {skill.policy?.projectOverride === "enabled" ? t("skills.policy.enabled")
+                              : skill.policy?.projectOverride === "disabled" ? t("skills.policy.disabled")
+                              : t("skills.policy.inherited")}
+                          </span>
+                        )}
                         {(() => {
                           const key = updateKey(skill);
                           const status = key ? updateStatuses[key] : undefined;
@@ -886,6 +976,8 @@ export function SkillsConfig({
                 key={selectedSkill.filePath}
                 skill={selectedSkill}
                 cwd={cwd}
+                scope={policyScope}
+                onPolicyChange={changePolicy}
                 onToggle={toggle}
                 toggling={toggling.has(selectedSkill.filePath)}
                 saveError={saveError}

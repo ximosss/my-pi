@@ -9,6 +9,9 @@ import { generateApprovalExplanation } from "./approval-explanation";
 import { createCodexImageGenerationExtension } from "./codex-image-generation-extension";
 import { createCodexWebSearchExtension } from "./codex-web-search-extension";
 import { validateAgentImages } from "./image-attachments";
+import { codexDocumentSkillOptions } from "./codex-documents";
+import { withSkillPolicy } from "./skill-policy";
+import { attachmentMessagePreview } from "./chat-attachments";
 import { invalidateModelsCache } from "./models-cache";
 import { resolveVisibleModels, selectInitialModelScope } from "./model-scope";
 import {
@@ -2158,7 +2161,7 @@ export function getRpcSessionInfos(options: { includeTransient?: boolean } = {})
       created,
       modified: new Date(lastActivityMs).toISOString(),
       messageCount: messages.length,
-      firstMessage: firstUserMessage ? runtimeMessageText(firstUserMessage) || "(no messages)" : "(no messages)",
+      firstMessage: firstUserMessage ? attachmentMessagePreview(runtimeMessageText(firstUserMessage)) || "(no messages)" : "(no messages)",
       ...(session.projectId !== undefined ? { projectId: session.projectId } : {}),
       ...(subagent ? {
         parentSessionId: subagent.parentSessionId,
@@ -2263,7 +2266,7 @@ export async function startRpcSession(
   }
   const sessionCwd = sessionManager.getCwd();
   const sessionEntries = sessionManager.getEntries() as unknown as SessionEntry[];
-  const resolvedSandbox = await resolveSessionSandbox(sessionCwd, sessionEntries);
+  const resolvedSandbox = await resolveSessionSandbox(sessionCwd, sessionEntries, { isNewSession: !sessionFile });
   const approvalController: ApprovalModeController = {
     mode: readSessionApprovalMode(sessionEntries),
   };
@@ -2331,6 +2334,7 @@ export async function startRpcSession(
         ? {
             noExtensions: !subagentResources.loadExtensions,
             noSkills: !subagentResources.loadSkills,
+            ...(subagentResources.loadSkills ? codexDocumentSkillOptions() : {}),
             noPromptTemplates: true,
             noThemes: true,
             noContextFiles: true,
@@ -2353,6 +2357,7 @@ export async function startRpcSession(
         : chatOnly
           ? CHAT_ONLY_RESOURCE_LOADER_OPTIONS
         : {
+            ...codexDocumentSkillOptions(),
             extensionFactories: [
               createApprovalGuardExtension(resolvedSandbox.policy, approvalController, explainApproval),
               createCodexWebSearchExtension(),
@@ -2372,6 +2377,9 @@ export async function startRpcSession(
           },
       ...(trustReloadOptions ? { resourceLoaderReloadOptions: trustReloadOptions } : {}),
     });
+    if (!chatOnly && (!subagentResources || subagentResources.loadSkills)) {
+      services.resourceLoader = await withSkillPolicy(services.resourceLoader, sessionCwd, agentDir);
+    }
     const scope = await resolveVisibleModels(
       services.modelRuntime,
       services.settingsManager.getEnabledModels(),

@@ -1,6 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { codexDocumentReadRoots } from "../codex-documents";
 import { SANDBOX_MODES } from "./types";
 import type { SandboxMode, SandboxPolicy, SandboxProjectSettings } from "./types";
 
@@ -103,7 +104,7 @@ export function sandboxTemporaryRoots(policy: SandboxPolicy): Set<string> {
 }
 
 export function sandboxAccessibleReadRoots(policy: SandboxPolicy): Set<string> {
-  return new Set([...sandboxReadRoots(policy), ...sandboxTemporaryRoots(policy)]);
+  return new Set([...sandboxReadRoots(policy), ...sandboxTemporaryRoots(policy), ...codexDocumentReadRoots()]);
 }
 
 export function sandboxAccessibleWriteRoots(policy: SandboxPolicy): Set<string> {

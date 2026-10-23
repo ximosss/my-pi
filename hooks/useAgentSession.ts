@@ -1,5 +1,7 @@
 "use client";
 
+import { attachmentMessagePreview } from "@/lib/chat-attachments";
+
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useReducer } from "react";
 import type {
   AgentMessage,
@@ -693,7 +695,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       created: new Date().toISOString(),
       modified: new Date().toISOString(),
       messageCount,
-      firstMessage,
+      firstMessage: attachmentMessagePreview(firstMessage),
       ...(newSessionProjectId !== undefined ? { projectId: newSessionProjectId } : {}),
       transient: true,
     }, provisionalDraftKey);
@@ -2436,6 +2438,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     lastUserMsgRef, pendingScrollToUserRef, initialScrollDoneRef,
     // Actions
     handleSend, handleAbort, handleFork, handleNavigate, handleModelChange,
+    ensureSessionForAttachments: ensureNewSession,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     handleRecallQueue,
     handleBuiltinSlashCommand,
