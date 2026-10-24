@@ -383,7 +383,10 @@ export function createSubagentController(
               ? {
                   preflightResult: (success: boolean) => {
                     if (success && inner.agent.state) {
-                      inner.agent.state.systemPrompt = profile.systemPrompt;
+                      const [leading, ...messages] = inner.agent.state.messages;
+                      if (leading?.role === "system") {
+                        inner.agent.state.messages = [{ ...leading, content: profile.systemPrompt, sections: undefined }, ...messages];
+                      }
                     }
                   },
                 }

@@ -5,7 +5,7 @@
 import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import type { Dirent } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { writePrivateFileAtomicSync } from "./atomic-file";
@@ -381,10 +381,13 @@ export async function listSessionsIncremental(): Promise<ScannedSessionInfo[]> {
 
 	if (changed.length > 0 || stale.length > 0) queueIndexPersist();
 
-	// Preserve catalogue order for timestamp ties, independently of cache hits
-	// and the order in which concurrent file reads complete.
+	// SDK 0.86 preserves candidate order for equal activity timestamps. Its
+	// candidates are ordered by file mtime, then basename, both descending.
 	return results.filter((info) => info !== null)
-		.sort((a, b) => b.modified.getTime() - a.modified.getTime());
+		.sort((a, b) => b.modified.getTime() - a.modified.getTime()
+			|| (index.get(b.path)?.fp.mtimeMs ?? Number.NEGATIVE_INFINITY)
+				- (index.get(a.path)?.fp.mtimeMs ?? Number.NEGATIVE_INFINITY)
+			|| basename(b.path).localeCompare(basename(a.path)));
 }
 
 /** Test seam: drop all in-memory index state. */
