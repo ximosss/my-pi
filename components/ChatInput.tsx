@@ -35,6 +35,7 @@ import type { ApprovalMode } from "@/lib/session-approval";
 import { DEFAULT_SESSION_APPROVAL_MODE } from "@/lib/session-defaults";
 import { useChatFileUpload } from "@/hooks/useChatFileUpload";
 import { ChatAttachmentCards } from "./ChatAttachmentCards";
+import { ImagePreview } from "./ImagePreview";
 import { buildAttachmentMessage, parseAttachmentMessage, mergeChatFiles, MAX_CHAT_ATTACHMENTS, MAX_CHAT_ATTACHMENT_BYTES, MAX_CHAT_ATTACHMENT_TOTAL_BYTES, type ChatFileAttachment } from "@/lib/chat-attachments";
 
 export { filterModelOptions } from "./ModelSelector";
@@ -1898,13 +1899,17 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
           <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
             {attachedImages.map((img, i) => (
               <div key={i} style={{ position: "relative", flexShrink: 0 }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={img.previewUrl}
-                  alt=""
-                  style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 6, border: "1px solid var(--border)", display: "block" }}
-                />
+                <ImagePreview src={img.previewUrl}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={img.previewUrl}
+                    alt=""
+                    style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 6, border: "1px solid var(--border)", display: "block" }}
+                  />
+                </ImagePreview>
                 <button
+                  type="button"
+                  aria-label={t("chat.removeAttachment", { name: `${i + 1}` })}
                   onClick={() => removeImage(i)}
                   style={{
                     position: "absolute", top: -4, right: -4,

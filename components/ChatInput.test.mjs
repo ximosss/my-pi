@@ -762,7 +762,8 @@ test("renders image warnings for known text-only defaults without an explicit mo
         ),
       );
 
-      assert.match(html, /<img/);
+      assert.match(html, /<button[^>]*aria-label="Preview image"[^>]*aria-haspopup="dialog"[^>]*><img[^>]*src="data:image\/png;base64,aW1hZ2U="[^>]*\/><\/button>/);
+      assert.match(html, /<button type="button" aria-label="Remove 1"/);
       assert.equal(html.includes("Images may not be sent"), warningExpected, `default model: ${modelId}`);
       if (warningExpected) {
         assert.match(html, /The selected model \(Text Only\) does not support image input/);
