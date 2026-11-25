@@ -1339,6 +1339,20 @@ export function AppShell() {
   const sidebarContent = (
     <>
       <SessionSidebar
+        headerAction={
+          <button
+            type="button"
+            onClick={() => setSettingsSection(getLastSettingsSection(projectTrustCwd))}
+            title={translate("common.settings")}
+            aria-label={translate("common.settings")}
+            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-muted hover:bg-bg-hover hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m9.5 3-.5 2a7 7 0 0 0-1.8 1L5.3 5.4 3 9.4l1.5 1.4a7 7 0 0 0 0 2.4L3 14.6l2.3 4 1.9-.6a7 7 0 0 0 1.8 1l.5 2h5l.5-2a7 7 0 0 0 1.8-1l1.9.6 2.3-4-1.5-1.4a7 7 0 0 0 0-2.4L21 9.4l-2.3-4-1.9.6A7 7 0 0 0 15 5l-.5-2z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+        }
         selectedSessionId={selectedSession?.id ?? null}
         onSelectSession={handleSelectSession}
         onNewSession={handleNewSession}
@@ -1359,53 +1373,6 @@ export function AppShell() {
         onRunningSessionIdsChange={handleRunningSessionIdsChange}
         onSessionsChange={handleSessionsChange}
       />
-      <div style={{ padding: "8px", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 4 }}>
-        {([
-          ["models", translate("common.models")],
-          ["skills", translate("common.skills")],
-        ] as const).map(([section, label]) => {
-          const disabled = section !== "models" && !projectTrustCwd;
-          return (
-            <button
-              key={section}
-              type="button"
-              onClick={() => setSettingsSection(section)}
-              disabled={disabled}
-              title={disabled ? translate("settings.projectRequired") : label}
-              aria-label={label}
-              style={{
-                flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                height: 32, padding: 0, background: "none", border: "none",
-                borderRadius: 9, color: "var(--text-muted)", cursor: disabled ? "default" : "pointer",
-                fontSize: 12, opacity: disabled ? 0.35 : 1,
-                transition: "background 0.12s, color 0.12s",
-              }}
-              onMouseEnter={(event) => { if (!disabled) { event.currentTarget.style.background = "var(--bg-hover)"; event.currentTarget.style.color = "var(--text)"; } }}
-              onMouseLeave={(event) => { event.currentTarget.style.background = "none"; event.currentTarget.style.color = "var(--text-muted)"; }}
-            >
-              <SettingsSectionIcon section={section} size={14} strokeWidth={2} />
-              <span>{label}</span>
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setSettingsSection(getLastSettingsSection(projectTrustCwd))}
-          title={translate("common.settings")}
-          aria-label={translate("common.settings")}
-          style={{
-            flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-            height: 32, padding: 0, background: "none", border: "none",
-            borderRadius: 9, color: "var(--text-muted)", cursor: "pointer",
-            fontSize: 12, transition: "background 0.12s, color 0.12s",
-          }}
-          onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; event.currentTarget.style.color = "var(--text)"; }}
-          onMouseLeave={(event) => { event.currentTarget.style.background = "none"; event.currentTarget.style.color = "var(--text-muted)"; }}
-        >
-          <SettingsSectionIcon section="general" size={14} strokeWidth={2} />
-          <span>{translate("common.settings")}</span>
-        </button>
-      </div>
     </>
   );
 
@@ -1758,6 +1725,33 @@ export function AppShell() {
             <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z" />
           </svg>
           {!mobile && <span>{translate("tools.label")}</span>}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTopPanel(null);
+            if (mobile) setMobileToolbarMoreOpen(false);
+            setSettingsSection("skills");
+          }}
+          disabled={!projectTrustCwd}
+          title={projectTrustCwd ? translate("common.skills") : translate("settings.projectRequired")}
+          aria-label={translate("common.skills")}
+          style={{
+            display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+            width: mobile ? TOP_BAR_ICON_BUTTON_SIZE : undefined,
+            height: "100%", padding: mobile ? 0 : "0 12px",
+            background: "none", border: "none",
+            borderTop: "2px solid transparent", borderRight: "1px solid var(--border)",
+            cursor: projectTrustCwd ? "pointer" : "not-allowed",
+            color: "var(--text-muted)", opacity: projectTrustCwd ? 1 : 0.45,
+            fontSize: 11, whiteSpace: "nowrap", transition: "color 0.1s, background 0.1s",
+          }}
+          onMouseEnter={(event) => { if (projectTrustCwd) event.currentTarget.style.color = "var(--text)"; }}
+          onMouseLeave={(event) => { event.currentTarget.style.color = "var(--text-muted)"; }}
+          data-mobile-toolbar-action={mobile ? "skills" : undefined}
+        >
+          <SettingsSectionIcon section="skills" size={12} strokeWidth={2} />
+          {!mobile && <span>{translate("common.skills")}</span>}
         </button>
       </div>
     );
