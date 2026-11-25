@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { existsSync } from "fs";
-import { addWorktree, findCurrentWorktreePath, listWorktrees, removeWorktree, resolveProject } from "@/lib/worktree";
+import { addWorktree, findCurrentWorktreePath, listLocalBranches, listWorktrees, removeWorktree, resolveProject } from "@/lib/worktree";
 import { allowFileRoot, getAllowedFileRoots, isExistingFilePathAllowed, isFilePathAllowed } from "@/lib/file-access";
 import { projectIdentityKey } from "@/lib/project-identity";
 import { resolveProjectSandboxForCwd } from "@/lib/sandbox/effective-policy";
@@ -17,7 +17,7 @@ async function checkCwdAllowed(cwd: string): Promise<NextResponse | null> {
   return null;
 }
 
-// GET /api/worktrees?cwd=  →  { projectRoot, projectKey, isGit, isTopLevel, currentWorktreePath, worktrees }
+// GET /api/worktrees?cwd=  →  { projectRoot, projectKey, isGit, isTopLevel, currentWorktreePath, worktrees, branches }
 export async function GET(req: Request) {
   try {
     const cwd = new URL(req.url).searchParams.get("cwd");
@@ -30,6 +30,7 @@ export async function GET(req: Request) {
     const policy = await resolveProjectSandboxForCwd(cwd);
     const project = await resolveProject(cwd, policy);
     let worktrees: Awaited<ReturnType<typeof listWorktrees>> = [];
+    let branches: string[] = [];
     let currentWorktreePath: string | null = null;
     let isGit = true;
     try {
@@ -41,6 +42,7 @@ export async function GET(req: Request) {
       if (error instanceof SandboxUnavailableError) throw error;
       isGit = false;
     }
+    if (isGit) branches = await listLocalBranches(existsSync(cwd) ? cwd : project.projectRoot, policy);
     // Every listed path is a git-verified worktree of this project; allow the
     // file explorer to browse them even before they have any session (the
     // in-memory allowlist from addWorktree does not survive server restarts).
@@ -52,6 +54,7 @@ export async function GET(req: Request) {
       isTopLevel: project.isTopLevel,
       currentWorktreePath,
       worktrees,
+      branches,
     });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });

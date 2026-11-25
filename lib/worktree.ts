@@ -147,6 +147,12 @@ async function getRepoRoot(cwd: string, policy: SandboxPolicy): Promise<string> 
   return realPathOrSelf(dirname(toNativePath(commonDir)));
 }
 
+/** Local refs only: branches are independent of the number of checkouts. */
+export async function listLocalBranches(cwd: string, policy: SandboxPolicy = offPolicy(cwd)): Promise<string[]> {
+  const out = await git(cwd, ["for-each-ref", "--sort=refname", "--format=%(refname:strip=2)", "refs/heads/"], policy);
+  return out ? out.split("\n") : [];
+}
+
 export async function listWorktrees(cwd: string, policy: SandboxPolicy = offPolicy(cwd)): Promise<WorktreeInfo[]> {
   let operationPolicy = policy;
   if (policy.mode !== "off") {

@@ -10,6 +10,15 @@ test("uses the server-resolved current worktree identity", () => {
     source,
     /const currentWorktree =[\s\S]*?worktreeState\.currentWorktreePath[\s\S]*?worktree\.path === worktreeState\.currentWorktreePath/,
   );
-  assert.match(source, /if \(currentWorktreePath === path\) setSelectedCwd\(worktreeState\.projectRoot\)/);
+  assert.match(source, /currentWorktreePath=\{currentWorktreePath\}/);
   assert.doesNotMatch(source, /const isCurrent = wt\.path === selectedCwd/);
+});
+
+test("Git overview is read-only and refreshes when opened", () => {
+  assert.match(source, /branches: d\.branches \?\? \[\]/);
+  assert.match(source, /if \(!wtDropdownOpen\) setWtRefreshKey/);
+  assert.match(source, /aria-expanded=\{wtDropdownOpen\}/);
+  assert.match(source, /<GitOverview/);
+  assert.doesNotMatch(source, /handleCreateWorktree|handleRemoveWorktree|wtNewOpen|wtConfirmRemove/);
+  assert.doesNotMatch(source, /t\("sidebar\.main"\)/);
 });
