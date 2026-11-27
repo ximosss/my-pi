@@ -10,6 +10,7 @@ import {
 } from "@/lib/settings-navigation";
 import {
   ConfigButton,
+  ConfigConfirmDialog,
   ConfigDetail,
   ConfigDetailActions,
   ConfigDetailHeader,
@@ -27,7 +28,6 @@ import {
   ConfigSidebarItem,
   ConfigSidebarList,
   ConfigSidebarText,
-  ConfigSectionTitle,
   ConfigSplitView,
   ConfigStatusDot,
   ConfigSwitch,
@@ -94,6 +94,13 @@ function statusColor(status: PluginPackageInfo["status"]): string {
   if (status === "installed") return "#f59e0b";
   if (status === "disabled") return "var(--text-dim)";
   return "#ef4444";
+}
+
+function packageStatusLabel(pkg: PluginPackageInfo, t: ReturnType<typeof useI18n>["t"]): string {
+  if (pkg.disabled) return t("i18n.disabled");
+  if (pkg.filtered) return t("i18n.filtered");
+  if (pkg.status === "loaded") return t("plugins.loaded");
+  return pkg.status === "installed" ? t("i18n.installed") : t("i18n.notFound");
 }
 
 function ResourceList({ pkg }: { pkg: PluginPackageInfo }) {
@@ -414,38 +421,33 @@ function AddPluginPanel({
 
 function PackageDetail({
   pkg,
-  cwd,
   busyKey,
-  actionError,
-  actionMessage,
-  sessionId,
+  actionsDisabled,
   updateStatus,
   checkingUpdate,
   updateError,
   onAction,
   onCheckUpdate,
-  onReloadSession,
 }: {
   pkg: PluginPackageInfo;
-  cwd: string;
   busyKey: string | null;
-  actionError: string | null;
-  actionMessage: string | null;
-  sessionId: string | null;
+  actionsDisabled: boolean;
   updateStatus?: PluginUpdateResult;
   checkingUpdate: boolean;
   updateError: string | null;
   onAction: (action: PluginAction, pkg: PluginPackageInfo) => void;
   onCheckUpdate: () => void;
-  onReloadSession: () => void;
 }) {
   const { t } = useI18n();
+  const moreRef = useRef<HTMLDetailsElement>(null);
   const key = packageKey(pkg);
-  const busy = busyKey?.endsWith(key) ?? false;
-  const reloadBusy = busyKey === "reload";
-  const enabled = !pkg.disabled;
-  const canCheckForUpdates = pkg.canCheckForUpdates;
   const updateAvailable = updateStatus?.state === "update-available";
+  const checkingSupported = pkg.canCheckForUpdates;
+  const updateSummary = checkingUpdate ? t("i18n.checking")
+    : updateAvailable ? t("i18n.updateAvailable")
+    : updateStatus?.state === "up-to-date" ? t("i18n.upToDate")
+    : updateStatus?.state === "unsupported" ? t("i18n.automaticChecksUnavailable")
+    : updateStatus ? updateStatus.message || t("i18n.checkFailed") : null;
 
   return (
     <ConfigDetailStack>
@@ -455,7 +457,7 @@ function PackageDetail({
             <ConfigDetailTitle>{pkg.packageName || pkg.source}</ConfigDetailTitle>
             <ScopeTag scope={pkg.scope} />
             <span className="config-entity-status" style={{ color: statusColor(pkg.status) }}>
-              {pkg.disabled ? t("i18n.disabled") : pkg.filtered ? t("i18n.filtered") : pkg.status}
+              {packageStatusLabel(pkg, t)}
             </span>
           </div>
         </ConfigDetailHeaderInfo>
@@ -463,128 +465,71 @@ function PackageDetail({
         <ConfigDetailActions>
           <ConfigButton
             size="small"
-            variant={updateAvailable ? "primary" : undefined}
-            onClick={updateAvailable || !canCheckForUpdates
-              ? () => onAction("update", pkg)
-              : onCheckUpdate}
-            disabled={busy || reloadBusy || checkingUpdate}
-            title={updateAvailable ? t("i18n.updateAvailable") : undefined}
+            variant={updateAvailable ? "primary" : "secondary"}
+            onClick={updateAvailable || !checkingSupported ? () => onAction("update", pkg) : onCheckUpdate}
+            disabled={actionsDisabled}
           >
-             {busyKey === `update:${key}`
-               ? t("i18n.updating")
-               : checkingUpdate
-                 ? t("i18n.checking")
-                 : updateAvailable || !canCheckForUpdates
-                   ? t("i18n.update")
-                   : t("i18n.check")}
+            {busyKey === `update:${key}` ? t("i18n.updating")
+              : checkingUpdate ? t("i18n.checking")
+              : updateAvailable || !checkingSupported ? t("i18n.update") : t("i18n.check")}
           </ConfigButton>
           <ConfigSwitch
-            checked={enabled}
-            loading={busy || reloadBusy}
+            checked={!pkg.disabled}
+            disabled={actionsDisabled}
+            loading={busyKey === `enable:${key}` || busyKey === `disable:${key}`}
             onChange={() => onAction(pkg.disabled ? "enable" : "disable", pkg)}
-            label={pkg.disabled ? t("i18n.enablePackage") : t("i18n.disablePackage")}
+            label={t("plugins.enabled")}
           />
+          <details
+            ref={moreRef}
+            className="plugin-more"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !event.currentTarget.open) return;
+              event.preventDefault();
+              event.stopPropagation();
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector("summary")?.focus();
+            }}
+          >
+            <summary className="config-button config-button-small config-button-secondary" aria-label={t("plugins.more")} title={t("plugins.more")}>•••</summary>
+            <div className="plugin-more-actions">
+              <ConfigButton size="small" variant="danger" disabled={actionsDisabled} onClick={() => {
+                const details = moreRef.current;
+                if (details) {
+                  details.open = false;
+                  details.querySelector("summary")?.focus();
+                }
+                onAction("remove", pkg);
+              }}>{t("plugins.remove")}</ConfigButton>
+            </div>
+          </details>
         </ConfigDetailActions>
       </ConfigDetailHeader>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(96px, 130px) minmax(0, 1fr)",
-          gap: "9px 14px",
-          fontSize: 12,
-          lineHeight: 1.45,
-        }}
-      >
-        <div style={{ color: "var(--text-dim)" }}>{t("i18n.version")}</div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-          <div className="skill-version-row">
-            <span className="skill-version-value">{versionSummary(pkg, t)}</span>
-            {updateAvailable && (
-              <span className="skill-version-value is-update" title={updateStatus.displayName}>
-                {t("i18n.updateAvailable")}
-              </span>
-            )}
-            {canCheckForUpdates && (checkingUpdate || (updateStatus && !updateAvailable)) && (
-              <span
-                className={`skill-update-status ${checkingUpdate
-                  ? "is-checking"
-                  : updateStatus?.state === "up-to-date"
-                    ? "is-success"
-                    : updateStatus?.state === "error"
-                      ? "is-error"
-                      : "is-muted"}`}
-              >
-                {checkingUpdate
-                  ? t("i18n.checking")
-                  : updateStatus?.state === "up-to-date"
-                    ? t("i18n.upToDate")
-                    : updateStatus?.state === "unsupported"
-                      ? t("i18n.automaticChecksUnavailable")
-                      : updateStatus?.message || t("i18n.checkFailed")}
-              </span>
-            )}
-          </div>
-          {updateError && (
-            <span style={{ fontSize: 12, color: "#ef4444" }}>{updateError}</span>
-          )}
+      {updateSummary && <span role="status" className={updateAvailable ? "plugin-update-available" : "config-sidebar-status"}>{updateSummary}</span>}
+      {updateError && <span className="config-status-error" role="alert">{updateError}</span>}
+
+      <div className="config-setting-rows">
+        <div className="config-setting-row">
+          <strong>{t("i18n.resources")}</strong>
+          <span className="config-setting-copy">{resourceSummary(pkg, t)}</span>
         </div>
-        <div style={{ color: "var(--text-dim)" }}>{t("i18n.resources")}</div>
-         <div style={{ color: "var(--text-muted)" }}>{resourceSummary(pkg, t)}</div>
       </div>
+
+      {pkg.resources.length > 0 && <ConfigDisclosure label={t("i18n.resolvedResources")}>
+        <ResourceList pkg={pkg} />
+      </ConfigDisclosure>}
 
       <ConfigDisclosure label={t("settings.details")}>
         <div className="config-entity-metadata">
+          <span>{t("i18n.version")}</span><code>{versionSummary(pkg, t)}</code>
           <span>{t("i18n.source")}</span><code>{pkg.source}</code>
-          <div style={{ color: "var(--text-dim)" }}>{t("i18n.installedPath")}</div>
-          <div
-            style={{
-              color: pkg.installedPath ? "var(--text-muted)" : "#ef4444",
-              fontFamily: "var(--font-mono)",
-              overflowWrap: "anywhere",
-            }}
-          >
-            {pkg.installedPath ? shortenPath(pkg.installedPath) : t("i18n.notFound")}
-          </div>
-          <div style={{ color: "var(--text-dim)" }}>{t("i18n.cwd")}</div>
-          <div style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", overflowWrap: "anywhere" }}>
-            {shortenPath(cwd)}
-          </div>
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <ConfigSectionTitle>{t("i18n.resolvedResources")}</ConfigSectionTitle>
-          <ResourceList pkg={pkg} />
-        </div>
-        <div className="config-detail-actions">
-          <ConfigButton
-            size="small"
-            onClick={onReloadSession}
-            disabled={!sessionId || reloadBusy || busy}
-             title={sessionId ? t("i18n.reloadSession") : t("i18n.openSessionToReload")}
-          >
-             {reloadBusy ? t("i18n.reloading") : t("i18n.reloadSession")}
-          </ConfigButton>
-          <ConfigButton
-            variant="danger"
-            size="small"
-            onClick={() => onAction("remove", pkg)}
-            disabled={busy || reloadBusy}
-          >
-             {busyKey === `remove:${key}` ? t("i18n.removing") : t("i18n.remove")}
-          </ConfigButton>
+          <span>{t("i18n.installedPath")}</span><code>{pkg.installedPath ? shortenPath(pkg.installedPath) : t("i18n.notFound")}</code>
         </div>
       </ConfigDisclosure>
-
-      {actionMessage && (
-        <div style={{ fontSize: 12, color: "#16a34a" }}>
-          {actionMessage}
-        </div>
-      )}
-      {actionError && (
-        <div style={{ fontSize: 12, color: "#ef4444", whiteSpace: "pre-wrap" }}>
-          {actionError}
-        </div>
-      )}
     </ConfigDetailStack>
   );
 }
@@ -643,6 +588,9 @@ export function PluginsConfig({
   const [installSource, setInstallSource] = useState("");
   const [installScope, setInstallScope] = useState<PluginScope>("global");
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<PluginPackageInfo | null>(null);
+  const [removeError, setRemoveError] = useState("");
+  const [reloadPendingSession, setReloadPendingSession] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [updateStatuses, setUpdateStatuses] = useState<Record<string, PluginUpdateResult>>({});
@@ -758,9 +706,7 @@ export function PluginsConfig({
       setData(next);
       setUpdateStatuses({});
       setActionMessage(t("i18n.packagesUpdated"));
-      if (sessionId) {
-        setActionMessage(`${t("i18n.packagesUpdated")} ${t("agents.reloadRequired")}`);
-      }
+      setReloadPendingSession(sessionId);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -769,10 +715,12 @@ export function PluginsConfig({
   }, [cwd, sessionId, t]);
 
   const runAction = useCallback(async (action: PluginAction, pkg: PluginPackageInfo) => {
+    if (busyKey || updatingAll) return;
     const key = packageKey(pkg);
     setBusyKey(`${action}:${key}`);
     setActionError(null);
     setActionMessage(null);
+    if (action === "remove") setRemoveError("");
     try {
       const res = await fetch("/api/plugins", {
         method: "POST",
@@ -782,6 +730,7 @@ export function PluginsConfig({
       const next = (await res.json()) as PluginsResponse & { error?: string };
       if (!res.ok || next.error) throw new Error(next.error ?? `HTTP ${res.status}`);
       setData(next);
+      setReloadPendingSession(sessionId);
       if (action === "remove") {
         setSelected(next.packages[0]
           ? packageKey(next.packages[0])
@@ -789,7 +738,8 @@ export function PluginsConfig({
             ? extensionKey(next.standaloneExtensions[0])
             : null);
         if (next.packages.length === 0 && next.standaloneExtensions.length === 0) setAddMode(true);
-        setActionMessage("Package removed.");
+        setRemoveTarget(null);
+        setActionMessage(t("plugins.removed"));
         setUpdateStatuses((current) => {
           const nextStatuses = { ...current };
           delete nextStatuses[key];
@@ -797,10 +747,10 @@ export function PluginsConfig({
         });
       } else {
         const messages: Record<Exclude<PluginAction, "remove">, string> = {
-          install: "Package installed.",
-          update: "Package updated.",
-          disable: "Package disabled.",
-          enable: "Package enabled.",
+          install: t("plugins.installed"),
+          update: t("plugins.updated"),
+          disable: t("plugins.disabled"),
+          enable: t("plugins.activated"),
         };
         setActionMessage(messages[action]);
         if (action === "update") {
@@ -812,15 +762,17 @@ export function PluginsConfig({
         }
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      if (action === "remove") setRemoveError(message);
+      else setActionError(message);
     } finally {
       setBusyKey(null);
     }
-  }, [cwd]);
+  }, [busyKey, cwd, sessionId, t, updatingAll]);
 
   const installPlugin = useCallback(async () => {
     const source = normalizePluginSourceInput(installSource).trim();
-    if (!source) return;
+    if (!source || busyKey || updatingAll) return;
     setInstallSource(source);
     const key = `${installScope}\0${source}`;
     setBusyKey(`install:${key}`);
@@ -839,30 +791,32 @@ export function PluginsConfig({
       setSelected(installed ? packageKey(installed) : key);
       setAddMode(false);
       setInstallSource("");
-      setActionMessage("Package installed.");
+      setActionMessage(t("plugins.installed"));
+      setReloadPendingSession(sessionId);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyKey(null);
     }
-  }, [cwd, installScope, installSource]);
+  }, [busyKey, cwd, installScope, installSource, sessionId, t, updatingAll]);
 
   const reloadSession = useCallback(async () => {
-    if (!sessionId) return;
+    if (!sessionId || busyKey || updatingAll) return;
     setBusyKey("reload");
     setActionError(null);
     setActionMessage(null);
     try {
       await sendAgentCommand(sessionId, { type: "reload" });
+      setReloadPendingSession(null);
       onReloaded?.();
       await loadPlugins();
-      setActionMessage("Session reloaded.");
+      setActionMessage(t("plugins.reloaded"));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyKey(null);
     }
-  }, [loadPlugins, onReloaded, sessionId]);
+  }, [busyKey, loadPlugins, onReloaded, sessionId, t, updatingAll]);
 
   const addBusy = busyKey?.startsWith("install:") ?? false;
   const availableUpdateCount = Object.values(updateStatuses).filter(
@@ -926,7 +880,7 @@ export function PluginsConfig({
                   {groupedPackages.map((group) => (
                     <div key={group.scope} className="config-sidebar-group">
                       <ConfigSidebarGroupLabel>
-                        {group.scope}
+                        {t(`skills.scope.${group.scope}`)}
                       </ConfigSidebarGroupLabel>
                       {group.packages.map((pkg) => {
                         const key = packageKey(pkg);
@@ -944,7 +898,8 @@ export function PluginsConfig({
                           >
                             <ConfigStatusDot active={!pkg.disabled} color={statusColor(pkg.status)} />
                             <ConfigSidebarText className={`is-grow${pkg.disabled ? " is-muted" : ""}`}>
-                              {pkg.source}
+                              <strong>{pkg.packageName || pkg.source}</strong>
+                              <small>{packageStatusLabel(pkg, t)}</small>
                             </ConfigSidebarText>
                             {updateStatuses[packageKey(pkg)]?.state === "update-available" && (
                               <span title={t("i18n.updateAvailable")} className="skill-update-indicator">
@@ -991,27 +946,45 @@ export function PluginsConfig({
               <PackageDetail
                 key={packageKey(selectedPackage)}
                 pkg={selectedPackage}
-                cwd={cwd}
                 busyKey={busyKey}
-                actionError={actionError}
-                actionMessage={actionMessage}
-                sessionId={sessionId}
+                actionsDisabled={footerBusy}
                 updateStatus={updateStatuses[packageKey(selectedPackage)]}
                 checkingUpdate={checkingUpdates.has(packageKey(selectedPackage))}
                 updateError={updateError}
-                onAction={runAction}
+                onAction={(action, pkg) => {
+                  if (action !== "remove") {
+                    void runAction(action, pkg);
+                    return;
+                  }
+                  setRemoveError("");
+                  setRemoveTarget(pkg);
+                }}
                 onCheckUpdate={() => void checkForUpdates(selectedPackage)}
-                onReloadSession={reloadSession}
               />
               ) : (
                 <ConfigEmptyState>{t("i18n.selectPackage")}</ConfigEmptyState>
               )}
+              {!addMode && actionError && <p className="config-status-error plugin-action-feedback" role="alert">{actionError}</p>}
+              {actionMessage && <p className="plugin-action-feedback" role="status">{actionMessage}</p>}
             </ConfigDetailStack>
           </ConfigDetail>
         </ConfigSplitView>
 
+        {removeTarget && <ConfigConfirmDialog
+          title={t("plugins.removeConfirm", { name: removeTarget.packageName || removeTarget.source })}
+          description={t("plugins.removeDescription", { scope: t(`skills.scope.${removeTarget.scope}`) })}
+          cancelLabel={t("i18n.cancel")}
+          confirmLabel={t("plugins.remove")}
+          busy={busyKey !== null}
+          error={removeError}
+          onCancel={() => setRemoveTarget(null)}
+          onConfirm={() => void runAction("remove", removeTarget)}
+        />}
+
         <ConfigFooter status={
-            availableUpdateCount > 0 ? (
+            sessionId && reloadPendingSession === sessionId ? (
+              <span role="status">{t("agents.reloadRequired")}</span>
+            ) : availableUpdateCount > 0 ? (
               <span style={{ fontSize: 12, color: "var(--accent)" }}>
                 {availableUpdateCount}{" "}
                 {availableUpdateCount === 1 ? t("i18n.update") : t("i18n.updates")}
@@ -1023,13 +996,14 @@ export function PluginsConfig({
               >
                 {data.diagnostics.length} diagnostic{data.diagnostics.length === 1 ? "" : "s"}
               </span>
-            ) : (
-              <span>
-                {data ? `${data.totals.extensions} ext · ${data.totals.skills} skills · ${data.totals.prompts} prompts · ${data.totals.themes} themes` : ""}
-              </span>
-            )}
+            ) : undefined}
         >
           {!embedded && <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>}
+          {sessionId && (reloadPendingSession === sessionId || busyKey === "reload") && (
+            <ConfigButton variant="secondary" onClick={() => void reloadSession()} disabled={footerBusy}>
+              {busyKey === "reload" ? t("i18n.reloading") : t("i18n.reloadSession")}
+            </ConfigButton>
+          )}
           {hasCheckablePackages && (
             <ConfigButton
               variant={availableUpdateCount > 0 ? "primary" : "secondary"}

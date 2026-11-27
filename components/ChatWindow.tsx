@@ -21,7 +21,6 @@ import { useAgentSession, type AgentPhase, type NoticeItem } from "@/hooks/useAg
 import { useDragDrop } from "@/hooks/useDragDrop";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import type { SessionStatsInfo } from "@/lib/pi-types";
-import { AppWordmark } from "./AppWordmark";
 import type { ToolEntry } from "@/lib/tool-presets";
 import { findChatScrollAnchor, type ChatScrollPosition } from "@/lib/chat-scroll-position";
 import {
@@ -1415,11 +1414,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       )}
 
       <div className="relative shrink-0">
-        {isEmptyNew && (
-          <div className="new-chat-brand">
-            <AppWordmark large />
-          </div>
-        )}
         {goal && session?.relation?.kind !== "side" && (
           <div style={{ padding: "0 16px" }}>
             <GoalCard goal={goal} disabled={sessionBusy} onUpdate={updateSessionGoal} />

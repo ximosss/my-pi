@@ -90,8 +90,8 @@ test("reuses the ChatInput model selector with scoped models", () => {
 });
 
 test("renders the stable agent id as text outside create mode", () => {
-  assert.match(source, /creating \? \(\s*<input aria-label=\{t\("agents\.name"\)\}/);
-  assert.match(source, /<code style=\{\{ minHeight: 34,[\s\S]*?\{draft\.name\}[\s\S]*?<\/code>/);
+  assert.match(source, /\{creating && <Field[^\n]*\n\s*<input aria-label=\{t\("agents\.name"\)\}/);
+  assert.match(source, /<code className="agents-profile-id" title=\{t\("agents\.name"\)\}>\{draft\.name\}<\/code>/);
   assert.doesNotMatch(source, /disabled=\{disabled \|\| !creating\}/);
 });
 
@@ -100,7 +100,7 @@ test("uses the same form controls for editable and readonly profiles", () => {
   assert.match(source, /<input aria-label=\{t\("agents\.description"\)\}[\s\S]*?disabled=\{disabled\}/);
   assert.match(source, /<textarea className="agents-system-prompt"[\s\S]*?disabled=\{disabled\}/);
   assert.match(source, /<Toggle key=\{tool\}[\s\S]*?disabled=\{disabled\}/);
-  assert.match(source, /<select aria-label=\{t\("agents\.thinking"\)\}[\s\S]*?disabled=\{disabled\}/);
+  assert.match(source, /<ConfigSelect\s+label=\{t\("agents\.thinking"\)\}[\s\S]*?disabled=\{disabled\}/);
   assert.match(source, /<input aria-label=\{t\("agents\.maxTurns"\)[\s\S]*?disabled=\{disabled\}/);
   assert.match(source, /<Toggle label=\{t\("agents\.inheritContext"\)\} disabled=\{disabled\}/);
   assert.match(source, /<Toggle label=\{t\("agents\.background"\)\} disabled=\{disabled\}/);
@@ -112,7 +112,7 @@ test("uses the same form controls for editable and readonly profiles", () => {
 test("shows disabled controls with a gray background", () => {
   const disabledStyle = source.match(/const disabledInputStyle: CSSProperties = \{([\s\S]*?)\n\};/)?.[1] ?? "";
   assert.match(source, /<textarea[^>]*aria-label=\{t\("agents\.prompt"\)\}[\s\S]*?disabled=\{disabled\}/);
-  assert.match(source, /height: 195,[\s\S]*?minHeight: 195,[\s\S]*?maxHeight: "60vh"[\s\S]*?resize: disabled \? "none" : "vertical"/);
+  assert.match(source, /rows=\{6\}[\s\S]*?minHeight: 100,[\s\S]*?maxHeight: "60vh"[\s\S]*?resize: disabled \? "none" : "vertical"/);
   assert.doesNotMatch(source, /agents-system-prompt[^\n]*fontFamily/);
   assert.match(disabledStyle, /background: "var\(--bg-panel\)"/);
   assert.match(disabledStyle, /color: "var\(--text-dim\)"/);

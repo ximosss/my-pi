@@ -27,6 +27,7 @@ import {
   ConfigListAction,
   ConfigPanelShell,
   ConfigSidebar,
+  ConfigSelect,
   ConfigSidebarGroupLabel,
   ConfigSidebarItem,
   ConfigSidebarList,
@@ -158,6 +159,7 @@ export function AgentsConfig({
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(() => getLastSettingsSelection("agents", cwd));
+  const [suggestProfileId, setSuggestProfileId] = useState(false);
   const [draft, setDraft] = useState<EditableProfile>(EMPTY_PROFILE);
   const [mode, setMode] = useState<EditorMode>("view");
   const [targetScope, setTargetScope] = useState<SubagentWritableScope>("global");
@@ -276,11 +278,9 @@ export function AgentsConfig({
   };
 
   const beginCreate = () => {
-    let name = "custom-agent";
-    let suffix = 2;
-    while (profiles.some((profile) => profile.name === name)) name = `custom-agent-${suffix++}`;
     setSelectedKey(null);
-    setDraft({ ...EMPTY_PROFILE, name, displayName: name });
+    setSuggestProfileId(true);
+    setDraft({ ...EMPTY_PROFILE, name: "", displayName: "" });
     setMode("create");
     setTargetScope("global");
     setError(null);
@@ -289,6 +289,7 @@ export function AgentsConfig({
   const beginDuplicate = () => {
     if (!selected) return;
     const name = duplicateProfileName(selected.name, profiles);
+    setSuggestProfileId(false);
     setSelectedKey(null);
     setDraft({
       ...editableProfile(selected),
@@ -367,6 +368,21 @@ export function AgentsConfig({
   const update = <K extends keyof EditableProfile>(key: K, value: EditableProfile[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
   };
+
+  const updateDisplayName = (displayName: string) => {
+    if (!creating || !suggestProfileId) {
+      update("displayName", displayName);
+      return;
+    }
+    const slug = displayName.trim().toLowerCase().normalize("NFKD").replace(/\p{Mark}/gu, "")
+      .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const base = slug || (displayName.trim() ? "custom-agent" : "");
+    let name = base;
+    let suffix = 2;
+    while (name && profiles.some((profile) => profile.name.toLowerCase() === name)) name = `${base}-${suffix++}`;
+    setDraft((current) => ({ ...current, displayName, name }));
+  };
+
 
   const toggleEnabled = async (enabled: boolean) => {
     if (creating) {
@@ -450,9 +466,9 @@ export function AgentsConfig({
 
   return (
     <ConfigPanelShell embedded={embedded} title={t("common.agents")} subtitle={shortenPath(cwd)} closeLabel={t("agents.close")} onClose={onClose}>
-      <div className="agents-feature-setting">
+      <div className="agents-feature-setting" role="group" aria-label={t("agents.runSettings")}>
         <div className="agents-feature-copy">
-          <strong>{t("agents.builtInTitle")}</strong>
+          <strong>{t("agents.runSettings")}</strong>
           <span>{t("agents.builtInDescription")}</span>
           {reloadNeeded && <span role="status" className="agents-feature-reload-notice">{t("agents.reloadRequired")}</span>}
         </div>
@@ -475,13 +491,16 @@ export function AgentsConfig({
               onBlur={() => void updateMaxConcurrent(maxConcurrent)}
             />
           </label>
-          <ConfigSwitch
-            checked={builtInEnabled}
-            disabled={settingsLoading || reloading}
-            loading={settingsSaving}
-            label={t("agents.builtInTitle")}
-            onChange={(enabled) => void toggleBuiltInSubagents(enabled)}
-          />
+          <div className="agents-runtime-switch">
+            <span>{t("agents.builtInShort")}</span>
+            <ConfigSwitch
+              checked={builtInEnabled}
+              disabled={settingsLoading || reloading}
+              loading={settingsSaving}
+              label={t("agents.builtInTitle")}
+              onChange={(enabled) => void toggleBuiltInSubagents(enabled)}
+            />
+          </div>
         </div>
       </div>
       <ConfigSplitView>
@@ -515,6 +534,7 @@ export function AgentsConfig({
           </ConfigSidebarList>
           <ConfigListAction
                 active={creating}
+                disabled={loading || saving || toggling}
                 onClick={beginCreate}
               >
                 {t("agents.new")}
@@ -530,8 +550,9 @@ export function AgentsConfig({
                   <ConfigDetailHeader>
                     <ConfigDetailHeaderInfo>
                       <div className="config-entity-identity">
-                        <ConfigDetailTitle>{draft.displayName || draft.name || t("agents.name")}</ConfigDetailTitle>
+                        <ConfigDetailTitle>{creating ? t("agents.new") : draft.displayName || draft.name}</ConfigDetailTitle>
                         {displayedScope && <span className={`config-scope-tag${displayedScope === "project" ? " is-project" : ""}`}>{t(`agents.scope.${displayedScope}`)}</span>}
+                        {!creating && <code className="agents-profile-id" title={t("agents.name")}>{draft.name}</code>}
                       </div>
                     </ConfigDetailHeaderInfo>
                     <ConfigDetailActions>
@@ -541,6 +562,53 @@ export function AgentsConfig({
                     </ConfigDetailActions>
                   </ConfigDetailHeader>
 
+                  <Field label={t("agents.displayName")}>
+                    <input aria-label={t("agents.displayName")} value={draft.displayName} disabled={disabled} onChange={(event) => updateDisplayName(event.target.value)} style={controlStyle} />
+                  </Field>
+                  <Field label={t("agents.description")}>
+                    <input aria-label={t("agents.description")} value={draft.description} disabled={disabled} onChange={(event) => update("description", event.target.value)} style={controlStyle} />
+                  </Field>
+                  <Field label={t("agents.prompt")}>
+                    <textarea className="agents-system-prompt" aria-label={t("agents.prompt")} rows={6} value={draft.systemPrompt} disabled={disabled} onChange={(event) => update("systemPrompt", event.target.value)} style={{ ...controlStyle, height: "auto", minHeight: 100, maxHeight: "60vh", padding: 9, overflow: "auto", resize: disabled ? "none" : "vertical", lineHeight: 1.5 }} />
+                  </Field>
+
+                  <ConfigDisclosure label={t("agents.executionSettings")}>
+                    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1.5fr) minmax(120px, 0.75fr) minmax(100px, 0.5fr)", gap: 12 }}>
+                      <Field label={t("agents.model")}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                          <ModelSelector
+                            options={modelSelectorOptions}
+                            value={selectedModel}
+                            onChange={(provider, modelId) => update("model", `${provider}/${modelId}`)}
+                            onClear={() => update("model", undefined)}
+                            emptyLabel={modelsLoading ? t("agents.modelsLoading") : t("agents.inherit")}
+                            selectedLabel={draft.model && !selectedModelAvailable ? t("agents.modelUnavailable", { model: draft.model }) : undefined}
+                            disabled={disabled || modelsLoading || (modelOptions.length === 0 && !draft.model)}
+                            ariaLabel={t("agents.model")}
+                            variant="field"
+                            placement="auto"
+                          />
+                          {modelsError && <span style={{ color: "#ef4444", fontSize: 10 }}>{modelsError}</span>}
+                        </div>
+                      </Field>
+                      <Field label={t("agents.thinking")}>
+                        <ConfigSelect
+                          label={t("agents.thinking")}
+                          value={draft.thinking ?? ""}
+                          disabled={disabled}
+                          options={THINKING_OPTIONS.map((value) => ({ value, label: value || t("agents.inherit") }))}
+                          onChange={(value) => update("thinking", (value || undefined) as EditableProfile["thinking"])}
+                        />
+                      </Field>
+                      <Field label={t("agents.maxTurns")}>
+                        <input aria-label={t("agents.maxTurns")} type="number" min={1} value={draft.maxTurns ?? ""} disabled={disabled} onChange={(event) => update("maxTurns", event.target.value ? Number(event.target.value) : undefined)} style={controlStyle} />
+                      </Field>
+                    </div>
+                  </ConfigDisclosure>
+
+                  {creating && <Field label={t("agents.name")}>
+                    <input aria-label={t("agents.name")} value={draft.name} disabled={disabled} onChange={(event) => { setSuggestProfileId(false); update("name", event.target.value); }} style={inputStyle} />
+                  </Field>}
                   {creating && (
                     <Field label={t("agents.saveScope")}>
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 3, padding: 3, border: "1px solid var(--border)", borderRadius: 5, background: "var(--bg-panel)" }}>
@@ -559,56 +627,7 @@ export function AgentsConfig({
                     </Field>
                   )}
 
-                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
-                    <Field label={t("agents.name")}>
-                      {creating ? (
-                        <input aria-label={t("agents.name")} value={draft.name} disabled={disabled} onChange={(event) => update("name", event.target.value)} style={inputStyle} />
-                      ) : (
-                        <code style={{ minHeight: 34, display: "flex", alignItems: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text)", fontSize: 12 }}>
-                          {draft.name}
-                        </code>
-                      )}
-                    </Field>
-                    <Field label={t("agents.displayName")}>
-                      <input aria-label={t("agents.displayName")} value={draft.displayName} disabled={disabled} onChange={(event) => update("displayName", event.target.value)} style={controlStyle} />
-                    </Field>
-                  </div>
-                  <Field label={t("agents.description")}>
-                    <input aria-label={t("agents.description")} value={draft.description} disabled={disabled} onChange={(event) => update("description", event.target.value)} style={controlStyle} />
-                  </Field>
-                  <Field label={t("agents.prompt")}>
-                    <textarea className="agents-system-prompt" aria-label={t("agents.prompt")} value={draft.systemPrompt} disabled={disabled} onChange={(event) => update("systemPrompt", event.target.value)} style={{ ...controlStyle, height: 195, minHeight: 195, maxHeight: "60vh", padding: 9, overflow: "auto", resize: disabled ? "none" : "vertical", lineHeight: 1.5 }} />
-                  </Field>
-
-                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1.5fr) minmax(120px, 0.75fr) minmax(100px, 0.5fr)", gap: 12 }}>
-                    <Field label={t("agents.model")}>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                        <ModelSelector
-                          options={modelSelectorOptions}
-                          value={selectedModel}
-                          onChange={(provider, modelId) => update("model", `${provider}/${modelId}`)}
-                          onClear={() => update("model", undefined)}
-                          emptyLabel={modelsLoading ? t("agents.modelsLoading") : t("agents.inherit")}
-                          selectedLabel={draft.model && !selectedModelAvailable ? t("agents.modelUnavailable", { model: draft.model }) : undefined}
-                          disabled={disabled || modelsLoading || (modelOptions.length === 0 && !draft.model)}
-                          ariaLabel={t("agents.model")}
-                          variant="field"
-                          placement="auto"
-                        />
-                        {modelsError && <span style={{ color: "#ef4444", fontSize: 10 }}>{modelsError}</span>}
-                      </div>
-                    </Field>
-                    <Field label={t("agents.thinking")}>
-                      <select aria-label={t("agents.thinking")} value={draft.thinking ?? ""} disabled={disabled} onChange={(event) => update("thinking", (event.target.value || undefined) as EditableProfile["thinking"])} style={controlStyle}>
-                        {THINKING_OPTIONS.map((value) => <option key={value || "default"} value={value}>{value || t("agents.inherit")}</option>)}
-                      </select>
-                    </Field>
-                    <Field label={t("agents.maxTurns")}>
-                      <input aria-label={t("agents.maxTurns")} type="number" min={1} value={draft.maxTurns ?? ""} disabled={disabled} onChange={(event) => update("maxTurns", event.target.value ? Number(event.target.value) : undefined)} style={controlStyle} />
-                    </Field>
-                  </div>
-
-                  <ConfigDisclosure label={t("settings.details")}>
+                  <ConfigDisclosure label={t("skills.policy.advanced")}>
                     {displayedPath && <span title={fullPath} className="config-detail-path">{displayedPath}</span>}
                     <Field label={t("agents.tools")}>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }}>

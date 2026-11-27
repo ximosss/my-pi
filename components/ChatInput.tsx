@@ -652,6 +652,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const toolDropdownRef = useRef<HTMLDivElement>(null);
   const thinkingDropdownRef = useRef<HTMLDivElement>(null);
   const sandboxDropdownRef = useRef<HTMLDivElement>(null);
+  const controlsTriggerRef = useRef<HTMLButtonElement>(null);
   const controlsMenuRef = useRef<HTMLDivElement>(null);
   const historyMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -2522,7 +2523,21 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
           {!compactComposerLayout && <div style={{ flex: 1 }} />}
 
           {/* RIGHT: session settings always live in one labeled menu. */}
-          <div ref={controlsMenuRef} style={{
+          <div ref={controlsMenuRef} onKeyDown={(event) => {
+            if (event.key !== "Escape" || !controlsMenuOpen) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (thinkingDropdownOpen || toolDropdownOpen || sandboxDropdownOpen) {
+              setThinkingDropdownOpen(false);
+              setToolDropdownOpen(false);
+              setSandboxDropdownOpen(false);
+              const submenu = thinkingDropdownOpen ? thinkingDropdownRef : toolDropdownOpen ? toolDropdownRef : sandboxDropdownRef;
+              submenu.current?.querySelector("button")?.focus();
+              return;
+            }
+            setControlsMenuOpen(false);
+            controlsTriggerRef.current?.focus();
+          }} style={{
             flex: "0 0 auto",
             minWidth: 0,
             display: "flex",
@@ -2534,42 +2549,18 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
             {!isCompacting && (
               <button
                 type="button"
-                title={controlsMenuOpen ? undefined : `${t("chat.controls")} · ${toolPresetLabel}`}
-                 aria-label={t("chat.controls")}
+                ref={controlsTriggerRef}
+                className="chat-composer-controls"
+                title={`${t("chat.controls")} · ${toolPresetLabel}`}
+                aria-label={t("chat.controls")}
                 aria-expanded={controlsMenuOpen}
-                aria-hidden={controlsMenuOpen || undefined}
-                tabIndex={controlsMenuOpen ? -1 : undefined}
                 onClick={() => {
-                  setControlsMenuOpen(true);
+                  setThinkingDropdownOpen(false);
+                  setToolDropdownOpen(false);
+                  setSandboxDropdownOpen(false);
+                  setControlsMenuOpen((open) => !open);
                 }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: "auto",
-                  height: 32,
-                  padding: veryNarrowComposerLayout ? "0 5px" : "8px 10px",
-                  background: "none",
-                  border: "none",
-                  borderRadius: 9,
-                  color: "var(--text-muted)",
-                  cursor: controlsMenuOpen ? "default" : "pointer",
-                  fontSize: 12,
-                  fontWeight: 500,
-                  visibility: controlsMenuOpen ? "hidden" : "visible",
-                  pointerEvents: controlsMenuOpen ? "none" : "auto",
-                  transition: "background 0.12s, color 0.12s",
-                }}
-                onMouseEnter={(e) => {
-                  if (controlsMenuOpen) return;
-                  e.currentTarget.style.background = "var(--bg-hover)";
-                  e.currentTarget.style.color = "var(--text)";
-                }}
-                onMouseLeave={(e) => {
-                  if (controlsMenuOpen) return;
-                  e.currentTarget.style.background = "none";
-                  e.currentTarget.style.color = "var(--text-muted)";
-                }}
+                style={{ paddingInline: veryNarrowComposerLayout ? 5 : 10 }}
               >
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <line x1="4" y1="7" x2="20" y2="7" /><circle cx="9" cy="7" r="2" />

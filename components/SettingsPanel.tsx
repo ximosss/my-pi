@@ -31,7 +31,7 @@ import { AgentsConfig } from "./AgentsConfig";
 import { PluginsConfig } from "./PluginsConfig";
 import { ConnectionsConfig } from "./ConnectionsConfig";
 import { ScheduledPanel } from "./ScheduledPanel";
-import { ConfigButton, ConfigDisclosure, ConfigSwitch } from "./SettingsUi";
+import { ConfigButton, ConfigSelect, ConfigSwitch } from "./SettingsUi";
 
 import type { AppUpdateResponse } from "@/lib/api-types";
 import { AppWordmark } from "./AppWordmark";
@@ -215,47 +215,153 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
     <div className="settings-general">
       <h2 className="settings-general-title">{t("settings.general")}</h2>
 
-      <div className="settings-general-columns">
-        <div className="settings-general-column">
-          <section className="settings-general-section">
-            <h3 className="settings-general-heading">{t("settings.appearance")}</h3>
-            <div role="radiogroup" aria-label={t("settings.appearance")} className="settings-theme-options">
-              {THEME_OPTIONS.map((option) => {
-                const selected = preference === option.id;
-                return (
-                  <label
-                    key={option.id}
-                    className="settings-theme-option"
-                  >
-                    <input
-                      type="radio"
-                      name="theme"
-                      value={option.id}
-                      checked={selected}
-                      onChange={() => setThemePreference(option.id)}
-                      className="sr-only"
-                    />
-                    <ThemeIcon preference={option.id} />
-                    <span className="settings-theme-option-label">{t(option.label)}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </section>
+      <div className="settings-general-flow">
+        <section className="settings-general-section">
+          <h3 className="settings-general-heading">{t("settings.appearance")}</h3>
+          <div role="radiogroup" aria-label={t("settings.appearance")} className="settings-theme-options">
+            {THEME_OPTIONS.map((option) => {
+              const selected = preference === option.id;
+              return (
+                <label
+                  key={option.id}
+                  className="settings-theme-option"
+                >
+                  <input
+                    type="radio"
+                    name="theme"
+                    value={option.id}
+                    checked={selected}
+                    onChange={() => setThemePreference(option.id)}
+                    className="sr-only"
+                  />
+                  <ThemeIcon preference={option.id} />
+                  <span className="settings-theme-option-label">{t(option.label)}</span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
 
-          <section className="settings-general-section">
-            <div className="settings-general-notification-heading">
-              <h3 className="settings-general-heading">{t("settings.pushPermission")}</h3>
-              <button
-                type="button"
-                className="config-button config-button-small config-button-secondary"
-                disabled={pushRegistering}
-                onClick={() => void registerPush()}
-              >
-                {pushRegistering ? t("settings.pushRegisterLoading") : t("settings.pushRegister")}
-              </button>
+        <section className="settings-general-section">
+          <h3 className="settings-general-heading">{t("settings.chat")}</h3>
+          <div className="settings-chat-options">
+            <div className="settings-chat-option settings-chat-switch-option">
+              <span>{t("settings.thinkingExpandedDefault")}</span>
+              <ConfigSwitch
+                checked={thinkingExpanded}
+                label={t("settings.thinkingExpandedDefault")}
+                onChange={(enabled) => {
+                  setThinkingExpandedByDefault(enabled);
+                  setThinkingExpanded(enabled);
+                }}
+              />
             </div>
+            <div className="settings-chat-option settings-chat-range-option">
+              <div className="settings-chat-range-header">
+                <label htmlFor="settings-chat-content-width">{t("settings.chatContentWidth")}</label>
+                <output htmlFor="settings-chat-content-width">{chatContentWidth}px</output>
+                <ConfigButton
+                  variant="ghost"
+                  size="small"
+                  className="settings-chat-reset"
+                  title={t("settings.resetChatContentWidth")}
+                  aria-label={t("settings.resetChatContentWidth")}
+                  disabled={chatContentWidth === CHAT_CONTENT_WIDTH_DEFAULT}
+                  onClick={() => setChatContentWidth(CHAT_CONTENT_WIDTH_DEFAULT)}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5" />
+                  </svg>
+                </ConfigButton>
+              </div>
+              <input
+                id="settings-chat-content-width"
+                type="range"
+                min={CHAT_CONTENT_WIDTH_MIN}
+                max={CHAT_CONTENT_WIDTH_MAX}
+                step={10}
+                value={chatContentWidth}
+                onChange={(event) => setChatContentWidth(Number(event.target.value))}
+              />
+            </div>
+            <div className="settings-chat-option settings-chat-range-option">
+              <div className="settings-chat-range-header">
+                <label htmlFor="settings-chat-content-font-size">{t("settings.chatContentFontSize")}</label>
+                <output htmlFor="settings-chat-content-font-size">{fontSize}px</output>
+                <ConfigButton
+                  variant="ghost"
+                  size="small"
+                  className="settings-chat-reset"
+                  title={t("settings.resetChatContentFontSize")}
+                  aria-label={t("settings.resetChatContentFontSize")}
+                  disabled={fontSize === CHAT_CONTENT_FONT_SIZE_DEFAULT}
+                  onClick={() => setFontSize(CHAT_CONTENT_FONT_SIZE_DEFAULT)}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5" />
+                  </svg>
+                </ConfigButton>
+              </div>
+              <input
+                id="settings-chat-content-font-size"
+                type="range"
+                min={CHAT_CONTENT_FONT_SIZE_MIN}
+                max={CHAT_CONTENT_FONT_SIZE_MAX}
+                step={1}
+                value={fontSize}
+                onChange={(event) => setFontSize(Number(event.target.value))}
+              />
+            </div>
+            <div className="settings-chat-option settings-chat-switch-option">
+              <span>{t("settings.quoteSelection")}</span>
+              <ConfigSwitch
+                checked={quoteSelectionEnabled}
+                label={t("settings.quoteSelection")}
+                onChange={onQuoteSelectionChange}
+              />
+            </div>
+          </div>
+        </section>
+
+        <section className="settings-general-section">
+          <h3 className="settings-general-heading">{t("common.language")}</h3>
+          <div role="radiogroup" aria-label={t("common.language")} className="settings-language-options">
+            {supportedLocales.map((plugin) => {
+              const selected = locale === plugin.id;
+              return (
+                <button
+                  key={plugin.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => setLocale(plugin.id as typeof locale)}
+                  className="settings-language-option"
+                >
+                  <span className="settings-language-radio">
+                    {selected && <span className="settings-language-radio-dot" />}
+                  </span>
+                  <span className="settings-language-label">{plugin.label}</span>
+                  <span className="settings-language-code">{plugin.id}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="settings-general-section">
+          <div>
+            <h3 className="settings-general-heading">{t("settings.pushPermission")}</h3>
             <p className="settings-general-description">{t("settings.pushPermissionDescription")}</p>
+          </div>
+          <div className="settings-band-action">
+            <button
+              type="button"
+              className="config-button config-button-small config-button-secondary"
+              disabled={pushRegistering}
+              onClick={() => void registerPush()}
+            >
+              {pushRegistering ? t("settings.pushRegisterLoading") : t("settings.pushRegister")}
+            </button>
             {pushStatus && (
               <p
                 role="status"
@@ -264,126 +370,13 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                 {pushStatus.message}
               </p>
             )}
-          </section>
+          </div>
+        </section>
 
-          <ConfigDisclosure label={t("settings.about")}>
-            <div className="settings-about">
-              <AppWordmark />
-              <span>Web <code>v{process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0"}</code></span>
-              <span>Pi <code>v{process.env.NEXT_PUBLIC_PI_VERSION ?? "0.0.0"}</code></span>
-              <AppUpdateLink label={(version) => t("appUpdate.releaseNotes", { version })} />
-            </div>
-          </ConfigDisclosure>
-        </div>
-        <div className="settings-general-column">
+        {webAuthEnabled && (
           <section className="settings-general-section">
-            <h3 className="settings-general-heading">{t("settings.chat")}</h3>
-            <div className="settings-chat-options">
-              <div className="settings-chat-option settings-chat-switch-option">
-                <span>{t("settings.thinkingExpandedDefault")}</span>
-                <ConfigSwitch
-                  checked={thinkingExpanded}
-                  label={t("settings.thinkingExpandedDefault")}
-                  onChange={(enabled) => {
-                    setThinkingExpandedByDefault(enabled);
-                    setThinkingExpanded(enabled);
-                  }}
-                />
-              </div>
-              <div className="settings-chat-option settings-chat-range-option">
-                <div className="settings-chat-range-header">
-                  <label htmlFor="settings-chat-content-width">{t("settings.chatContentWidth")}</label>
-                  <output htmlFor="settings-chat-content-width">{chatContentWidth}px</output>
-                  <ConfigButton
-                    variant="ghost"
-                    size="small"
-                    className="settings-chat-reset"
-                    title={t("settings.resetChatContentWidth")}
-                    aria-label={t("settings.resetChatContentWidth")}
-                    disabled={chatContentWidth === CHAT_CONTENT_WIDTH_DEFAULT}
-                    onClick={() => setChatContentWidth(CHAT_CONTENT_WIDTH_DEFAULT)}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5" />
-                    </svg>
-                  </ConfigButton>
-                </div>
-                <input
-                  id="settings-chat-content-width"
-                  type="range"
-                  min={CHAT_CONTENT_WIDTH_MIN}
-                  max={CHAT_CONTENT_WIDTH_MAX}
-                  step={10}
-                  value={chatContentWidth}
-                  onChange={(event) => setChatContentWidth(Number(event.target.value))}
-                />
-              </div>
-              <div className="settings-chat-option settings-chat-range-option">
-                <div className="settings-chat-range-header">
-                  <label htmlFor="settings-chat-content-font-size">{t("settings.chatContentFontSize")}</label>
-                  <output htmlFor="settings-chat-content-font-size">{fontSize}px</output>
-                  <ConfigButton
-                    variant="ghost"
-                    size="small"
-                    className="settings-chat-reset"
-                    title={t("settings.resetChatContentFontSize")}
-                    aria-label={t("settings.resetChatContentFontSize")}
-                    disabled={fontSize === CHAT_CONTENT_FONT_SIZE_DEFAULT}
-                    onClick={() => setFontSize(CHAT_CONTENT_FONT_SIZE_DEFAULT)}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5" />
-                    </svg>
-                  </ConfigButton>
-                </div>
-                <input
-                  id="settings-chat-content-font-size"
-                  type="range"
-                  min={CHAT_CONTENT_FONT_SIZE_MIN}
-                  max={CHAT_CONTENT_FONT_SIZE_MAX}
-                  step={1}
-                  value={fontSize}
-                  onChange={(event) => setFontSize(Number(event.target.value))}
-                />
-              </div>
-              <div className="settings-chat-option settings-chat-switch-option">
-                <span>{t("settings.quoteSelection")}</span>
-                <ConfigSwitch
-                  checked={quoteSelectionEnabled}
-                  label={t("settings.quoteSelection")}
-                  onChange={onQuoteSelectionChange}
-                />
-              </div>
-            </div>
-          </section>
-
-          <section className="settings-general-section">
-            <h3 className="settings-general-heading">{t("common.language")}</h3>
-            <div role="radiogroup" aria-label={t("common.language")} className="settings-language-options">
-              {supportedLocales.map((plugin) => {
-                const selected = locale === plugin.id;
-                return (
-                  <button
-                    key={plugin.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => setLocale(plugin.id as typeof locale)}
-                    className="settings-language-option"
-                  >
-                    <span className="settings-language-radio">
-                      {selected && <span className="settings-language-radio-dot" />}
-                    </span>
-                    <span className="settings-language-label">{plugin.label}</span>
-                    <span className="settings-language-code">{plugin.id}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {webAuthEnabled && (
-            <section className="settings-general-section">
+            <h3 className="settings-general-heading">{t("settings.account")}</h3>
+            <div>
               <ConfigButton variant="secondary" disabled={loggingOut} onClick={() => void logOut()}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
@@ -391,12 +384,16 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                 {loggingOut ? t("auth.loggingOut") : t("auth.logOut")}
               </ConfigButton>
               {logoutError && <p role="alert" className="settings-general-error">{logoutError}</p>}
-            </section>
-          )}
-          {shellSettings?.isWindows && (
-            <section className="settings-general-section">
+            </div>
+          </section>
+        )}
+        {shellSettings?.isWindows && (
+          <section className="settings-general-section">
+            <div>
               <h3 className="settings-general-heading">{t("settings.shellTool")}</h3>
               <p className="settings-general-description">{t("settings.shellToolDescription")}</p>
+            </div>
+            <div>
               <div className="settings-shell-option">
                 <span>{t("settings.usePowerShell")}</span>
                 <ConfigSwitch
@@ -407,10 +404,19 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                 />
               </div>
               {shellError && <p role="alert" className="settings-general-error">{shellError}</p>}
-            </section>
-          )}
+            </div>
+          </section>
+        )}
 
-        </div>
+        <section className="settings-general-section">
+          <h3 className="settings-general-heading">{t("settings.about")}</h3>
+          <div className="settings-about">
+            <AppWordmark />
+            <span>Web <code>v{process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0"}</code></span>
+            <span>Pi <code>v{process.env.NEXT_PUBLIC_PI_VERSION ?? "0.0.0"}</code></span>
+            <AppUpdateLink label={(version) => t("appUpdate.releaseNotes", { version })} />
+          </div>
+        </section>
       </div>
     </div>
   );
@@ -478,18 +484,17 @@ export function SettingsPanel({ cwd, sessionId, initialSection, onClose, onSessi
       <div className="settings-dialog-surface">
         <div className="settings-dialog-header">
           <strong className="settings-dialog-title">{t("settings.title")}</strong>
-          <select
-            aria-label={t("settings.title")}
+          <ConfigSelect
+            label={t("settings.title")}
             value={section}
-            onChange={(event) => activateSection(event.target.value as SettingsSection)}
+            onChange={(value) => activateSection(value as SettingsSection)}
             className="settings-mobile-section-picker"
-          >
-            {sections.map((item) => (
-              <option key={item.id} value={item.id} disabled={item.requiresProject && !cwd}>
-                {item.label}
-              </option>
-            ))}
-          </select>
+            options={sections.map(({ id, label, requiresProject }) => ({
+              value: id,
+              label,
+              disabled: requiresProject && !cwd,
+            }))}
+          />
           <nav aria-label={t("settings.title")} className="settings-section-tabs">
             {sections.map((item) => {
               const selected = section === item.id;

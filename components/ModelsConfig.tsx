@@ -31,6 +31,7 @@ import {
   ConfigDisclosure,
   ConfigEmptyState,
   ConfigField,
+  ConfigSelect,
   ConfigFooter,
   ConfigListAction,
   ConfigPanelShell,
@@ -269,15 +270,12 @@ function NumInput({ value, onChange, placeholder }: { value: string; onChange: (
   return <input type="number" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} style={inputStyle} />;
 }
 
-function Select({ value, onChange, options, required }: { value: string; onChange: (v: string) => void; options: readonly string[]; required?: boolean }) {
+function Select({ label, value, onChange, options, required }: { label: string; value: string; onChange: (v: string) => void; options: readonly string[]; required?: boolean }) {
   const { t } = useI18n();
-  return (
-    <select value={value} onChange={(e) => onChange(e.target.value)}
-      style={{ ...inputStyle, color: value ? "var(--text)" : "var(--text-dim)" }}>
-       {!required && <option value="">— {t("i18n.default")} / none —</option>}
-      {options.map((o) => <option key={o} value={o}>{o}</option>)}
-    </select>
-  );
+  const choices = options.map((option) => ({ value: option, label: option }));
+  if (value && !options.includes(value)) choices.unshift({ value, label: value });
+  if (!required) choices.unshift({ value: "", label: t("i18n.default") });
+  return <ConfigSelect label={label} value={value} options={choices} onChange={onChange} />;
 }
 
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
@@ -430,7 +428,7 @@ function ProviderDetail({ name, provider, onChange, onRename, onDelete, onAddMod
         </Field>
 
         <Field label="API">
-          <Select value={provider.api ?? "openai-completions"} onChange={(v) => set("api", v)} options={API_OPTIONS} required />
+          <Select label="API" value={provider.api ?? "openai-completions"} onChange={(v) => set("api", v)} options={API_OPTIONS} required />
         </Field>
 
       </div>
@@ -1232,7 +1230,7 @@ function ModelDetail({
         {advancedOpen && (
           <div id="model-advanced-settings" style={{ display: "flex", flexDirection: "column", gap: 14, padding: "4px 0 16px" }}>
             <Field label={t("models.apiOverride")}>
-              <Select value={model.api ?? ""} onChange={(v) => set("api", v || undefined)} options={API_OPTIONS} />
+              <Select label={t("models.apiOverride")} value={model.api ?? ""} onChange={(v) => set("api", v || undefined)} options={API_OPTIONS} />
             </Field>
 
             <Field label={t("models.headers")}>
@@ -1653,26 +1651,18 @@ function ApiKeyDetail({ provider, onRefresh }: { provider: ApiKeyProvider; onRef
           spellCheck={false}
           mono
         />
-        <button
+        <ConfigButton
           onClick={handleSave}
           disabled={saving || !apiKey.trim() || savedOk}
-          style={{
-            padding: "6px 12px",
-            background: savedOk ? "#16a34a" : apiKey.trim() ? "var(--accent)" : "var(--bg-panel)",
-            border: "none", borderRadius: 5,
-            color: savedOk ? "#fff" : apiKey.trim() ? "var(--accent-contrast)" : "var(--text-dim)",
-            cursor: (saving || !apiKey.trim() || savedOk) ? "not-allowed" : "pointer",
-            fontSize: 12, fontWeight: 600, flexShrink: 0,
-            display: "flex", alignItems: "center", gap: 5,
-          }}
+          className={savedOk ? "is-success" : undefined}
         >
           {savedOk && (
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="20 6 9 17 4 12" />
             </svg>
           )}
-           {savedOk ? t("i18n.saved") : saving ? t("i18n.saving") : t("i18n.save")}
-        </button>
+           {savedOk ? t("i18n.saved") : saving ? t("i18n.saving") : t("models.saveKey")}
+        </ConfigButton>
       </div>
 
       {error && <p style={{ margin: 0, fontSize: 12, color: "#f87171" }}>{error}</p>}
@@ -1828,6 +1818,7 @@ function AddProviderPicker({
 export function ModelsConfig({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const { t } = useI18n();
   const [config, setConfig] = useState<ModelsJson>({ providers: {} });
+  const [savedConfig, setSavedConfig] = useState<ModelsJson | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -1853,6 +1844,7 @@ export function ModelsConfig({ onClose, embedded = false }: { onClose: () => voi
       .then((d: ModelsJson) => {
         const normalized = d.providers ? d : { ...d, providers: {} };
         setConfig(normalized);
+        setSavedConfig(normalized);
         const keys = Object.keys(normalized.providers ?? {});
         setSelection((current) => current && customSelectionExists(normalized, current)
           ? current
@@ -1860,7 +1852,11 @@ export function ModelsConfig({ onClose, embedded = false }: { onClose: () => voi
             ? { type: "provider", name: keys[0] }
             : null);
       })
-      .catch(() => setConfig({ providers: {} }))
+      .catch(() => {
+        const empty = { providers: {} };
+        setConfig(empty);
+        setSavedConfig(empty);
+      })
       .finally(() => setLoading(false));
     refreshAuthProviders();
   }, [refreshAuthProviders]);
@@ -1968,7 +1964,7 @@ export function ModelsConfig({ onClose, embedded = false }: { onClose: () => voi
       });
       const d = await res.json() as { success?: boolean; error?: string };
       if (!res.ok || d.error) setSaveError(d.error ?? `HTTP ${res.status}`);
-      else { setSavedOk(true); setTimeout(() => setSavedOk(false), 2000); }
+      else { setSavedConfig(config); setSavedOk(true); setTimeout(() => setSavedOk(false), 2000); }
     } catch (e) {
       setSaveError(String(e));
     } finally {
@@ -1976,6 +1972,9 @@ export function ModelsConfig({ onClose, embedded = false }: { onClose: () => voi
     }
   }, [config]);
 
+  const hasDraft = savedConfig !== null && config !== savedConfig;
+  const isAuthView = selection?.type === "apikey" || selection?.type === "oauth";
+  const showConfigSave = !loading && !isAuthView && (selection !== null || hasDraft || savedOk);
   const providers = Object.entries(config.providers ?? {});
   const activeOAuth = oauthProviders.filter((p) => p.loggedIn);
   const activeApiKey = apiKeyProviders.filter((p) => p.configured);
@@ -2131,24 +2130,26 @@ export function ModelsConfig({ onClose, embedded = false }: { onClose: () => voi
           </ConfigDetail>
         </ConfigSplitView>
 
-        {/* Footer */}
-        <ConfigFooter status={saveError && <span style={{ color: "#f87171" }}>{saveError}</span>}>
+        {(showConfigSave || hasDraft || !embedded) && <ConfigFooter status={
+          showConfigSave && saveError ? <span className="config-status-error" role="alert">{saveError}</span>
+            : hasDraft ? <span role="status">{t("models.unsavedChanges")}</span> : undefined
+        }>
           {!embedded && <ConfigButton onClick={onClose}>{t("i18n.cancel")}</ConfigButton>}
-          <ConfigButton
+          {showConfigSave && <ConfigButton
             variant="primary"
             onClick={handleSave}
-            disabled={saving || savedOk}
-            className={savedOk ? "is-success" : undefined}
+            disabled={saving || !hasDraft}
+            className={savedOk && !hasDraft ? "is-success" : undefined}
           >
-            {savedOk && (
+            {savedOk && !hasDraft && (
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"
                 className="config-button-success-icon">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
             )}
-             <span>{savedOk ? t("i18n.saved") : saving ? t("i18n.saving") : t("i18n.save")}</span>
-          </ConfigButton>
-        </ConfigFooter>
+             <span>{savedOk && !hasDraft ? t("i18n.saved") : saving ? t("i18n.saving") : t("models.saveChanges")}</span>
+          </ConfigButton>}
+        </ConfigFooter>}
     </ConfigPanelShell>
     {pickerOpen && (
       <AddProviderPicker

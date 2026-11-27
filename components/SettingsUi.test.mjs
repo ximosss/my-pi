@@ -98,7 +98,8 @@ test("plugin sidebar rows omit detail metadata", () => {
   const pluginSource = Object.fromEntries(configSources).PluginsConfig;
   const sidebarSource = pluginSource.match(/<ConfigSidebarList>[\s\S]*?<\/ConfigSidebarList>/)?.[0] ?? "";
   assert.match(sidebarSource, /<ConfigSidebarItem/);
-  assert.match(sidebarSource, /<ConfigSidebarText[\s\S]*?\{pkg\.source\}/);
+  assert.match(sidebarSource, /<ConfigSidebarText[\s\S]*?\{pkg\.packageName \|\| pkg\.source\}/);
+  assert.match(sidebarSource, /packageStatusLabel\(pkg, t\)/);
   assert.doesNotMatch(sidebarSource, /resourceSummary\(pkg|versionSummary\(pkg/);
 });
 
@@ -129,9 +130,10 @@ test("all subpanel detail panes share one content hierarchy", () => {
 test("detail header actions keep buttons and switches aligned to the right", () => {
   const sources = Object.fromEntries(configSources);
   assert.match(cssSource, /\.config-detail-actions \{[\s\S]*?justify-content: flex-end[\s\S]*?margin-left: auto/);
-  for (const name of ["SkillsConfig", "AgentsConfig", "PluginsConfig"]) {
+  for (const name of ["AgentsConfig", "PluginsConfig"]) {
     assert.match(sources[name], /<ConfigDetailActions>/);
   }
+  assert.match(sources.SkillsConfig, /config-setting-rows[\s\S]*?<ConfigSwitch[\s\S]*?<ConfigSelect/);
   assert.match(sources.PluginsConfig, /<ConfigDetailActions>[\s\S]*?<ConfigSwitch[\s\S]*?<\/ConfigDetailActions>/);
 });
 

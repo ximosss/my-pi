@@ -5,6 +5,7 @@ import { UiIcon } from "./UiIcon";
 import { useI18n } from "@/hooks/useI18n";
 import {
   ConfigButton,
+  ConfigConfirmDialog,
   ConfigDetail,
   ConfigDetailActions,
   ConfigDetailHeader,
@@ -67,6 +68,7 @@ export function ConnectionsConfig() {
   const [busyHost, setBusyHost] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removeError, setRemoveError] = useState("");
   const pendingWarningRef = useRef<string | null>(null);
 
   const fetchConnections = useCallback(async (replaceConnections: boolean) => {
@@ -98,6 +100,8 @@ export function ConnectionsConfig() {
     () => selectedId && selectedId !== "new" ? connections.find((item) => item.id === selectedId) : undefined,
     [connections, selectedId],
   );
+  const savedForm = selected ? editFormFor(selected) : null;
+  const editDirty = editForm && savedForm && (Object.keys(savedForm) as (keyof EditForm)[]).some((key) => editForm[key] !== savedForm[key]);
   const status = selected ? statuses[selected.id] ?? { state: "disconnected" as const } : null;
 
   useEffect(() => {
@@ -194,14 +198,19 @@ export function ConnectionsConfig() {
   };
 
   const remove = async () => {
-    if (!selected) return;
-    setBusy(true); setError("");
+    if (!selected || busy) return;
+    setBusy(true);
+    setRemoveError("");
     try {
       const response = await fetch(`/api/connections/${encodeURIComponent(selected.id)}`, { method: "DELETE" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? `HTTP ${response.status}`);
+      setConfirmRemove(false);
+      setConnections((current) => current.filter((item) => item.id !== selected.id));
       setSelectedId(null);
-      await fetchConnections(true);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+      setError("");
+      await fetchConnections(true).catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)));
+    } catch (cause) { setRemoveError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
   };
 
@@ -274,6 +283,9 @@ export function ConnectionsConfig() {
               <ConfigButton variant="secondary" disabled={busy} onClick={() => void action(status?.state === "connected" ? "reconnect" : "connect")}>
                 {status?.state === "connected" ? t("connections.reconnect") : t("connections.connect")}
               </ConfigButton>
+              <ConfigButton variant="danger" disabled={busy} onClick={() => { setRemoveError(""); setConfirmRemove(true); }}>
+                {t("connections.removeConnection")}
+              </ConfigButton>
             </ConfigDetailActions>
           </ConfigDetailHeader>
 
@@ -308,19 +320,23 @@ export function ConnectionsConfig() {
             </div>
             <div className="connections-switch-row"><span>{t("connections.autoConnect")}</span><ConfigSwitch checked={editForm.enabled} label={t("connections.autoConnect")} onChange={(enabled) => setEditForm({ ...editForm, enabled })} /></div>
             {status?.handshake?.legacy && <span className="connections-detail-subtitle">{t("connections.legacy")}</span>}
-            <div className="connections-advanced-actions">
-              <ConfigButton variant="danger" size="small" disabled={busy} onClick={() => setConfirmRemove(true)}>{t("connections.remove")}</ConfigButton>
-              <ConfigButton size="small" disabled={busy} onClick={() => void saveAdvanced()}>{t("common.save")}</ConfigButton>
-            </div>
           </div>}
 
-          {(error || confirmRemove) && <ConfigFooter status={error ? <span className="config-status-error">{error}</span> : undefined}>
-            {confirmRemove && <>
-              <span className="config-status-error">{t("connections.removeConfirm", { name: selected.host })}</span>
-              <ConfigButton variant="danger" disabled={busy} onClick={() => void remove()}>{t("connections.remove")}</ConfigButton>
-              <ConfigButton variant="ghost" onClick={() => setConfirmRemove(false)}>×</ConfigButton>
-            </>}
-          </ConfigFooter>}
+          <ConfigFooter status={error && <span className="config-status-error" role="alert">{error}</span>}>
+            <ConfigButton disabled={busy || !editDirty} onClick={() => void saveAdvanced()}>
+              {t("connections.saveSettings")}
+            </ConfigButton>
+          </ConfigFooter>
+          {confirmRemove && <ConfigConfirmDialog
+            title={t("connections.removeConfirm", { name: selected.host })}
+            description={t("connections.removeDescription")}
+            cancelLabel={t("i18n.cancel")}
+            confirmLabel={t("connections.removeConnection")}
+            busy={busy}
+            error={removeError}
+            onCancel={() => setConfirmRemove(false)}
+            onConfirm={() => void remove()}
+          />}
         </ConfigDetail>}
       </ConfigDetailStack>
     </ConfigSplitView>

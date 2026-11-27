@@ -51,6 +51,176 @@ function writeSession(id, entries) {
     [header, ...entries].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 }
 
+async function checkSettingsActions(page, settings, artifacts) {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+  await page.screenshot({ path: join(artifacts, "settings-general-dark.png") });
+  const select = async (name) => {
+    await settings.getByRole("button", { name, exact: true }).click();
+  };
+  const host = { id: "e2e-ssh", name: "e2e-ssh", host: "settings-host", port: 22, remotePort: 30141, enabled: false };
+  const connectionPath = "**/api/connections";
+  const removePath = "**/api/connections/e2e-ssh";
+  const modelsPath = "**/api/models-config";
+  const authPath = "**/api/auth/providers";
+  const skillsPath = /\/api\/skills(?:\?cwd=.*)?$/;
+  const pluginsPath = "**/api/plugins?cwd=*";
+  const pluginActionPath = "**/api/plugins";
+  let connectionRemovals = 0;
+  let pluginRemovals = 0;
+  let modelSaves = 0;
+  const totals = { extensions: 0, skills: 0, prompts: 0, themes: 0 };
+  const plugin = {
+    source: "npm:e2e-package", scope: "global", canCheckForUpdates: true,
+    filtered: false, disabled: false, packageName: "e2e-package", version: "1.0.0",
+    counts: { ...totals, skills: 1 }, status: "loaded", installedPath: "/tmp/e2e-package",
+    resources: [{ kind: "skill", name: "e2e-skill", path: "/tmp/e2e-package/SKILL.md", relativePath: "SKILL.md" }],
+  };
+  const packageData = (packages) => ({ packages, standaloneExtensions: [], totals, diagnostics: [], projectResourcesLoaded: true });
+  await page.route(connectionPath, (route) => route.fulfill({ json: { connections: connectionRemovals > 1 ? [] : [host], statuses: {} } }));
+  await page.route(removePath, (route) => {
+    assert.equal(route.request().method(), "DELETE");
+    connectionRemovals++;
+    return connectionRemovals === 1
+      ? route.fulfill({ status: 409, json: { error: "Mocked connection removal failure" } })
+      : route.fulfill({ json: { success: true } });
+  });
+  await page.route(modelsPath, (route) => {
+    if (route.request().method() === "PUT") {
+      modelSaves++;
+      assert.equal(route.request().postDataJSON().providers["custom-test"].baseUrl, "https://settings.example.test/v1");
+      return route.fulfill({ json: { success: true } });
+    }
+    return route.fulfill({ json: { providers: { "custom-test": {} } } });
+  });
+  await page.route(authPath, (route) => route.fulfill({
+    json: { oauthProviders: [], apiKeyProviders: [{ id: "e2e-provider", displayName: "E2E provider", configured: true, modelCount: 0 }] },
+  }));
+  let projectOverride = "inherit";
+  await page.route(skillsPath, (route) => {
+    if (route.request().method() === "PATCH") {
+      const { scope, enabled } = route.request().postDataJSON();
+      assert.equal(scope, "project");
+      assert.equal(enabled, false);
+      projectOverride = "disabled";
+      return route.fulfill({ json: { success: true, reloadRequired: true } });
+    }
+    return route.fulfill({ json: {
+      projectRoot: "/tmp/e2e-project", diagnostics: [], projectResourcesLoaded: true,
+      skills: [{
+        name: "e2e-policy-skill", description: "E2E skill policy", filePath: "/tmp/e2e-skill/SKILL.md",
+        baseDir: "/tmp/e2e-skill", sourceInfo: { scope: "global" }, disableModelInvocation: false,
+        policy: { globalEnabled: true, projectOverride, effectiveEnabled: projectOverride === "inherit" },
+      }],
+    } });
+  });
+  await page.route(pluginsPath, (route) => route.fulfill({ json: packageData([plugin]) }));
+  await page.route(pluginActionPath, (route) => {
+    assert.equal(route.request().postDataJSON().action, "remove");
+    pluginRemovals++;
+    return route.fulfill({ json: packageData([]) });
+  });
+
+  await select("Connections");
+  const connections = settings.locator(".settings-section-connections");
+  const removeConnection = connections.getByRole("button", { name: "Remove connection" });
+  const saveConnection = connections.getByRole("button", { name: "Save SSH settings" });
+  await removeConnection.waitFor();
+  assert.equal(await saveConnection.isDisabled(), true);
+  await removeConnection.click();
+  const confirm = page.getByRole("dialog", { name: "Remove settings-host?" });
+  await confirm.waitFor();
+  assert.equal(await confirm.getByRole("button", { name: "Cancel" }).evaluate((element) => document.activeElement === element), true);
+  await page.keyboard.press("Escape");
+  await confirm.waitFor({ state: "hidden" });
+  assert.equal(connectionRemovals, 0);
+  await removeConnection.click();
+  await page.screenshot({ path: join(artifacts, "settings-remove-connection.png") });
+  await confirm.getByRole("button", { name: "Remove connection" }).click();
+  await confirm.getByRole("alert").filter({ hasText: "Mocked connection removal failure" }).waitFor();
+  await confirm.getByRole("button", { name: "Remove connection" }).click();
+  await confirm.waitFor({ state: "hidden" });
+  assert.equal(connectionRemovals, 2);
+
+  await select("Models");
+  const models = settings.locator(".settings-section-models");
+  await models.getByRole("button", { name: "custom-test" }).click();
+  const baseUrl = models.getByPlaceholder("https://api.example.com/v1");
+  await baseUrl.fill("https://settings.example.test/v1");
+  await models.getByRole("button", { name: "E2E provider" }).click();
+  await models.getByRole("button", { name: "Save key" }).waitFor();
+  assert.equal(await models.getByRole("button", { name: "Save changes" }).count(), 0);
+  await models.getByRole("status").filter({ hasText: "Unsaved model configuration" }).waitFor();
+  await models.getByRole("button", { name: "custom-test" }).click();
+  assert.equal(await baseUrl.inputValue(), "https://settings.example.test/v1");
+  await models.getByRole("button", { name: "Save changes" }).click();
+  await models.getByRole("button", { name: "Saved" }).waitFor();
+  assert.equal(modelSaves, 1);
+
+  await select("Skills");
+  const skills = settings.locator(".settings-section-skills");
+  await skills.getByText("Enabled by global default", { exact: true }).waitFor();
+  const globalDefault = skills.getByRole("switch", { name: "Enable skill globally" });
+  assert.equal(await globalDefault.getAttribute("aria-checked"), "true");
+  await skills.getByRole("button", { name: "Project override" }).click();
+  await skills.getByRole("option", { name: "Disabled", exact: true }).click();
+  await skills.getByText("Disabled in this project", { exact: true }).waitFor();
+  assert.equal(await globalDefault.getAttribute("aria-checked"), "true");
+  await page.screenshot({ path: join(artifacts, "settings-skills.png") });
+
+  await select("Sub-agents");
+  const agents = settings.locator(".settings-section-agents");
+  await agents.getByRole("button", { name: "New sub-agent" }).click();
+  await agents.getByRole("textbox", { name: "Display name" }).fill("E2E Reviewer");
+  const agentId = agents.getByRole("textbox", { name: "Sub-agent ID" });
+  assert.equal(await agentId.inputValue(), "e2e-reviewer");
+  await agentId.fill("custom-reviewer");
+  await agents.getByRole("textbox", { name: "Display name" }).fill("E2E Reviewer edited");
+  assert.equal(await agentId.inputValue(), "custom-reviewer");
+  await agents.getByText("Execution settings", { exact: true }).click();
+  const thinking = agents.getByRole("button", { name: "Thinking", exact: true });
+  await thinking.press("ArrowDown");
+  const choices = agents.getByRole("listbox", { name: "Thinking" });
+  await choices.waitFor();
+  const fitsViewport = await choices.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return element.matches(":popover-open") && rect.top >= 0 && rect.bottom <= innerHeight;
+  });
+  assert.equal(fitsViewport, true);
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await choices.waitFor({ state: "hidden" });
+  assert.equal(await thinking.textContent(), "max");
+  assert.equal(await thinking.evaluate((element) => document.activeElement === element), true);
+  await page.screenshot({ path: join(artifacts, "settings-subagents.png") });
+
+  await select("Plugins");
+  const plugins = settings.locator(".settings-section-plugins");
+  await plugins.getByText("e2e-package", { exact: true }).last().waitFor();
+  await plugins.getByText("Resolved Resources", { exact: true }).click();
+  await plugins.getByText("e2e-skill", { exact: true }).waitFor();
+  await page.screenshot({ path: join(artifacts, "settings-plugins.png") });
+  const more = plugins.locator(".plugin-more > summary");
+  const remove = plugins.getByRole("button", { name: "Remove plugin", exact: true });
+  await more.click();
+  await remove.click();
+  const removePlugin = page.getByRole("dialog", { name: "Remove e2e-package?" });
+  await removePlugin.getByRole("button", { name: "Cancel" }).click();
+  assert.equal(pluginRemovals, 0);
+  await more.click();
+  await remove.click();
+  await removePlugin.getByRole("button", { name: "Remove plugin" }).click();
+  await removePlugin.waitFor({ state: "hidden" });
+  assert.equal(pluginRemovals, 1);
+
+  for (const pattern of [connectionPath, removePath, modelsPath, authPath, skillsPath, pluginsPath, pluginActionPath]) {
+    await page.unroute(pattern);
+  }
+  await select("General");
+  await page.emulateMedia({ colorScheme: "light" });
+  console.log("PASS: settings confirmations, scoped model saves, skill policy, sub-agent editor, and plugin resources");
+}
+
 let server;
 let serverExited;
 let browser;
@@ -207,7 +377,11 @@ try {
     const errors = [];
     const olderResponses = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    page.on("console", (event) => { if (event.type() === "error") errors.push(event.text()); });
+    page.on("console", (event) => {
+      if (event.type() !== "error") return;
+      if (event.location().url.endsWith("/api/connections/e2e-ssh") && event.text().includes("409")) return;
+      errors.push(event.text());
+    });
     page.on("response", (response) => {
       if (response.url().startsWith(base) && response.status() >= 500) errors.push(`${response.status()} ${response.url()}`);
       const url = new URL(response.url());
@@ -320,11 +494,34 @@ try {
     await query.press("Enter");
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings.getByRole("heading", { name: "Appearance" }).waitFor();
-    const generalColumns = await settings.locator(".settings-general-columns").evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length);
-    assert.equal(generalColumns, viewport.width > 760 ? 2 : 1);
+    const bands = settings.locator(".settings-general-flow > section");
+    assert.deepEqual((await bands.getByRole("heading").allTextContents()).slice(0, 4),
+      ["Appearance", "Chat", "Language", "Background push (iOS home-screen app)"]);
+    const bandColumns = await bands.first().evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length);
+    assert.equal(bandColumns, viewport.width > 760 ? 2 : 1);
     await page.screenshot({ path: join(artifacts, `general-${viewport.width}.png`) });
+    const settingsPicker = settings.locator(".settings-mobile-section-picker");
+    if (viewport.width <= 640) {
+      await settingsPicker.getByRole("button").press("ArrowDown");
+      const options = settingsPicker.getByRole("listbox");
+      await options.waitFor();
+      assert.equal(await options.evaluate((element) => element.matches(":popover-open")), true);
+      await page.keyboard.press("Escape");
+      await options.waitFor({ state: "hidden" });
+      assert.equal(await settingsPicker.getByRole("button").evaluate((element) => document.activeElement === element), true);
+    }
+    if (viewport.width > 760) await checkSettingsActions(page, settings, artifacts);
     await settings.getByRole("button", { name: "Close", exact: true }).click();
     await settings.waitFor({ state: "hidden" });
+    const controls = page.getByRole("button", { name: "Controls", exact: true }).first();
+    await controls.click();
+    assert.equal(await controls.getAttribute("aria-expanded"), "true");
+    assert.equal(await controls.evaluate((element) => getComputedStyle(element).visibility), "visible");
+    await controls.press("Escape");
+    assert.equal(await controls.getAttribute("aria-expanded"), "false");
+    await controls.click();
+    await controls.click();
+    assert.equal(await controls.getAttribute("aria-expanded"), "false");
     console.log(`PASS: ${viewport.width}px search shortcuts, history jump, and General layout`);
 
     await page.goto(`${base}/?session=${BRANCH}`, { waitUntil: "domcontentloaded" });

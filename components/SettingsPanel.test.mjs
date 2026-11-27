@@ -91,7 +91,7 @@ test("groups chat display controls together without row backgrounds", () => {
   );
   const chatSection = panelSource.slice(
     panelSource.indexOf('{t("settings.chat")}'),
-    panelSource.indexOf("{shellSettings?.isWindows"),
+    panelSource.indexOf('{t("common.language")}'),
   );
 
   assert.doesNotMatch(appearanceSection, /settings-chat-content/);
@@ -107,12 +107,12 @@ test("groups chat display controls together without row backgrounds", () => {
   assert.doesNotMatch(chatOptionStyles, /background/);
 });
 
-test("stacks independent General columns without stretching card rows", () => {
+test("orders General settings in responsive horizontal bands", () => {
   assert.match(cssSource, /\.settings-section-general \{[\s\S]*?overflow-y: auto/);
   assert.match(cssSource, /\.settings-general \{[^}]*min-height: 100%[^}]*margin-inline: auto/);
-  assert.match(cssSource, /\.settings-general-columns \{[^}]*grid-template-columns: repeat\(2,/);
-  assert.match(cssSource, /@media \(max-width: 760px\) \{\s*\.settings-general-columns \{\s*grid-template-columns: minmax\(0, 1fr\)/);
-  assert.match(panelSource, /settings-general-column"[\s\S]*?settings\.appearance[\s\S]*?settings\.pushPermission[\s\S]*?settings-general-column"[\s\S]*?settings\.chat/);
+  assert.match(cssSource, /\.settings-general-flow \{[^}]*display: grid/);
+  assert.match(cssSource, /@media \(max-width: 760px\) \{\s*\.settings-general-section \{\s*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(panelSource, /settings-general-flow"[\s\S]*?settings\.appearance[\s\S]*?settings\.chat[\s\S]*?common\.language[\s\S]*?settings\.pushPermission[\s\S]*?settings\.about/);
 });
 
 test("keeps General free of divider rows", () => {

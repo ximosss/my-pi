@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 
 type ConfigButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 type ConfigButtonSize = "small" | "default";
@@ -198,7 +198,7 @@ export function ConfigButton({
   className,
   children,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ConfigButtonVariant; size?: ConfigButtonSize }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: React.Ref<HTMLButtonElement>; variant?: ConfigButtonVariant; size?: ConfigButtonSize }) {
   return (
     <button
       type="button"
@@ -224,17 +224,53 @@ export function ConfigSelect({ value, options, onChange, label, className = "", 
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const selected = options.find((option) => option.value === value);
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: PointerEvent) => {
+  const close = (restoreFocus = false) => {
+    if (restoreFocus) triggerRef.current?.focus();
+    setOpen(false);
+  };
+
+  useLayoutEffect(() => {
+    if (!open || disabled) return;
+    const menu = menuRef.current!;
+    const trigger = triggerRef.current!;
+    menu.showPopover();
+    const place = () => {
+      const rect = trigger.getBoundingClientRect();
+      const below = window.innerHeight - rect.bottom - 12;
+      const above = rect.top - 12;
+      const width = Math.min(Math.max(rect.width, 150), window.innerWidth - 24);
+      menu.style.width = `${width}px`;
+      const upwards = below < Math.min(220, menu.scrollHeight + 2) && above > below;
+      const room = Math.min(220, upwards ? above : below);
+      menu.style.left = `${Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12))}px`;
+      menu.style.maxHeight = `${Math.max(0, room)}px`;
+      menu.style.top = upwards ? "auto" : `${rect.bottom + 4}px`;
+      menu.style.bottom = upwards ? `${window.innerHeight - rect.top + 4}px` : "auto";
+    };
+    const outside = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
-    document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
-  }, [open]);
+    place();
+    const current = menu.querySelector<HTMLButtonElement>('[aria-selected="true"]:not(:disabled)')
+      ?? menu.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    current?.focus({ preventScroll: true });
+    current?.scrollIntoView({ block: "nearest" });
+    document.addEventListener("pointerdown", outside);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      menu.hidePopover();
+      document.removeEventListener("pointerdown", outside);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, disabled]);
 
   useEffect(() => {
     if (disabled) setOpen(false);
@@ -244,44 +280,117 @@ export function ConfigSelect({ value, options, onChange, label, className = "", 
     <div
       ref={rootRef}
       className={["config-select", className].filter(Boolean).join(" ")}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && open) {
+        const { key } = event;
+        if (key === "Escape" && open) {
           event.preventDefault();
           event.stopPropagation();
-          setOpen(false);
+          close(true);
+        } else if (key === "ArrowDown" || key === "ArrowUp" || (open && (key === "Home" || key === "End"))) {
+          event.preventDefault();
+          if (!open) {
+            setOpen(true);
+            return;
+          }
+          const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+          const index = items.indexOf(document.activeElement as HTMLButtonElement);
+          const next = key === "Home" ? 0 : key === "End" ? items.length - 1
+            : key === "ArrowDown" ? Math.min(index + 1, items.length - 1) : Math.max(0, index - 1);
+          items[next]?.focus();
         }
       }}
     >
       <button
+        ref={triggerRef}
         type="button"
         className="config-select-trigger"
         aria-label={label}
         aria-haspopup="listbox"
-        aria-expanded={open}
+        aria-expanded={open && !disabled}
+        aria-controls={open && !disabled ? menuId : undefined}
         disabled={disabled}
         onClick={() => setOpen((current) => !current)}
       >
         <span>{selected?.label ?? label}</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
       </button>
-      {open && (
-        <div className="config-select-menu" role="listbox" aria-label={label}>
+      {open && !disabled && (
+        <div ref={menuRef} id={menuId} popover="manual" className="config-select-menu" role="listbox" aria-label={label}>
           {options.map((option) => (
             <button
               key={option.value}
               type="button"
               role="option"
+              tabIndex={-1}
               aria-selected={option.value === value}
               disabled={option.disabled}
-              onClick={() => { onChange(option.value); setOpen(false); }}
+              onClick={() => { close(true); onChange(option.value); }}
             >
               <span>{option.label}</span>
-              {option.value === value && <span className="config-select-check">✓</span>}
+              {option.value === value && <span className="config-select-check" aria-hidden="true">✓</span>}
             </button>
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+export function ConfigConfirmDialog({ title, description, cancelLabel, confirmLabel, busy, error, onCancel, onConfirm }: {
+  title: string;
+  description: string;
+  cancelLabel: string;
+  confirmLabel: string;
+  busy: boolean;
+  error?: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    const previous = document.activeElement as HTMLElement | null;
+    dialog.showModal();
+    cancelRef.current?.focus();
+    return () => {
+      dialog.close();
+      if (previous?.isConnected) previous.focus();
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      className="config-confirm-dialog"
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
+      aria-busy={busy || undefined}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onCancel();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!busy) onCancel();
+      }}
+    >
+      <h3 id={titleId}>{title}</h3>
+      <p id={descriptionId}>{description}</p>
+      {error && <p className="config-status-error" role="alert">{error}</p>}
+      <div className="config-confirm-actions">
+        <ConfigButton ref={cancelRef} variant="secondary" disabled={busy} onClick={onCancel}>{cancelLabel}</ConfigButton>
+        <ConfigButton variant="danger" disabled={busy} onClick={onConfirm}>{confirmLabel}</ConfigButton>
+      </div>
+    </dialog>
   );
 }
 
