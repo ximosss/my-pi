@@ -21,6 +21,7 @@ import {
   ConfigDetailHeaderInfo,
   ConfigDetailStack,
   ConfigDetailTitle,
+  ConfigDisclosure,
   ConfigEmptyState,
   ConfigField,
   ConfigFooter,
@@ -113,16 +114,13 @@ function SkillDetail({
 
   return (
     <ConfigDetailStack>
-      {/* Path + tag + toggle, with a stable status row below. */}
       <div className="skill-detail-heading">
         <ConfigDetailHeader>
           <ConfigDetailHeaderInfo>
-            <span className={`config-scope-tag${label === "project" ? " is-project" : ""}`}>
-              {label}
-            </span>
-            <span className="config-detail-path">
-              {displayPath(skill.filePath)}
-            </span>
+            <div className="config-entity-identity">
+              <ConfigDetailTitle>{skill.name}</ConfigDetailTitle>
+              <span className={`config-scope-tag${label === "project" ? " is-project" : ""}`}>{label}</span>
+            </div>
           </ConfigDetailHeaderInfo>
           <ConfigDetailActions>
             {scope === "global" ? (
@@ -160,39 +158,10 @@ function SkillDetail({
         </div>
       </div>
 
-      <details>
-        <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--text-muted)" }}>{t("skills.policy.advanced")}</summary>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
-          <span style={{ fontSize: 12 }}>{t("skills.policy.autoDiscover")}</span>
-          <ConfigSwitch
-            checked={enabled}
-            loading={toggling}
-            label={enabled ? t("i18n.visibleInPrompt") : t("i18n.hiddenFromPrompt")}
-            onChange={() => onToggle(skill)}
-          />
-        </div>
-        <p style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("skills.policy.frontmatterWarning")}</p>
-        {!enabled && <p style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("i18n.hiddenButInvocable")}</p>}
-      </details>
-
-      {skill.install?.skillsShUrl && (
-        <ConfigField label="Source">
-          <a
-            href={skill.install.skillsShUrl}
-            target="_blank"
-            rel="noreferrer"
-            title={skill.install.skillsShUrl}
-            className="skill-source-link"
-          >
-            <span className="skill-source-link-text">
-              {skill.install.skillsShUrl.replace(/^https?:\/\//, "")} ↗
-            </span>
-          </a>
-        </ConfigField>
-      )}
+      {skill.description && <p className="skill-description">{skill.description}</p>}
 
       {skill.install && (
-        <ConfigField label="Version">
+        <ConfigField label={t("i18n.version")}>
           <div className="skill-version-row">
             <span className="skill-version-value">
               {shortVersion(updateStatus?.currentVersion ?? skill.install.versionHash)}
@@ -248,17 +217,36 @@ function SkillDetail({
         </ConfigField>
       )}
 
-      <ConfigField label="Name">
-        <span className="skill-name-value">
-          {skill.name}
-        </span>
-      </ConfigField>
+      <ConfigDisclosure label={t("skills.policy.advanced")}>
+        <span className="config-detail-path">{displayPath(skill.filePath)}</span>
+        {skill.install?.skillsShUrl && (
+          <ConfigField label={t("i18n.source")}>
+            <a
+              href={skill.install.skillsShUrl}
+              target="_blank"
+              rel="noreferrer"
+              title={skill.install.skillsShUrl}
+              className="skill-source-link"
+            >
+              <span className="skill-source-link-text">
+                {skill.install.skillsShUrl.replace(/^https?:\/\//, "")} ↗
+              </span>
+            </a>
+          </ConfigField>
+        )}
 
-      <ConfigField label="Description">
-        <span className="skill-description">
-          {skill.description}
-        </span>
-      </ConfigField>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
+          <span style={{ fontSize: 12 }}>{t("skills.policy.autoDiscover")}</span>
+          <ConfigSwitch
+            checked={enabled}
+            loading={toggling}
+            label={enabled ? t("i18n.visibleInPrompt") : t("i18n.hiddenFromPrompt")}
+            onChange={() => onToggle(skill)}
+          />
+        </div>
+        <p style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("skills.policy.frontmatterWarning")}</p>
+        {!enabled && <p style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("i18n.hiddenButInvocable")}</p>}
+      </ConfigDisclosure>
     </ConfigDetailStack>
   );
 }

@@ -1,6 +1,7 @@
 const CACHE_PREFIX = "pi-web";
 const CACHE_VERSION = new URL(self.location.href).searchParams.get("v") || "dev";
-const STATIC_CACHE = `${CACHE_PREFIX}-static-${CACHE_VERSION}`;
+// Brand assets changed independently of the package release number.
+const STATIC_CACHE = `${CACHE_PREFIX}-static-${CACHE_VERSION}-brand1`;
 const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [
   OFFLINE_URL,

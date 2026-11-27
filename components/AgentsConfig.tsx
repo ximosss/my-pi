@@ -19,6 +19,8 @@ import {
   ConfigDetailHeader,
   ConfigDetailHeaderInfo,
   ConfigDetailStack,
+  ConfigDetailTitle,
+  ConfigDisclosure,
   ConfigEmptyState,
   ConfigField,
   ConfigFooter,
@@ -527,14 +529,10 @@ export function AgentsConfig({
                 <ConfigDetailStack>
                   <ConfigDetailHeader>
                     <ConfigDetailHeaderInfo>
-                      {displayedScope && (
-                        <span className={`config-scope-tag${displayedScope === "project" ? " is-project" : ""}`}>
-                          {t(`agents.scope.${displayedScope}`)}
-                        </span>
-                      )}
-                      <span title={fullPath} className="config-detail-path">
-                        {displayedPath}
-                      </span>
+                      <div className="config-entity-identity">
+                        <ConfigDetailTitle>{draft.displayName || draft.name || t("agents.name")}</ConfigDetailTitle>
+                        {displayedScope && <span className={`config-scope-tag${displayedScope === "project" ? " is-project" : ""}`}>{t(`agents.scope.${displayedScope}`)}</span>}
+                      </div>
                     </ConfigDetailHeaderInfo>
                     <ConfigDetailActions>
                       {selected && (mode === "view" || mode === "edit") && <ConfigButton size="small" onClick={beginDuplicate} disabled={saving || toggling}>{t("agents.duplicate")}</ConfigButton>}
@@ -582,21 +580,6 @@ export function AgentsConfig({
                     <textarea className="agents-system-prompt" aria-label={t("agents.prompt")} value={draft.systemPrompt} disabled={disabled} onChange={(event) => update("systemPrompt", event.target.value)} style={{ ...controlStyle, height: 195, minHeight: 195, maxHeight: "60vh", padding: 9, overflow: "auto", resize: disabled ? "none" : "vertical", lineHeight: 1.5 }} />
                   </Field>
 
-                  <Field label={t("agents.tools")}>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }}>
-                      {TOOL_OPTIONS.map((tool) => (
-                        <Toggle key={tool} label={tool} disabled={disabled} checked={draft.tools.includes(tool)} onChange={(checked) => update("tools", checked ? [...draft.tools, tool] : draft.tools.filter((item) => item !== tool))} />
-                      ))}
-                    </div>
-                  </Field>
-
-                  <Field label={t("agents.resources")}>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 20px" }}>
-                      <Toggle label={t("agents.loadSkills")} disabled={disabled} checked={draft.loadSkills} onChange={(checked) => update("loadSkills", checked)} />
-                      <Toggle label={t("agents.loadExtensions")} disabled={disabled} checked={draft.loadExtensions} onChange={(checked) => update("loadExtensions", checked)} />
-                    </div>
-                  </Field>
-
                   <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1.5fr) minmax(120px, 0.75fr) minmax(100px, 0.5fr)", gap: 12 }}>
                     <Field label={t("agents.model")}>
                       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -625,10 +608,27 @@ export function AgentsConfig({
                     </Field>
                   </div>
 
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 20px" }}>
-                    <Toggle label={t("agents.inheritContext")} disabled={disabled} checked={draft.inheritContext} onChange={(checked) => update("inheritContext", checked)} />
-                    <Toggle label={t("agents.background")} disabled={disabled} checked={draft.runInBackground} onChange={(checked) => update("runInBackground", checked)} />
-                  </div>
+                  <ConfigDisclosure label={t("settings.details")}>
+                    {displayedPath && <span title={fullPath} className="config-detail-path">{displayedPath}</span>}
+                    <Field label={t("agents.tools")}>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }}>
+                        {TOOL_OPTIONS.map((tool) => (
+                          <Toggle key={tool} label={tool} disabled={disabled} checked={draft.tools.includes(tool)} onChange={(checked) => update("tools", checked ? [...draft.tools, tool] : draft.tools.filter((item) => item !== tool))} />
+                        ))}
+                      </div>
+                    </Field>
+
+                    <Field label={t("agents.resources")}>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 20px" }}>
+                        <Toggle label={t("agents.loadSkills")} disabled={disabled} checked={draft.loadSkills} onChange={(checked) => update("loadSkills", checked)} />
+                        <Toggle label={t("agents.loadExtensions")} disabled={disabled} checked={draft.loadExtensions} onChange={(checked) => update("loadExtensions", checked)} />
+                      </div>
+                    </Field>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 20px" }}>
+                      <Toggle label={t("agents.inheritContext")} disabled={disabled} checked={draft.inheritContext} onChange={(checked) => update("inheritContext", checked)} />
+                      <Toggle label={t("agents.background")} disabled={disabled} checked={draft.runInBackground} onChange={(checked) => update("runInBackground", checked)} />
+                    </div>
+                  </ConfigDisclosure>
                 </ConfigDetailStack>
               )}
           </ConfigDetailStack>

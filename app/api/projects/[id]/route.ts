@@ -23,7 +23,7 @@ export async function PATCH(req: Request, { params }: RouteContext) {
     const remote = getRemoteProject(id);
     if (remote) {
       if (body.primaryRoot !== undefined || body.sandbox !== undefined) {
-        return NextResponse.json({ error: "Remote Project roots and Sandbox are managed by the remote My pi" }, { status: 400 });
+        return NextResponse.json({ error: "Remote Project roots and Sandbox are managed by the remote My-Pi" }, { status: 400 });
       }
       const project = updateRemoteProject(id, body);
       return NextResponse.json({ project: project ? {

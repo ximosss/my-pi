@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { UiIcon } from "./UiIcon";
 import { useI18n } from "@/hooks/useI18n";
 import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model-catalog";
 import type { DiscoveredModel } from "@/lib/model-discovery";
@@ -26,6 +27,8 @@ import {
   ConfigDetailHeader,
   ConfigDetailHeaderInfo,
   ConfigDetailStack,
+  ConfigDetailTitle,
+  ConfigDisclosure,
   ConfigEmptyState,
   ConfigField,
   ConfigFooter,
@@ -33,6 +36,7 @@ import {
   ConfigPanelShell,
   ConfigSectionTitle,
   ConfigSidebar,
+  ConfigSidebarGroupLabel,
   ConfigSidebarItem,
   ConfigSidebarList,
   ConfigSidebarText,
@@ -386,68 +390,67 @@ function ProviderDetail({ name, provider, onChange, onRename, onDelete, onAddMod
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <div className="models-provider-detail">
       <ConfigDetailHeader>
         <ConfigDetailHeaderInfo>
-          <SectionTitle>{t("i18n.provider")}</SectionTitle>
+          <ConfigDetailTitle>{name}</ConfigDetailTitle>
         </ConfigDetailHeaderInfo>
         <ConfigDetailActions>
-          <ConfigButton variant="danger" size="small" onClick={onDelete}>{t("i18n.delete")}</ConfigButton>
+          {discoveryState.phase !== "success" && (
+            <ConfigButton size="small" variant="secondary" onClick={handleDiscoverModels}
+              disabled={!provider.baseUrl?.trim() || discoveryState.phase === "loading"}>
+              {discoveryState.phase === "loading" ? t("models.discoveryFetching") : t("models.discoveryFetch")}
+            </ConfigButton>
+          )}
         </ConfigDetailActions>
       </ConfigDetailHeader>
 
-       <Field label={t("i18n.providerName")}>
-        <TextInput value={editingName} onChange={setEditingName} placeholder="provider-name" mono />
-        {editingName !== name && editingName.trim() && (
-          <button onClick={() => onRename(editingName.trim())}
-            style={{ marginTop: 4, padding: "3px 10px", background: "var(--accent)", border: "none", borderRadius: 4, color: "var(--accent-contrast)", cursor: "pointer", fontSize: 11, alignSelf: "flex-start" }}>
-             {t("i18n.rename")}
-          </button>
-        )}
-      </Field>
+      <div className="models-provider-fields">
+        <Field label={t("i18n.providerName")}>
+          <TextInput value={editingName} onChange={setEditingName} placeholder="provider-name" mono />
+          {editingName !== name && editingName.trim() && (
+            <button onClick={() => onRename(editingName.trim())}
+              style={{ marginTop: 4, padding: "3px 10px", background: "var(--accent)", border: "none", borderRadius: 4, color: "var(--accent-contrast)", cursor: "pointer", fontSize: 11, alignSelf: "flex-start" }}>
+               {t("i18n.rename")}
+            </button>
+          )}
+        </Field>
 
-      <Field label="Base URL">
-        <TextInput value={provider.baseUrl ?? ""} onChange={(v) => set("baseUrl", v || undefined)}
-          placeholder="https://api.example.com/v1" mono />
-      </Field>
+        <Field label="Base URL">
+          <TextInput value={provider.baseUrl ?? ""} onChange={(v) => set("baseUrl", v || undefined)}
+            placeholder="https://api.example.com/v1" mono />
+        </Field>
 
-      <Field label="API Key">
-        <SecretTextInput value={provider.apiKey ?? ""} onChange={(v) => set("apiKey", v || undefined)}
-          placeholder="ENV_VAR_NAME, !shell-command, or literal key" mono />
-        <span style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
-          Prefix with <code style={{ fontFamily: "var(--font-mono)" }}>!</code> to run a shell command, or use an env var name
-        </span>
-      </Field>
+        <Field label="API Key">
+          <SecretTextInput value={provider.apiKey ?? ""} onChange={(v) => set("apiKey", v || undefined)}
+            placeholder="ENV_VAR_NAME, !shell-command, or literal key" mono />
+          <span style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+            Prefix with <code style={{ fontFamily: "var(--font-mono)" }}>!</code> to run a shell command, or use an env var name
+          </span>
+        </Field>
 
-      <Field label="API">
-        <Select value={provider.api ?? "openai-completions"} onChange={(v) => set("api", v)} options={API_OPTIONS} required />
-      </Field>
+        <Field label="API">
+          <Select value={provider.api ?? "openai-completions"} onChange={(v) => set("api", v)} options={API_OPTIONS} required />
+        </Field>
 
-      <Field label="Headers">
-        <HeaderListEditor
-          headers={provider.headers}
-          onChange={(headers) => set("headers", headers)}
-        />
-        <span style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
-          Added to every request from this provider (e.g. User-Agent). Useful for gateways with bot detection.
-        </span>
-      </Field>
+      </div>
 
-      <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-        {discoveryState.phase !== "success" && (
-          <button
-            onClick={handleDiscoverModels}
-            disabled={!provider.baseUrl?.trim() || discoveryState.phase === "loading"}
-            style={{
-              alignSelf: "flex-start", height: 30, padding: "0 12px", border: "1px solid var(--border)", borderRadius: 5,
-              background: "var(--bg-panel)", color: !provider.baseUrl?.trim() || discoveryState.phase === "loading" ? "var(--text-dim)" : "var(--text-muted)",
-              cursor: !provider.baseUrl?.trim() || discoveryState.phase === "loading" ? "not-allowed" : "pointer", fontSize: 11,
-            }}
-          >
-            {discoveryState.phase === "loading" ? t("models.discoveryFetching") : t("models.discoveryFetch")}
-          </button>
-        )}
+      <ConfigDisclosure label={t("settings.details")}>
+        <Field label="Headers">
+          <HeaderListEditor
+            headers={provider.headers}
+            onChange={(headers) => set("headers", headers)}
+          />
+          <span style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+            Added to every request from this provider (e.g. User-Agent). Useful for gateways with bot detection.
+          </span>
+        </Field>
+        <ConfigDetailActions>
+          <ConfigButton variant="danger" size="small" onClick={onDelete}>{t("i18n.delete")}</ConfigButton>
+        </ConfigDetailActions>
+      </ConfigDisclosure>
 
+      <div className="models-provider-discovery">
         {discoveryState.phase === "error" && (
           <div style={{ padding: "7px 9px", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 5, color: "#ef4444", fontSize: 11, lineHeight: 1.4 }}>
             {discoveryState.message}
@@ -2030,6 +2033,9 @@ export function ModelsConfig({ onClose, embedded = false }: { onClose: () => voi
           {/* Left: tree */}
           <ConfigSidebar>
             <ConfigSidebarList>
+              {(activeOAuth.length > 0 || activeApiKey.length > 0) && (
+                <ConfigSidebarGroupLabel>{t("models.connectedProviders")}</ConfigSidebarGroupLabel>
+              )}
               {/* Active OAuth subscriptions */}
               {activeOAuth.map((p) => {
                 const isSelected = selection?.type === "oauth" && selection.providerId === p.id;
@@ -2060,17 +2066,14 @@ export function ModelsConfig({ onClose, embedded = false }: { onClose: () => voi
                 );
               })}
 
-              {/* Divider before custom providers, only when there are active managed providers */}
-              {(activeOAuth.length > 0 || activeApiKey.length > 0) && providers.length > 0 && (
-                <div style={{ margin: "4px 8px", borderTop: "1px solid var(--border)" }} />
-              )}
-
+              {providers.length > 0 && <ConfigSidebarGroupLabel>{t("models.customProviders")}</ConfigSidebarGroupLabel>}
               {/* Custom providers */}
               {loading ? (
                  <div style={{ padding: "10px 8px", fontSize: 12, color: "var(--text-muted)" }}>{t("i18n.loading")}</div>
               ) : providers.map(([pName, pData]) => {
                 const isProviderSelected = selection?.type === "provider" && selection.name === pName;
                 const models = pData.models ?? [];
+                const showingModels = isProviderSelected || (selection?.type === "model" && selection.providerName === pName);
                 return (
                   <div key={pName} style={{ marginBottom: 2 }}>
                     {/* Provider row */}
@@ -2078,20 +2081,15 @@ export function ModelsConfig({ onClose, embedded = false }: { onClose: () => voi
                       onClick={() => setSelection({ type: "provider", name: pName })}
                       active={isProviderSelected}
                     >
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--text-dim)", flexShrink: 0 }}>
-                        <rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" />
-                        <line x1="9" y1="1" x2="9" y2="4" /><line x1="15" y1="1" x2="15" y2="4" />
-                        <line x1="9" y1="20" x2="9" y2="23" /><line x1="15" y1="20" x2="15" y2="23" />
-                        <line x1="20" y1="9" x2="23" y2="9" /><line x1="20" y1="14" x2="23" y2="14" />
-                        <line x1="1" y1="9" x2="4" y2="9" /><line x1="1" y1="14" x2="4" y2="14" />
-                      </svg>
+                      <UiIcon name="model" size={15} />
                       <ConfigSidebarText className="is-grow">
                         {pName}
                       </ConfigSidebarText>
+                      <span className="models-provider-count">{models.length}</span>
                     </ConfigSidebarItem>
 
                     {/* Model rows */}
-                    {models.map((m, i) => {
+                    {showingModels && models.map((m, i) => {
                       const isModelSelected = selection?.type === "model" && selection.providerName === pName && selection.index === i;
                       return (
                         <ConfigSidebarItem
@@ -2103,20 +2101,17 @@ export function ModelsConfig({ onClose, embedded = false }: { onClose: () => voi
                           <ConfigSidebarText className="is-grow" style={{ color: m.id ? "var(--text-muted)" : "var(--text-dim)" }}>
                              {m.id || t("i18n.newModel")}
                           </ConfigSidebarText>
-                          {m.reasoning && (
-                            <span style={{ fontSize: 9, padding: "1px 4px", background: "rgba(99,102,241,0.12)", color: "rgba(99,102,241,0.8)", borderRadius: 3, flexShrink: 0 }}>T</span>
-                          )}
                         </ConfigSidebarItem>
                       );
                     })}
 
                     {/* Add model button */}
-                    <ConfigSidebarItem
+                    {showingModels && <ConfigSidebarItem
                       className="models-sidebar-indented-item models-sidebar-add-item"
                       onClick={(e) => { e.stopPropagation(); addModel(pName); }}
                     >
                        <ConfigSidebarText>+ {t("i18n.model")}</ConfigSidebarText>
-                    </ConfigSidebarItem>
+                    </ConfigSidebarItem>}
                   </div>
                 );
               })}

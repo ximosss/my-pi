@@ -63,7 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!response.ok) return relay(response);
     const data = await response.json() as { project?: { id?: unknown; name?: unknown; primaryRoot?: unknown } };
     if (!data.project || typeof data.project.id !== "string" || typeof data.project.name !== "string" || typeof data.project.primaryRoot !== "string") {
-      throw new Error("Remote My pi returned an invalid Project");
+      throw new Error("Remote My-Pi returned an invalid Project");
     }
     const linkedProject = linkRemoteProject({
       connectionId: id,

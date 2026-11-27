@@ -15,7 +15,8 @@ import { FileExplorer, type FileExplorerHandle } from "./FileExplorer";
 import { ProjectDialog } from "./ProjectDialog";
 import { SandboxSettingsDialog } from "./SandboxSettingsDialog";
 import { MoveChatDialog } from "./MoveChatDialog";
-import { SessionSearch } from "./SessionSearch";
+import { AppWordmark } from "./AppWordmark";
+import { UiIcon } from "./UiIcon";
 import { GitOverview } from "./GitOverview";
 
 // Fixed row height for the session list. SessionItem renders at exactly this
@@ -103,6 +104,10 @@ function ToolbarIconButton({
 
 interface Props {
   headerAction?: ReactNode;
+  onOpenSearch: () => void;
+  searchOpen: boolean;
+  projectPickerOpen: boolean;
+  onProjectPickerChange: (open: boolean) => void;
   selectedSessionId: string | null;
   onSelectSession: (session: SessionInfo, isRestore?: boolean, entryId?: string, blockIndex?: number) => void;
   onNewSession?: (sessionId: string, cwd: string, projectId?: string | null) => void;
@@ -344,98 +349,9 @@ function AnimatedDropdown({ open, children, style }: { open: boolean; children: 
 
 
 
-const SCRAMBLE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*";
-
-function useScramble(target: string, running: boolean): string {
-  const [display, setDisplay] = useState(target);
-  const frameRef = useRef<number | null>(null);
-  const iterRef = useRef(0);
-
-  useEffect(() => {
-    if (!running) {
-      setDisplay(target);
-      return;
-    }
-    iterRef.current = 0;
-    const totalFrames = target.length * 4;
-
-    const step = () => {
-      iterRef.current += 1;
-      const progress = iterRef.current / totalFrames;
-      const resolved = Math.floor(progress * target.length);
-
-      setDisplay(
-        target
-          .split("")
-          .map((char, i) => {
-            if (char === " ") return " ";
-            if (i < resolved) return char;
-            return SCRAMBLE_CHARS[Math.floor(Math.random() * SCRAMBLE_CHARS.length)];
-          })
-          .join("")
-      );
-
-      if (iterRef.current < totalFrames) {
-        frameRef.current = requestAnimationFrame(step);
-      } else {
-        setDisplay(target);
-      }
-    };
-
-    frameRef.current = requestAnimationFrame(step);
-    return () => { if (frameRef.current) cancelAnimationFrame(frameRef.current); };
-  }, [target, running]);
-
-  return display;
-}
-
-function PiWebTitle() {
-  const [showVersion, setShowVersion] = useState(false);
-  const [scrambling, setScrambling] = useState(false);
-  const revertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const target = showVersion ? `${process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0"}p${process.env.NEXT_PUBLIC_PI_VERSION ?? "0.0.0"}` : "Pi Web";
-  const display = useScramble(target, scrambling);
-
-  const triggerScramble = useCallback((toVersion: boolean) => {
-    setShowVersion(toVersion);
-    setScrambling(true);
-    setTimeout(() => setScrambling(false), (toVersion ? 6 : 8) * 4 * (1000 / 60) + 100);
-  }, []);
-
-  const handleClick = useCallback(() => {
-    if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
-
-    const next = !showVersion;
-    triggerScramble(next);
-
-    if (next) {
-      revertTimerRef.current = setTimeout(() => triggerScramble(false), 3000);
-    }
-  }, [showVersion, triggerScramble]);
-
-  useEffect(() => () => { if (revertTimerRef.current) clearTimeout(revertTimerRef.current); }, []);
-
-  return (
-    <button
-      onClick={handleClick}
-      style={{
-        background: "none", border: "none", padding: 0, cursor: "default",
-        fontWeight: 700, fontSize: 15, letterSpacing: "-0.01em",
-        color: showVersion ? "var(--accent)" : "var(--text)",
-        fontFamily: "var(--font-mono)",
-        minWidth: "6ch",
-      }}
-    >
-      {display}
-    </button>
-  );
-}
-
-export function SessionSidebar({ headerAction, selectedSessionId, onSelectSession, onNewSession, initialSessionId, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onBackgroundTaskDone, onRunningSessionIdsChange, onSessionsChange }: Props) {
+export function SessionSidebar({ headerAction, onOpenSearch, searchOpen, projectPickerOpen, onProjectPickerChange, selectedSessionId, onSelectSession, onNewSession, initialSessionId, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onBackgroundTaskDone, onRunningSessionIdsChange, onSessionsChange }: Props) {
   const { t } = useI18n();
   const [allSessions, setAllSessions] = useState<SessionInfo[]>([]);
-  const [sessionListVersion, setSessionListVersion] = useState<number | null>(null);
   const sessionListVersionRef = useRef<number | null>(null);
   const sessionLoadIdRef = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -445,7 +361,6 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [projectFilter, setProjectFilter] = useState("");
   const [customPathOpen, setCustomPathOpen] = useState(false);
-  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [projectDialog, setProjectDialog] = useState<{
     mode: "create" | "rename" | "remove";
     project?: SidebarProject;
@@ -477,8 +392,6 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
   const [explorerKey, setExplorerKey] = useState(0);
   const [explorerUploadBusy, setExplorerUploadBusy] = useState(false);
   const [fileSearchOpen, setFileSearchOpen] = useState(false);
-  const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
-  const [sessionSearchQuery, setSessionSearchQuery] = useState("");
   const [changesCount, setChangesCount] = useState(0);
   const [changesCollapsed, setChangesCollapsed] = useState(true);
   const [explorerRefreshDone, setExplorerRefreshDone] = useState(false);
@@ -511,7 +424,6 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
       };
       if (loadId !== sessionLoadIdRef.current) return;
       sessionListVersionRef.current = data.sessionListVersion;
-      setSessionListVersion(data.sessionListVersion);
       setAllSessions(data.sessions);
       // Treat the fetched running set as an initial fallback only. Once the
       // lightweight poll is live, a slow session-list fetch cannot overwrite it.
@@ -1223,10 +1135,10 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
       {projectPickerOpen && (
         <DirectoryPicker
           initialPath={selectedCwd ?? customPathValue}
-          onCancel={() => setProjectPickerOpen(false)}
+          onCancel={() => onProjectPickerChange(false)}
           onSelect={(path) => {
             const fallbackName = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
-            setProjectPickerOpen(false);
+            onProjectPickerChange(false);
             setProjectDialogError(null);
             setProjectDialog({ mode: "create", folder: path, initialName: fallbackName });
           }}
@@ -1254,7 +1166,7 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <PiWebTitle />
+            <AppWordmark />
             {headerAction}
           </div>
           <div style={{ display: "flex", gap: 6 }}>
@@ -1288,27 +1200,17 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
                 e.currentTarget.style.borderColor = "var(--border)";
               }}
             >
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                <line x1="6" y1="1" x2="6" y2="11" />
-                <line x1="1" y1="6" x2="11" y2="6" />
-              </svg>
+              <UiIcon name="plus" size={15} />
               {t("sidebar.new")}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSessionSearchOpen((open) => !open);
-                setWtDropdownOpen(false);
-              }}
-              title={t("sidebar.toggleSessionSearch")}
-              aria-label={t("sidebar.toggleSessionSearch")}
-              aria-expanded={sessionSearchOpen}
-              aria-controls="session-search-input"
-              className={`flex h-[32px] w-[32px] shrink-0 cursor-pointer items-center justify-center rounded-[7px] border border-border hover:bg-bg-selected focus-visible:outline-2 focus-visible:outline-accent ${sessionSearchOpen ? "bg-bg-selected text-accent" : "bg-bg-hover text-text-muted"}`}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" />
-              </svg>
+            <button type="button" onClick={onOpenSearch}
+              title={`${t("search.title")} (⌘K / Ctrl+K)`}
+              aria-label={t("search.title")}
+              aria-keyshortcuts="Meta+K Control+K"
+              aria-haspopup="dialog"
+              aria-expanded={searchOpen}
+              className="sidebar-search-button">
+              <UiIcon name="search" />
             </button>
           </div>
         </div>
@@ -1518,30 +1420,10 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
           </AnimatedDropdown>
         </div>
 
-        {sessionSearchOpen && (
-          <input
-            id="session-search-input"
-            type="search"
-            autoFocus
-            value={sessionSearchQuery}
-            maxLength={200}
-            aria-label={t("sidebar.searchSessions")}
-            placeholder={t("sidebar.searchSessions")}
-            onChange={(event) => setSessionSearchQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.stopPropagation();
-                setSessionSearchQuery("");
-              }
-            }}
-            className="mt-[6px] block h-[29px] w-full min-w-0 rounded-[7px] border border-border bg-bg px-[10px] text-xs text-text focus:outline-2 focus:outline-accent"
-          />
-        )}
-
         {/* Read-only repository overview. Keep the row mounted while refreshing
             between checkouts of the same project; opening it reloads Git state
             so changes made by agents are reflected without manual Git actions. */}
-        {!sessionSearchOpen && showWorktreeSwitcher && (() => {
+        {showWorktreeSwitcher && (() => {
           if (!worktreeState) return null;
           return (
             <div ref={wtDropdownRef} style={{ position: "relative", marginTop: 6 }}>
@@ -1616,7 +1498,7 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
             </div>
           );
         })()}
-        {!sessionSearchOpen && inactiveWorktreeSelector && (
+        {inactiveWorktreeSelector && (
           <button
             type="button"
             aria-disabled="true"
@@ -1655,7 +1537,6 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
       </div>
 
       {/* Session list */}
-      <SessionSearch open={sessionSearchOpen} query={sessionSearchQuery} refreshKey={sessionListVersion} selectedSessionId={selectedSessionId} onSelectSession={handleSelectSessionFromList}>
       <div
         ref={listScrollRef}
         style={{ flex: explorerOpen && (selectedCwdProp || selectedCwd) ? "1 1 0" : "1 1 auto", overflowY: "auto", padding: "0", minHeight: 80 }}
@@ -1666,7 +1547,7 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
           <>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 12px 6px", color: "var(--text-dim)", fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>
               <span>{t("projects.title")}</span>
-              <button type="button" onClick={() => setProjectPickerOpen(true)} title={t("projects.addProject")} aria-label={t("projects.addProject")} style={{ border: 0, background: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 18, lineHeight: 1 }}>+</button>
+              <button type="button" onClick={() => onProjectPickerChange(true)} title={t("projects.addProject")} aria-label={t("projects.addProject")} style={{ border: 0, background: "none", color: "var(--text-muted)", cursor: "pointer", padding: 3 }}><UiIcon name="plus" size={16} /></button>
             </div>
             {orderedProjects.map((project) => {
               const families = projectFamilies.get(project.id) ?? [];
@@ -1688,13 +1569,13 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
                       title={project.primaryRoot}
                       style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 7, border: 0, background: "none", color: "var(--text)", cursor: "pointer", textAlign: "left", padding: "7px 4px", fontSize: 13 }}
                     >
-                      <span style={{ width: 12, color: "var(--text-dim)" }}>{expanded ? "⌄" : "›"}</span>
-                      <span aria-hidden="true">{project.remote ? "⌁" : "▱"}</span>
+                      <UiIcon name="chevron" size={12} className={expanded ? "project-chevron is-expanded" : "project-chevron"} />
+                      <UiIcon name={project.remote ? "server" : "folder"} size={16} className="project-glyph" />
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{project.name}</span>
                       {project.remote && <span title={project.connectionStatus?.state} style={{ width: 6, height: 6, flex: "0 0 auto", borderRadius: "50%", background: project.connectionStatus?.state === "connected" ? "#22c55e" : "var(--text-dim)" }} />}
                     </button>
-                    <button type="button" onClick={() => handleNewProjectSession(project)} title={t("projects.newChat", { name: project.name })} aria-label={t("projects.newChat", { name: project.name })} style={{ border: 0, background: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 17, padding: "4px" }}>+</button>
-                    <button type="button" onClick={() => setProjectMenuId((current) => current === project.id ? null : project.id)} title={t("projects.menu", { name: project.name })} aria-label={t("projects.menu", { name: project.name })} aria-expanded={projectMenuId === project.id} style={{ border: 0, background: projectMenuId === project.id ? "var(--bg-selected)" : "none", borderRadius: 5, color: "var(--text-dim)", cursor: "pointer", fontSize: 14, padding: "4px" }}>⋯</button>
+                    <button type="button" onClick={() => handleNewProjectSession(project)} title={t("projects.newChat", { name: project.name })} aria-label={t("projects.newChat", { name: project.name })} style={{ border: 0, background: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 17, padding: "4px" }}><UiIcon name="plus" size={15} /></button>
+                    <button type="button" onClick={() => setProjectMenuId((current) => current === project.id ? null : project.id)} title={t("projects.menu", { name: project.name })} aria-label={t("projects.menu", { name: project.name })} aria-expanded={projectMenuId === project.id} style={{ border: 0, background: projectMenuId === project.id ? "var(--bg-selected)" : "none", borderRadius: 5, color: "var(--text-dim)", cursor: "pointer", fontSize: 14, padding: "4px" }}><UiIcon name="more" size={15} /></button>
                     {projectMenuId === project.id && (
                       <div style={{ position: "absolute", zIndex: 80, top: 34, right: 6, width: 138, padding: 4, background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 7, boxShadow: "0 6px 20px rgba(0,0,0,0.18)" }}>
                         <button type="button" onClick={() => { setProjectMenuId(null); setProjectDialogError(null); setProjectDialog({ mode: "rename", project, initialName: project.name }); }} style={{ width: "100%", padding: "7px 9px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontSize: 12 }}>{t("projects.rename")}</button>
@@ -1718,7 +1599,7 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
             {projects.length === 0 && <div style={{ padding: "6px 14px 12px", color: "var(--text-dim)", fontSize: 11 }}>{t("projects.addFirst")}</div>}
 
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 12px 6px", color: "var(--text-dim)", fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>
-              <button type="button" onClick={() => setRecentsOpen((open) => !open)} style={{ border: 0, background: "none", color: "inherit", cursor: "pointer", padding: 0, font: "inherit", letterSpacing: "inherit", textTransform: "inherit" }}>{t("projects.recents")} {recentsOpen ? "⌄" : "›"}</button>
+              <button type="button" onClick={() => setRecentsOpen((open) => !open)} style={{ border: 0, background: "none", color: "inherit", cursor: "pointer", padding: 0, font: "inherit", letterSpacing: "inherit", textTransform: "inherit" }}><span className="sidebar-recents-label">{t("projects.recents")} <UiIcon name="chevron" size={11} className={recentsOpen ? "project-chevron is-expanded" : "project-chevron"} /></span></button>
             </div>
             {recentsOpen && (
               recentFamilies.length > 0
@@ -1728,7 +1609,6 @@ export function SessionSidebar({ headerAction, selectedSessionId, onSelectSessio
           </>
         )}
       </div>
-      </SessionSearch>
 
       {/* File Explorer section */}
       {(selectedCwdProp || selectedCwd) && (
@@ -2206,10 +2086,7 @@ function SessionItem({
         <>
           {/* Subagent indicator for child sessions */}
           {depth > 0 && (
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-              <rect x="5" y="7" width="14" height="11" rx="2" />
-              <path d="M9 11h.01M15 11h.01M9 15h6M12 7V4M10 4h4" />
-            </svg>
+            <UiIcon name="agent" size={14} />
           )}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div

@@ -25,6 +25,7 @@ interface UseGlobalKeyboardShortcutsOptions {
   onNewSession?: () => void;
   /** Called when Ctrl+J is pressed. */
   onToggleTerminal?: () => void;
+  onOpenSearch?: () => void;
 }
 
 export function isTerminalToggleShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "metaKey" | "shiftKey" | "repeat">): boolean {
@@ -52,7 +53,20 @@ export function isTerminalToggleShortcut(event: Pick<KeyboardEvent, "key" | "ctr
 export function useGlobalKeyboardShortcuts(
   options: UseGlobalKeyboardShortcutsOptions,
 ): void {
-  const { onNewSession, onToggleTerminal } = options;
+  const { onNewSession, onToggleTerminal, onOpenSearch } = options;
+
+  useEffect(() => {
+    if (!onOpenSearch) return;
+    const open = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey) || event.altKey
+        || event.shiftKey || event.repeat || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onOpenSearch();
+    };
+    window.addEventListener("keydown", open, true);
+    return () => window.removeEventListener("keydown", open, true);
+  }, [onOpenSearch]);
 
   useEffect(() => {
     if (!onToggleTerminal) return;

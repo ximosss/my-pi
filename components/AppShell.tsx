@@ -64,6 +64,10 @@ import type { ToolEntry } from "@/lib/tool-presets";
 import { getSessionFamily } from "@/lib/session-family";
 import { getLastSettingsSection, type SettingsSection } from "@/lib/settings-navigation";
 
+import { SessionSearch } from "./SessionSearch";
+import { UiIcon } from "./UiIcon";
+import { APP_NAME } from "@/lib/app-brand";
+
 type SessionCopyField = "file" | "id" | "projectDir" | "gitBranch" | "gitWorktree";
 type AutoNameStatus =
   | { kind: "idle" }
@@ -125,6 +129,9 @@ export function AppShell() {
   const [subagentActionDialog, setSubagentActionDialog] = useState<{ action: SubagentDialogAction; session: SessionInfo; parentSessionId: string } | null>(null);
   const [subagentActionError, setSubagentActionError] = useState<string | null>(null);
   const [subagentActionSuccess, setSubagentActionSuccess] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
   const [sessionCatalog, setSessionCatalog] = useState<SessionInfo[]>([]);
   const handleSessionsChange = useCallback((sessions: SessionInfo[]) => {
     setSessionCatalog(sessions);
@@ -1184,18 +1191,24 @@ export function AppShell() {
     handleOpenTerminal(activeCwd);
   }, [activeCwd, activeFileTabId, handleOpenTerminal, isMobile, rightPanelOpen, terminalTabs]);
 
-  // Global keyboard shortcuts (handles Esc, Ctrl+Alt+N, Ctrl+J, etc.)
+  const createIndependentChat = useCallback(async () => {
+    try {
+      const response = await fetch("/api/default-cwd", { method: "POST" });
+      const data = await response.json() as { cwd?: string };
+      if (response.ok && data.cwd) handleNewSession(crypto.randomUUID(), data.cwd, null);
+    } catch {
+      // Keep the current chat intact if workspace allocation fails.
+    }
+  }, [handleNewSession]);
+  const openSearch = useCallback(() => {
+    setActiveTopPanel(null);
+    setSearchOpen(true);
+  }, []);
+
   useGlobalKeyboardShortcuts({
-    onNewSession: async () => {
-      try {
-        const response = await fetch("/api/default-cwd", { method: "POST" });
-        const data = await response.json() as { cwd?: string };
-        if (response.ok && data.cwd) handleNewSession(crypto.randomUUID(), data.cwd, null);
-      } catch {
-        // Keep the current chat intact if workspace allocation fails.
-      }
-    },
+    onNewSession: createIndependentChat,
     onToggleTerminal: isMobile ? undefined : handleToggleTerminal,
+    onOpenSearch: openSearch,
   });
 
   const handleTerminalClosed = (tab: TerminalTab) => {
@@ -1298,7 +1311,7 @@ export function AppShell() {
   const activeFileTab = fileTabs.find((tab) => tab.id === activeFileTabId) ?? null;
   const activeSideTab = visibleSideTabs.find((tab) => tab.id === activeFileTabId) ?? null;
   const activeCwdName = activeCwd ? getFileName(activeCwd) || activeCwd : null;
-  const windowTitle = activeCwdName ? `${activeCwdName} - Pi Web` : "Pi Web";
+  const windowTitle = activeCwdName ? `${activeCwdName} - ${APP_NAME}` : APP_NAME;
 
   useEffect(() => {
     const syncWindowTitle = () => {
@@ -1322,12 +1335,13 @@ export function AppShell() {
             aria-label={translate("common.settings")}
             className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-muted hover:bg-bg-hover hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="m9.5 3-.5 2a7 7 0 0 0-1.8 1L5.3 5.4 3 9.4l1.5 1.4a7 7 0 0 0 0 2.4L3 14.6l2.3 4 1.9-.6a7 7 0 0 0 1.8 1l.5 2h5l.5-2a7 7 0 0 0 1.8-1l1.9.6 2.3-4-1.5-1.4a7 7 0 0 0 0-2.4L21 9.4l-2.3-4-1.9.6A7 7 0 0 0 15 5l-.5-2z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
+            <UiIcon name="settings" size={16} />
           </button>
         }
+        onOpenSearch={openSearch}
+        searchOpen={searchOpen}
+        projectPickerOpen={projectPickerOpen}
+        onProjectPickerChange={setProjectPickerOpen}
         selectedSessionId={selectedSession?.id ?? null}
         onSelectSession={handleSelectSession}
         onNewSession={handleNewSession}
@@ -1620,14 +1634,17 @@ export function AppShell() {
               </div>
             )}
             <div className="chat-workbench-actions">
+              <button className="chat-workbench-action chat-workbench-search" data-sidebar-closed={!sidebarOpen || undefined} type="button"
+                onClick={openSearch} title={translate("search.title")}
+                aria-label={translate("search.title")} aria-keyshortcuts="Meta+K Control+K">
+                <UiIcon name="search" size={17} />
+              </button>
               {hasAgentControlCenter && (
                 <button className="chat-workbench-action" type="button"
                   onClick={() => toggleTopPanel("agents")}
                   aria-label={translate("agentSwitcher.title")} title={translate("agentSwitcher.title")}
                   aria-pressed={activeTopPanel === "agents"} data-top-panel-trigger="agents">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-                    <rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4M10 4h4" />
-                  </svg>
+                  <UiIcon name="agent" size={16} />
                   {runningSubagents > 0 && <span className="chat-workbench-agent-count">{runningSubagents}</span>}
                 </button>
               )}
@@ -1661,9 +1678,7 @@ export function AppShell() {
                   aria-label={translate("chat.workbench.actions")} title={translate("chat.workbench.actions")}
                   aria-expanded={activeTopPanel === "actions"} aria-controls="chat-session-actions"
                   data-top-panel-trigger="actions">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" />
-                  </svg>
+                  <UiIcon name="more" />
                 </button>
               )}
             </div>
@@ -2194,6 +2209,17 @@ export function AppShell() {
       onStarted={handleSubagentStarted}
       onManageProfiles={handleManageAgentProfiles}
     />
+    {searchOpen && (
+      <SessionSearch sessions={sessionsWithSelection} onClose={closeSearch}
+        onSelectSession={(session, entryId, blockIndex) => {
+          setSettingsSection(null);
+          handleSelectSession(session, false, entryId, blockIndex);
+        }}
+        onNewChat={() => { setSettingsSection(null); void createIndependentChat(); }}
+        onAddProject={() => { setSettingsSection(null); setProjectPickerOpen(true); }}
+        onSettings={() => setSettingsSection(getLastSettingsSection(projectTrustCwd))}
+      />
+    )}
     {settingsSection && (
       <SettingsPanel
         cwd={projectTrustCwd}

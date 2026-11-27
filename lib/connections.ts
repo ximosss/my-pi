@@ -87,7 +87,7 @@ function parseConnection(value: unknown): SshConnection {
     ...(parsedUser ? { user: parsedUser } : {}),
     port: port(raw.port, "SSH port", 22),
     ...(parsedIdentityFile ? { identityFile: parsedIdentityFile } : {}),
-    remotePort: port(raw.remotePort, "Remote My pi port", 30141),
+    remotePort: port(raw.remotePort, "Remote My-Pi port", 30141),
     enabled: raw.enabled,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,

@@ -16,6 +16,7 @@ import {
   ConfigDetailHeaderInfo,
   ConfigDetailStack,
   ConfigDetailTitle,
+  ConfigDisclosure,
   ConfigEmptyState,
   ConfigField,
   ConfigFooter,
@@ -448,46 +449,15 @@ function PackageDetail({
 
   return (
     <ConfigDetailStack>
-      <ConfigDetailHeader className="is-top-aligned">
+      <ConfigDetailHeader>
         <ConfigDetailHeaderInfo>
-          <ScopeTag scope={pkg.scope} />
-          {pkg.disabled ? (
-            <span
-              style={{
-                fontSize: 10,
-                padding: "1px 5px",
-                borderRadius: 3,
-                background: "rgba(120,120,120,0.12)",
-                color: "var(--text-dim)",
-              }}
-            >
-              {t("i18n.disabled")}
+          <div className="config-entity-identity">
+            <ConfigDetailTitle>{pkg.packageName || pkg.source}</ConfigDetailTitle>
+            <ScopeTag scope={pkg.scope} />
+            <span className="config-entity-status" style={{ color: statusColor(pkg.status) }}>
+              {pkg.disabled ? t("i18n.disabled") : pkg.filtered ? t("i18n.filtered") : pkg.status}
             </span>
-          ) : pkg.filtered && (
-            <span
-              style={{
-                fontSize: 10,
-                padding: "1px 5px",
-                borderRadius: 3,
-                background: "rgba(245,158,11,0.12)",
-                color: "#d97706",
-              }}
-            >
-              {t("i18n.filtered")}
-            </span>
-          )}
-          <span
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: 12,
-              color: "var(--text)",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {pkg.source}
-          </span>
+          </div>
         </ConfigDetailHeaderInfo>
 
         <ConfigDetailActions>
@@ -508,22 +478,6 @@ function PackageDetail({
                    ? t("i18n.update")
                    : t("i18n.check")}
           </ConfigButton>
-          <ConfigButton
-            size="small"
-            onClick={onReloadSession}
-            disabled={!sessionId || reloadBusy || busy}
-             title={sessionId ? t("i18n.reloadSession") : t("i18n.openSessionToReload")}
-          >
-             {reloadBusy ? t("i18n.reloading") : t("i18n.reloadSession")}
-          </ConfigButton>
-          <ConfigButton
-            variant="danger"
-            size="small"
-            onClick={() => onAction("remove", pkg)}
-            disabled={busy || reloadBusy}
-          >
-             {busyKey === `remove:${key}` ? t("i18n.removing") : t("i18n.remove")}
-          </ConfigButton>
           <ConfigSwitch
             checked={enabled}
             loading={busy || reloadBusy}
@@ -542,8 +496,6 @@ function PackageDetail({
           lineHeight: 1.45,
         }}
       >
-        <div style={{ color: "var(--text-dim)" }}>{t("i18n.status")}</div>
-        <div style={{ color: statusColor(pkg.status), textTransform: "capitalize" }}>{pkg.status}</div>
         <div style={{ color: "var(--text-dim)" }}>{t("i18n.version")}</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
           <div className="skill-version-row">
@@ -577,32 +529,51 @@ function PackageDetail({
             <span style={{ fontSize: 12, color: "#ef4444" }}>{updateError}</span>
           )}
         </div>
-        <div style={{ color: "var(--text-dim)" }}>{t("i18n.package")}</div>
-        <div style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)", overflowWrap: "anywhere" }}>
-          {pkg.packageName ?? t("i18n.unknown")}
-        </div>
         <div style={{ color: "var(--text-dim)" }}>{t("i18n.resources")}</div>
          <div style={{ color: "var(--text-muted)" }}>{resourceSummary(pkg, t)}</div>
-        <div style={{ color: "var(--text-dim)" }}>{t("i18n.installedPath")}</div>
-        <div
-          style={{
-            color: pkg.installedPath ? "var(--text-muted)" : "#ef4444",
-            fontFamily: "var(--font-mono)",
-            overflowWrap: "anywhere",
-          }}
-        >
-          {pkg.installedPath ? shortenPath(pkg.installedPath) : t("i18n.notFound")}
-        </div>
-        <div style={{ color: "var(--text-dim)" }}>{t("i18n.cwd")}</div>
-        <div style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", overflowWrap: "anywhere" }}>
-          {shortenPath(cwd)}
-        </div>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <ConfigSectionTitle>{t("i18n.resolvedResources")}</ConfigSectionTitle>
-        <ResourceList pkg={pkg} />
-      </div>
+      <ConfigDisclosure label={t("settings.details")}>
+        <div className="config-entity-metadata">
+          <span>{t("i18n.source")}</span><code>{pkg.source}</code>
+          <div style={{ color: "var(--text-dim)" }}>{t("i18n.installedPath")}</div>
+          <div
+            style={{
+              color: pkg.installedPath ? "var(--text-muted)" : "#ef4444",
+              fontFamily: "var(--font-mono)",
+              overflowWrap: "anywhere",
+            }}
+          >
+            {pkg.installedPath ? shortenPath(pkg.installedPath) : t("i18n.notFound")}
+          </div>
+          <div style={{ color: "var(--text-dim)" }}>{t("i18n.cwd")}</div>
+          <div style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", overflowWrap: "anywhere" }}>
+            {shortenPath(cwd)}
+          </div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <ConfigSectionTitle>{t("i18n.resolvedResources")}</ConfigSectionTitle>
+          <ResourceList pkg={pkg} />
+        </div>
+        <div className="config-detail-actions">
+          <ConfigButton
+            size="small"
+            onClick={onReloadSession}
+            disabled={!sessionId || reloadBusy || busy}
+             title={sessionId ? t("i18n.reloadSession") : t("i18n.openSessionToReload")}
+          >
+             {reloadBusy ? t("i18n.reloading") : t("i18n.reloadSession")}
+          </ConfigButton>
+          <ConfigButton
+            variant="danger"
+            size="small"
+            onClick={() => onAction("remove", pkg)}
+            disabled={busy || reloadBusy}
+          >
+             {busyKey === `remove:${key}` ? t("i18n.removing") : t("i18n.remove")}
+          </ConfigButton>
+        </div>
+      </ConfigDisclosure>
 
       {actionMessage && (
         <div style={{ fontSize: 12, color: "#16a34a" }}>

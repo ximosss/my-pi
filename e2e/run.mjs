@@ -298,6 +298,35 @@ try {
       await page.screenshot({ path: join(artifacts, "history-outline.png") });
     }
 
+    await page.keyboard.press(viewport.width > 600 ? "Meta+k" : "Control+k");
+    const palette = page.getByRole("dialog", { name: "Search My-Pi" });
+    const query = palette.getByRole("combobox");
+    await palette.getByRole("option", { name: "New chat", exact: true }).waitFor();
+    assert.equal(await query.evaluate((element) => document.activeElement === element), true);
+    await page.screenshot({ path: join(artifacts, `search-${viewport.width}.png`) });
+    await palette.getByRole("button", { name: "Message text" }).click();
+    await query.fill(text(4262));
+    await palette.getByRole("option").filter({ hasText: text(4262) }).waitFor();
+    await query.press("Enter");
+    await palette.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => {
+      const result = document.querySelector('[data-entry-id="e4262"]');
+      const scroll = result?.closest(".overflow-y-auto");
+      return result && scroll && Math.abs(result.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 16) < 6;
+    });
+    await page.keyboard.press("Control+k");
+    await palette.getByRole("button", { name: "Actions" }).click();
+    await query.fill("Settings");
+    await query.press("Enter");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("heading", { name: "Appearance" }).waitFor();
+    const generalColumns = await settings.locator(".settings-general-columns").evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length);
+    assert.equal(generalColumns, viewport.width > 760 ? 2 : 1);
+    await page.screenshot({ path: join(artifacts, `general-${viewport.width}.png`) });
+    await settings.getByRole("button", { name: "Close", exact: true }).click();
+    await settings.waitFor({ state: "hidden" });
+    console.log(`PASS: ${viewport.width}px search shortcuts, history jump, and General layout`);
+
     await page.goto(`${base}/?session=${BRANCH}`, { waitUntil: "domcontentloaded" });
     await page.getByText("Active branch answer", { exact: true }).waitFor();
     assert.equal(await page.getByText("Inactive branch answer", { exact: true }).count(), 0);

@@ -1,73 +1,179 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { formatRelativeTime } from "@/lib/i18n/format";
+import { getFileName } from "@/lib/file-paths";
+import { compileSearchQuery, rankSearchText } from "@/lib/search-ranking";
 import type { SessionInfo } from "@/lib/types";
-import type { SessionSearchResponse } from "@/lib/session-search";
+import type { SessionSearchResponse, SessionSearchScope } from "@/lib/session-search";
+import { UiIcon } from "./UiIcon";
 
-export function SessionSearch({ open, query, refreshKey, children, selectedSessionId, onSelectSession }: {
-  open: boolean;
-  query: string;
-  refreshKey: number | null;
-  children: ReactNode;
-  selectedSessionId: string | null;
+const SCOPES = ["all", "actions", "chats", "text"] as const;
+type Scope = typeof SCOPES[number];
+type Props = {
+  sessions: readonly SessionInfo[];
+  onClose: () => void;
   onSelectSession: (session: SessionInfo, entryId?: string, blockIndex?: number) => void;
-}) {
+  onNewChat: () => void;
+  onAddProject: () => void;
+  onSettings: () => void;
+};
+
+export function SessionSearch({ sessions, onClose, onSelectSession, onNewChat, onAddProject, onSettings }: Props) {
   const { t, locale } = useI18n();
-  const [state, setState] = useState<{ query: string; response?: SessionSearchResponse; failed?: boolean }>({ query: "" });
-  const search = query.trim();
-  const response = state.query === search ? state.response : undefined;
-  const failed = state.query === search && state.failed;
+  const [value, setValue] = useState("");
+  const [scope, setScope] = useState<Scope>("all");
+  const [active, setActive] = useState(0);
+  const [state, setState] = useState<{ key: string; response?: SessionSearchResponse; failed?: boolean }>();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const listId = useId();
+  const query = value.trim();
+  const fetchKey = `${scope}:${query}`;
+  const response = state?.key === fetchKey ? state.response : undefined;
+  const failed = state?.key === fetchKey && state.failed;
+  const searching = Boolean(query && scope !== "actions");
+  const loading = searching && !response && !failed;
 
   useEffect(() => {
-    if (!open || !search) return;
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    return () => { dialog?.close(); };
+  }, []);
+
+  useEffect(() => {
+    if (!searching) return;
     const controller = new AbortController();
-    setState({ query: search });
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/sessions/search?${new URLSearchParams({ q: search })}`, { signal: controller.signal });
+        const params = new URLSearchParams({ q: query, scope: scope as SessionSearchScope });
+        const res = await fetch(`/api/sessions/search?${params}`, { signal: controller.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json() as SessionSearchResponse;
-        if (!controller.signal.aborted) setState({ query: search, response: data });
+        if (!controller.signal.aborted) setState({ key: fetchKey, response: data });
       } catch {
-        if (!controller.signal.aborted) setState({ query: search, failed: true });
+        if (!controller.signal.aborted) setState({ key: fetchKey, failed: true });
       }
-    }, 300);
+    }, 160);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [open, search, refreshKey]);
+  }, [fetchKey, query, scope, searching]);
 
-  return !open || !search ? children : (
-    <div className="min-h-20 flex-1 overflow-y-auto" aria-busy={!response && !failed}>
-      <div role="status" className="px-3 py-2 text-xs text-text-muted">
-        {failed ? t("sidebar.sessionSearchFailed") : !response ? t("sidebar.sessionSearching")
-          : response.results.length === 0 ? t("sidebar.sessionSearchEmpty")
-          : t("sidebar.sessionSearchCount", { count: response.results.length })}
+  const compiled = compileSearchQuery(query);
+  const actions = (scope === "all" || scope === "actions" ? [
+    { title: t("search.newChat"), icon: "edit", run: onNewChat },
+    { title: t("projects.addProject"), icon: "folder", run: onAddProject },
+    { title: t("common.settings"), icon: "settings", run: onSettings },
+  ] as const : []).flatMap((action) => {
+    const score = query ? rankSearchText(action.title, compiled)?.score : 100;
+    return score === undefined ? [] : [{ ...action, score }];
+  }).sort((a, b) => b.score - a.score);
+  const recent = scope === "text" || scope === "actions" || query ? [] : sessions
+    .filter((session) => session.relation?.kind !== "side" && !session.transient)
+    .sort((a, b) => b.modified.localeCompare(a.modified))
+    .slice(0, 7);
+  const chats = query ? response?.results ?? [] : recent.map((session) => ({ session, entryId: undefined, blockIndex: 0, before: "", match: "", after: "" }));
+  const count = actions.length + chats.length;
+  const focused = Math.min(active, count - 1);
+
+  useEffect(() => {
+    if (focused < 0) return;
+    document.getElementById(`${listId}-${focused}`)?.scrollIntoView({ block: "nearest" });
+  }, [focused, listId]);
+
+  const activate = (index: number) => {
+    if (index < 0 || index >= count) return;
+    const action = actions[index];
+    onClose();
+    if (action) action.run();
+    else {
+      const row = chats[index - actions.length];
+      onSelectSession(row.session, row.entryId, row.blockIndex);
+    }
+  };
+
+  return (
+    <dialog ref={dialogRef} className="command-palette" aria-label={t("search.title")}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onKeyDownCapture={(event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}>
+      <div className="command-palette-surface">
+        <div className="command-palette-input">
+          <UiIcon name="search" size={21} />
+          <input autoFocus type="search" role="combobox" aria-label={t("search.title")} aria-expanded="true"
+            aria-controls={listId} aria-activedescendant={focused >= 0 ? `${listId}-${focused}` : undefined}
+            aria-autocomplete="list" placeholder={t("search.placeholder")} value={value} maxLength={200}
+            onChange={(event) => { setActive(0); setValue(event.target.value); }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                if (count) setActive((focused + (event.key === "ArrowDown" ? 1 : -1) + count) % count);
+              } else if (event.key === "Enter") {
+                event.preventDefault();
+                activate(focused);
+              }
+            }} />
+          <button type="button" className="command-palette-close" onClick={onClose} aria-label={t("chat.close")}><UiIcon name="close" size={18} /></button>
+        </div>
+
+        <div className="command-palette-scroll">
+          <div id={listId} role="listbox" aria-label={t("search.results")} aria-busy={loading}>
+            {actions.length > 0 && <div role="group" aria-label={t("search.actions")}>
+              <div aria-hidden="true" className="command-palette-group">{t("search.actions")}</div>
+              {actions.map((action, index) => (
+                <div key={action.title} id={`${listId}-${index}`} role="option" aria-selected={focused === index}
+                  onClick={() => activate(index)} className="command-palette-result">
+                  <UiIcon name={action.icon} /><span>{action.title}</span>
+                </div>
+              ))}
+            </div>}
+            {chats.length > 0 && <div role="group" aria-label={t(query ? "search.chats" : "projects.recents")}>
+              <div aria-hidden="true" className="command-palette-group">{t(query ? "search.chats" : "projects.recents")}</div>
+              {chats.map(({ session, before, match, after }, index) => {
+                const position = index + actions.length;
+                const project = getFileName(session.projectRoot || session.cwd);
+                return (
+                  <div key={session.id} role="option" aria-selected={focused === position}
+                    id={`${listId}-${position}`} onClick={() => activate(position)} className="command-palette-result">
+                    <UiIcon name="chat" />
+                    <div className="command-palette-chat-copy">
+                      <span className="command-palette-title">{session.name || session.firstMessage || t("session.title")}</span>
+                      {!!match && <span className="command-palette-snippet">{before}<mark>{match}</mark>{after}</span>}
+                    </div>
+                    <div className="command-palette-meta">
+                      <span>{project}</span><small>{formatRelativeTime(session.modified, locale)}</small>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>}
+          </div>
+          {(loading || failed || (!count && query) || response?.truncated) && (
+            <div role="status" className="command-palette-status">
+              {loading ? t("sidebar.sessionSearching") : failed ? t("sidebar.sessionSearchFailed")
+                : !count && query ? t("sidebar.sessionSearchEmpty") : t("sidebar.sessionSearchPartial")}
+            </div>
+          )}
+          {!query && scope === "text" && <div className="command-palette-status">{t("search.textHint")}</div>}
+        </div>
+
+        <div className="command-palette-footer">
+          <div className="command-palette-filters" aria-label={t("search.scope")} role="group">
+            {SCOPES.map((item) => (
+              <button type="button" key={item} aria-pressed={scope === item} onClick={() => { setScope(item); setActive(0); }}>{t(`search.${item}`)}</button>
+            ))}
+          </div>
+          <span className="command-palette-shortcuts"><kbd>↑</kbd><kbd>↓</kbd><kbd>↵</kbd></span>
+        </div>
       </div>
-      {response?.truncated && (
-        <div role="status" className="px-3 pb-2 text-xs text-text-muted">{t("sidebar.sessionSearchPartial")}</div>
-      )}
-      {response?.results.map(({ session, entryId, blockIndex, before, match, after }) => (
-        <button
-          key={session.id}
-          type="button"
-          onClick={() => onSelectSession(session, entryId, blockIndex)}
-          aria-current={session.id === selectedSessionId ? "true" : undefined}
-          className={`block w-full cursor-pointer border-b border-border px-3 py-2 text-left hover:bg-bg-hover focus-visible:outline-2 focus-visible:outline-accent ${session.id === selectedSessionId ? "bg-bg-selected" : ""}`}
-        >
-          <span className="block truncate text-xs font-medium text-text">{session.name || session.firstMessage}</span>
-          <span className="mt-1 flex min-w-0 gap-2 text-[10px] text-text-dim">
-            <span className="min-w-0 flex-1 truncate" title={session.cwd}>{session.cwd}</span>
-            <span className="shrink-0">{formatRelativeTime(session.modified, locale)}</span>
-          </span>
-          <span className="mt-1 block text-xs leading-relaxed wrap-anywhere text-text-muted">
-            {before}<mark className="rounded-sm bg-accent/20 text-text">{match}</mark>{after}
-          </span>
-        </button>
-      ))}
-    </div>
+    </dialog>
   );
 }

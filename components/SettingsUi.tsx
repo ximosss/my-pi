@@ -331,3 +331,13 @@ export function ConfigStatusDot({ active, color }: { active?: boolean; color?: s
     />
   );
 }
+
+
+export function ConfigDisclosure({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="config-disclosure">
+      <summary>{label}</summary>
+      <div className="config-disclosure-content">{children}</div>
+    </details>
+  );
+}

@@ -23,7 +23,7 @@ export async function POST(req: Request) {
         connection = updateConnection(connection.id, { enabled: false }) ?? connection;
         return NextResponse.json({
           connection,
-          warning: "My pi was not found on ports 30141–30150. Specify its port in Advanced settings, then connect.",
+          warning: "My-Pi was not found on ports 30141–30150. Specify its port in Advanced settings, then connect.",
         }, { status: 201 });
       }
       connection = updateConnection(connection.id, { remotePort: discoveredPort }) ?? connection;

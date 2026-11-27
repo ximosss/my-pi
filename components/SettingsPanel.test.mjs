@@ -107,11 +107,12 @@ test("groups chat display controls together without row backgrounds", () => {
   assert.doesNotMatch(chatOptionStyles, /background/);
 });
 
-test("centers the General cards and stacks them on narrow screens", () => {
+test("stacks independent General columns without stretching card rows", () => {
   assert.match(cssSource, /\.settings-section-general \{[\s\S]*?overflow-y: auto/);
-  assert.match(cssSource, /\.settings-general \{[\s\S]*?min-height: 100%/);
-  assert.match(cssSource, /\.settings-general \{[^}]*grid-template-columns: repeat\(2,[^}]*max-width: 1080px[^}]*margin-inline: auto/);
-  assert.match(cssSource, /@media \(max-width: 760px\) \{\s*\.settings-general \{\s*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(cssSource, /\.settings-general \{[^}]*min-height: 100%[^}]*margin-inline: auto/);
+  assert.match(cssSource, /\.settings-general-columns \{[^}]*grid-template-columns: repeat\(2,/);
+  assert.match(cssSource, /@media \(max-width: 760px\) \{\s*\.settings-general-columns \{\s*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(panelSource, /settings-general-column"[\s\S]*?settings\.appearance[\s\S]*?settings\.pushPermission[\s\S]*?settings-general-column"[\s\S]*?settings\.chat/);
 });
 
 test("keeps General free of divider rows", () => {
@@ -148,18 +149,13 @@ test("labels agent profiles as sub-agents", () => {
   assert.match(zhSource, /"agents\.new": "新建子代理"/);
 });
 
-test("uses the child-session robot glyph for the sub-agents tab", () => {
-  const robotGlyph = /<rect x="5" y="7" width="14" height="11" rx="2" \/>\s*<path d="M9 11h\.01M15 11h\.01M9 15h6M12 7V4M10 4h4" \/>/;
-  assert.match(panelSource, robotGlyph);
-  assert.match(sidebarSource, robotGlyph);
-  assert.match(panelSource, /section === "agents"[\s\S]*?className="settings-section-icon is-agent"/);
-  assert.match(cssSource, /\.settings-section-icon\.is-agent \{[\s\S]*?transform: scale\(1\.25\)/);
+test("shares modern line icons across Settings and the project sidebar", () => {
+  assert.match(panelSource, /general: "settings", connections: "server", models: "model"/);
+  assert.match(panelSource, /skills: "skill", agents: "agent", plugins: "plugin"/);
+  assert.match(panelSource, /return <UiIcon name=\{icons\[section\]\}/);
+  assert.match(sidebarSource, /<UiIcon name=\{project\.remote \? "server" : "folder"\}/);
+  assert.match(sidebarSource, /<UiIcon name="agent"/);
 });
-
-test("uses the compact controls glyph for General", () => {
-  assert.match(panelSource, /section === "general"[\s\S]*?<path d="M20 7h-9M14 17H5" \/>[\s\S]*?<circle cx="7" cy="7" r="3" \/>[\s\S]*?<circle cx="17" cy="17" r="3" \/>/);
-});
-
 test("keeps password authentication to one login field and one settings action", () => {
   assert.equal((loginSource.match(/type="password"/g) ?? []).length, 1);
   assert.doesNotMatch(loginSource, /type="(?:text|email)"/);

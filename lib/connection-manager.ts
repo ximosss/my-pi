@@ -90,7 +90,7 @@ export function buildSshArgs(connection: SshConnection, localPort: number): stri
     "-L", `127.0.0.1:${localPort}:127.0.0.1:${connection.remotePort}`,
     // Some SSH config aliases contain unrelated LocalForward entries. They may
     // already be owned by another SSH master; do not let those prevent this
-    // dedicated My pi forward. Readiness probing still fails closed if our
+    // dedicated My-Pi forward. Readiness probing still fails closed if our
     // requested loopback forward was not created.
     "-o", "ServerAliveInterval=15",
     "-o", "ServerAliveCountMax=3",
@@ -124,7 +124,7 @@ async function fetchHandshake(localPort: number, signal: AbortSignal): Promise<R
     if (response.status !== 404) throw new Error(`Remote handshake returned HTTP ${response.status}`);
   } catch (error) {
     if (signal.aborted) throw error;
-    // Older My pi versions do not expose the handshake endpoint. Probe a
+    // Older My-Pi versions do not expose the handshake endpoint. Probe a
     // stable API before accepting the connection as legacy-compatible.
   }
   const capability = await fetch(`${base}/api/sandbox/capability`, { cache: "no-store", signal });
@@ -132,15 +132,15 @@ async function fetchHandshake(localPort: number, signal: AbortSignal): Promise<R
     const data = await capability.json() as Record<string, unknown>;
     return { legacy: true, capabilities: { projects: true, sessions: true, sandbox: data } };
   }
-  // Pre-Sandbox My pi builds still expose Projects and Sessions. This is a
+  // Pre-Sandbox My-Pi builds still expose Projects and Sessions. This is a
   // deliberately narrow compatibility probe rather than accepting any HTTP
   // service that happens to answer on the configured port.
   const projects = await fetch(`${base}/api/projects`, { cache: "no-store", signal });
   if (!projects.ok || !(projects.headers.get("content-type") ?? "").includes("application/json")) {
-    throw new Error(`Remote My pi compatibility probe returned HTTP ${projects.status}`);
+    throw new Error(`Remote My-Pi compatibility probe returned HTTP ${projects.status}`);
   }
   const data = await projects.json() as { projects?: unknown };
-  if (!Array.isArray(data.projects)) throw new Error("Remote service is not a compatible My pi backend");
+  if (!Array.isArray(data.projects)) throw new Error("Remote service is not a compatible My-Pi backend");
   return { legacy: true, capabilities: { projects: true, sessions: true, sandbox: false } };
 }
 
@@ -158,7 +158,7 @@ async function waitForRemote(managed: ManagedConnection, localPort: number): Pro
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   }
-  throw new Error(`Remote My pi did not become ready: ${lastError instanceof Error ? lastError.message : String(lastError)}`);
+  throw new Error(`Remote My-Pi did not become ready: ${lastError instanceof Error ? lastError.message : String(lastError)}`);
 }
 
 export async function connectSshConnection(id: string): Promise<ConnectionStatus> {
