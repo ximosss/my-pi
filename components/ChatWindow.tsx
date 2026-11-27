@@ -8,7 +8,7 @@ import { asBracketedPaste, toTerminalKeyData } from "@/lib/terminal-input";
 import { countToolCallBlocks, findFinalAssistantIndex, getAssistantErrorMessage, getDisplayableAssistantBlocks, isMessageGroupAnchor, splitFinalAssistantBlocks } from "@/lib/message-display";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { buildQuotedSelection } from "@/lib/quoted-selection";
-import { MessageView } from "./MessageView";
+import { isSubagentToolDetails, MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { HandoffDialog } from "./HandoffDialog";
@@ -40,6 +40,7 @@ interface Props {
   initialScrollPosition?: ChatScrollPosition | null;
   onScrollPositionChange?: (sessionId: string, position: ChatScrollPosition) => void;
   sessionRunning?: boolean;
+  runningSessionIds?: ReadonlySet<string>;
   newSessionCwd: string | null;
   newSessionProjectId?: string | null;
   newSessionDraftKey: string | null;
@@ -183,53 +184,48 @@ function withAssistantBlocks(
   return next;
 }
 
-function ProcessDetailsGroup({ messageCount, toolCallCount, defaultExpanded = false, reveal = false, children, t }: { messageCount: number; toolCallCount: number; defaultExpanded?: boolean; reveal?: boolean; children: ReactNode; t: (key: string, params?: Record<string, string | number>) => string }) {
+function ProcessDetailsGroup({ messageCount, toolCallCount, runningSubagentCount, containsToolError, defaultExpanded = false, reveal = false, children, t }: {
+  messageCount: number;
+  toolCallCount: number;
+  runningSubagentCount: number;
+  containsToolError: boolean;
+  defaultExpanded?: boolean;
+  reveal?: boolean;
+  children: ReactNode;
+  t: (key: string, params?: Record<string, string | number>) => string;
+}) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   useLayoutEffect(() => {
     if (reveal) setExpanded(true);
   }, [reveal]);
-  const parts = [t("chat.processDetails"), `${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
-  if (toolCallCount > 0) parts.push(`${toolCallCount} ${t(toolCallCount === 1 ? "chat.toolCall" : "chat.toolCalls")}`);
+  const count = toolCallCount || messageCount;
+  const countLabel = toolCallCount > 0
+    ? t(count === 1 ? "chat.toolCall" : "chat.toolCalls")
+    : t(count === 1 ? "chat.message" : "chat.messages");
+  const open = expanded || reveal;
 
   return (
-    <div style={{ marginBottom: 14 }}>
-      <button
-        type="button"
-        aria-expanded={expanded || reveal}
-        onClick={() => setExpanded((v) => !v)}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          width: "auto",
-          minHeight: 24,
-          padding: "2px 0",
-          border: "none",
-          background: "transparent",
-          color: "var(--text-muted)",
-          cursor: "pointer",
-          fontSize: 12,
-          textAlign: "left",
-        }}
-        title={expanded ? t("chat.collapseProcess") : t("chat.expandProcess")}
-      >
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: expanded ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>
-          <polyline points="4 2.5 7.5 6 4 9.5" />
+    <div className="chat-process">
+      <button className="chat-process-summary" type="button"
+        aria-expanded={open} onClick={() => setExpanded((value) => !value)}
+        title={open ? t("chat.collapseProcess") : t("chat.expandProcess")}>
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+          <path strokeLinecap="round" d="M3 4h10M3 8h7M3 12h5" />
         </svg>
-        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {parts.join(" · ")}
-        </span>
+        <span>{t("chat.processDetails")}</span>
+        <span className="chat-process-count">{count} {countLabel}</span>
+        {runningSubagentCount > 0 && <span className="chat-process-running">{t("agentSwitcher.runningCount", { count: runningSubagentCount })}</span>}
+        {containsToolError && <span className="chat-process-error">{t("chat.workbench.toolError")}</span>}
+        <svg className="chat-process-chevron" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <path d="m4 2.5 3.5 3.5L4 9.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </button>
-      {(expanded || reveal) && (
-        <div style={{ marginTop: 8 }}>
-          {children}
-        </div>
-      )}
+      {open && <div className="chat-process-content">{children}</div>}
     </div>
   );
 }
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onHandoffCreated, onSideConversationRequested, onSubagentRequested, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onContextUsageChange, onOpenFile, onOpenSession, onSubagentAction, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, runningSessionIds, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onHandoffCreated, onSideConversationRequested, onSubagentRequested, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onContextUsageChange, onOpenFile, onOpenSession, onSubagentAction, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = session?.relation?.kind !== "subagent";
@@ -1233,6 +1229,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
                 const processViews: ReactNode[] = [];
                 let processToolCount = 0;
+                let containsToolError = false;
+                const runningSubagents = new Set<string>();
                 let revealProcess = false;
 
                 for (let processIdx = userIdx + 1; processIdx <= finalAssistantIdx; processIdx++) {
@@ -1249,6 +1247,14 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   const blocks = getDisplayableAssistantBlocks(message);
                   if (blocks.length === 0) continue;
                   processToolCount += countToolCallBlocks(blocks);
+                  for (const block of blocks) {
+                    if (block.type !== "toolCall") continue;
+                    const result = toolResultsMap.get(block.toolCallId);
+                    containsToolError ||= result?.isError === true;
+                    if (isSubagentToolDetails(result?.details) && runningSessionIds?.has(result.details.sessionId)) {
+                      runningSubagents.add(result.details.sessionId);
+                    }
+                  }
                   revealProcess ||= Boolean(pendingSearchScroll && entryIds[processIdx] === pendingSearchScroll.entryId && (!searchBlock || blocks.includes(searchBlock)));
                   processViews.push(renderMessage(processIdx, {
                     attachRef: false,
@@ -1263,7 +1269,15 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     <div
                       key={`process-group-${entryIds[userIdx] ?? userIdx}`}
                     >
-                      <ProcessDetailsGroup messageCount={processViews.length} toolCallCount={processToolCount} defaultExpanded={!finalAnswerMessage} reveal={revealProcess} t={t}>
+                      <ProcessDetailsGroup
+                        messageCount={processViews.length}
+                        toolCallCount={processToolCount}
+                        runningSubagentCount={runningSubagents.size}
+                        containsToolError={containsToolError}
+                        defaultExpanded={!finalAnswerMessage || containsToolError}
+                        reveal={revealProcess}
+                        t={t}
+                      >
                         {processViews}
                       </ProcessDetailsGroup>
                     </div>,
@@ -1795,6 +1809,7 @@ function ExtensionDialog({
                     textAlign: "left",
                     fontSize: 13,
                     overflowWrap: "anywhere",
+                    scrollMarginBlock: 4,
                   }}
                 >
                   <div inert>

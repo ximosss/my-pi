@@ -282,7 +282,7 @@ test("switches composer controls based on the composer width rather than only th
   assert.equal(shouldUseCompactComposerLayout(900, true), true);
 });
 
-test("groups session settings under Controls in the desktop layout", () => {
+test("shows the current tool preset on the Controls button", () => {
   const html = renderToStaticMarkup(
     React.createElement(I18nProvider, null, React.createElement(ChatInput, {
       onSend() {},
@@ -300,7 +300,7 @@ test("groups session settings under Controls in the desktop layout", () => {
     })),
   );
 
-  assert.match(html, />Controls<\/span>/);
+  assert.match(html, /class="chat-composer-preset">Default<\/span>/);
   assert.match(html, />Reasoning: auto<\/span>/);
   assert.match(html, />Tools: Default<\/span>/);
   assert.match(html, />Sandbox: Workspace write<\/span>/);
@@ -327,7 +327,7 @@ test("keeps compaction command-only while preserving a transient stop action", (
       isStreaming: true,
     })),
   );
-  assert.match(activeHtml, />Stop compaction<\/button>/);
+  assert.match(activeHtml, /class="chat-composer-stop" aria-label="Stop compaction"/);
 });
 
 test("renders the compact composer with the standard Send button and no session controls", () => {

@@ -1171,7 +1171,7 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
   );
 }
 
-function isSubagentToolDetails(value: unknown): value is SubagentToolDetails {
+export function isSubagentToolDetails(value: unknown): value is SubagentToolDetails {
   if (!value || typeof value !== "object") return false;
   const details = value as Partial<SubagentToolDetails>;
   return details.kind === "pi-web-subagent" && typeof details.sessionId === "string";
@@ -1179,7 +1179,11 @@ function isSubagentToolDetails(value: unknown): value is SubagentToolDetails {
 
 function ToolCallBlock({ block, result, duration, onOpenSession, onSubagentAction }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; onOpenSession?: (sessionId: string) => void; onSubagentAction?: (action: "open" | "steer" | "abort" | "resume" | "copy", sessionId: string) => void }) {
   const { t } = useI18n();
-  const [expanded, setExpanded] = useState(false);
+  const isError = result?.isError === true;
+  const [expanded, setExpanded] = useState(isError);
+  useEffect(() => {
+    if (isError) setExpanded(true);
+  }, [isError]);
   const inputStr = getToolCallInputText(block);
   const isStreamingInput = block.rawInput !== undefined;
   const isEditTool = isEditToolName(block.toolName);
@@ -1191,7 +1195,6 @@ function ToolCallBlock({ block, result, duration, onOpenSession, onSubagentActio
     : null;
   const resultImages = getMessageImages(result?.content ?? []);
   const resultIsEmpty = resultText === null ? false : (resultText.trim() === "(no output)" || resultText.trim() === "");
-  const isError = result?.isError ?? false;
   const subagent = isSubagentToolDetails(result?.details) ? result.details : null;
   const [liveSubagent, setLiveSubagent] = useState<{ status: SubagentToolDetails["status"]; result?: string } | null>(null);
   const subagentSessionId = subagent?.sessionId;

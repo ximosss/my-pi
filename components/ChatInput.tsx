@@ -2354,16 +2354,18 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
             }}
           />
 
-          {isStreaming ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, alignSelf: "flex-end" }}>
-              {onSteer && (
+          {isStreaming || isCompacting ? (
+            <div className="chat-composer-running-actions" data-compact={veryNarrowComposerLayout || undefined}>
+              {isStreaming && !isCompacting && onSteer && (
                 <button
                   onClick={() => sendQueued("steer")}
+                  aria-label={t("chat.steer")}
+                  className="chat-composer-queued-action"
                   disabled={!canQueueStreamingMessage}
                   title={t("chat.steerHint")}
                   style={{
                     display: "flex", alignItems: "center", gap: 5,
-                    padding: "7px 12px",
+                    padding: veryNarrowComposerLayout ? "7px 6px" : "7px 12px",
                     background: canQueueStreamingMessage ? "rgba(234,179,8,0.12)" : "none",
                     border: "1px solid rgba(234,179,8,0.35)",
                     borderRadius: 8,
@@ -2376,18 +2378,20 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                   <svg width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M5 1 L9 5 L5 9" /><line x1="1" y1="5" x2="9" y2="5" />
                   </svg>
-                  {t("chat.steer")}
+                  <span>{t("chat.steer")}</span>
                 </button>
               )}
-              {onFollowUp && (
+              {isStreaming && !isCompacting && onFollowUp && (
                 <button
                   onClick={() => sendQueued("followup")}
+                  aria-label={t("chat.followUp")}
+                  className="chat-composer-queued-action"
                   disabled={!canQueueStreamingMessage}
                   title={`${t("chat.followUpHint")} (${isMobile ? "Ctrl/Cmd+" : ""}Alt/Option+Enter)`}
                   aria-keyshortcuts={isMobile ? "Control+Alt+Enter Meta+Alt+Enter" : "Alt+Enter"}
                   style={{
                     display: "flex", alignItems: "center", gap: 5,
-                    padding: "7px 12px",
+                    padding: veryNarrowComposerLayout ? "7px 6px" : "7px 12px",
                     background: canQueueStreamingMessage ? "rgba(129,140,248,0.12)" : "none",
                     border: "1px solid rgba(129,140,248,0.35)",
                     borderRadius: 8,
@@ -2401,7 +2405,18 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                     <line x1="5" y1="1" x2="5" y2="6" /><polyline points="2.5 3.5 5 1 7.5 3.5" />
                     <line x1="2" y1="9" x2="8" y2="9" />
                   </svg>
-                  {t("chat.followUp")}
+                  <span>{t("chat.followUp")}</span>
+                </button>
+              )}
+              {!compact && (isCompacting ? onAbortCompaction : isStreaming) && (
+                <button type="button" className="chat-composer-stop"
+                  onClick={isCompacting ? onAbortCompaction : onAbort}
+                  aria-label={t(isCompacting ? "chat.stopCompaction" : "chat.stopAgent")}
+                  title={t(isCompacting ? "chat.stopCompaction" : "chat.stopAgent")}>
+                  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                    <rect x="2" y="2" width="8" height="8" rx="1.5" fill="currentColor" />
+                  </svg>
+                  <span>{t(isCompacting ? "chat.stopCompaction" : "chat.stop")}</span>
                 </button>
               )}
             </div>
@@ -2446,8 +2461,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         {/* Bottom bar: left | center (context) | right */}
         {!compact && <div style={{
           marginTop: 8,
-          display: isMobile ? "grid" : "flex",
-          gridTemplateColumns: isMobile ? "minmax(0, 1fr) auto" : undefined,
+          display: "flex",
           alignItems: "center",
           gap: 6,
           minWidth: 0,
@@ -2498,13 +2512,11 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
           </div>
 
           {!isMobile && model?.provider === "openai-codex" && <OpenAICodexUsageBadge />}
-          {!isMobile && (
-            <ApprovalModeControl
-              mode={approvalMode}
-              disabled={isStreaming || approvalChanging}
-              onChange={onApprovalModeChange}
-            />
-          )}
+          <ApprovalModeControl
+            mode={approvalMode}
+            disabled={isStreaming || isCompacting || approvalChanging}
+            onChange={onApprovalModeChange}
+          />
 
           {/* spacer */}
           {!compactComposerLayout && <div style={{ flex: 1 }} />}
@@ -2522,7 +2534,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
             {!isCompacting && (
               <button
                 type="button"
-                 title={controlsMenuOpen ? undefined : t("chat.controls")}
+                title={controlsMenuOpen ? undefined : `${t("chat.controls")} · ${toolPresetLabel}`}
                  aria-label={t("chat.controls")}
                 aria-expanded={controlsMenuOpen}
                 aria-hidden={controlsMenuOpen || undefined}
@@ -2534,9 +2546,9 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  width: veryNarrowComposerLayout ? 32 : "auto",
+                  width: "auto",
                   height: 32,
-                  padding: veryNarrowComposerLayout ? 0 : "8px 10px",
+                  padding: veryNarrowComposerLayout ? "0 5px" : "8px 10px",
                   background: "none",
                   border: "none",
                   borderRadius: 9,
@@ -2563,19 +2575,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                   <line x1="4" y1="7" x2="20" y2="7" /><circle cx="9" cy="7" r="2" />
                   <line x1="4" y1="17" x2="20" y2="17" /><circle cx="15" cy="17" r="2" />
                 </svg>
-                {!veryNarrowComposerLayout && <span style={{ marginLeft: 6 }}>{t("chat.controls")}</span>}
-              </button>
-            )}
-            {compactComposerLayout && isCompacting && onAbortCompaction && (
-              <button
-                type="button"
-                onClick={onAbortCompaction}
-                title={t("chat.stopCompaction")}
-                aria-label={t("chat.stopCompaction")}
-                style={{ display: "flex", alignItems: "center", gap: 6, height: 32, padding: "0 10px", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 9, background: "rgba(239,68,68,0.08)", color: "#ef4444", cursor: "pointer", fontSize: 12, whiteSpace: "nowrap" }}
-              >
-                <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="2" y="2" width="6" height="6" rx="1" fill="currentColor" /></svg>
-                {!veryNarrowComposerLayout && t("chat.stopCompaction")}
+                <span className="chat-composer-preset">{toolPresetLabel}</span>
               </button>
             )}
             <div style={{
@@ -2843,57 +2843,6 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                   </div>
                 )}
               </div>
-            )}
-
-            {!compactComposerLayout && isCompacting && onAbortCompaction && (
-              <button
-                onClick={onAbortCompaction}
-                title={t("chat.stopCompaction")}
-                aria-label={t("chat.stopCompaction")}
-                style={{
-                  display: "flex", alignItems: "center", gap: 6,
-                  width: compactComposerLayout ? "100%" : undefined,
-                  padding: "8px 12px",
-                  height: 32,
-                  background: "rgba(239,68,68,0.08)",
-                  border: "1px solid rgba(239,68,68,0.3)",
-                  borderRadius: 9,
-                  color: "#ef4444",
-                  cursor: "pointer",
-                  fontSize: 12,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="2" y="2" width="6" height="6" rx="1" fill="currentColor" /></svg>
-                {t("chat.stopCompaction")}
-              </button>
-            )}
-
-            {isStreaming && !isCompacting && (
-              <button
-                onClick={onAbort}
-                 title={t("chat.stopAgent")}
-                style={{
-                  display: "flex", alignItems: "center", gap: 6,
-                  padding: "8px 14px",
-                  height: 32,
-                  background: "rgba(239,68,68,0.08)",
-                  border: "1px solid rgba(239,68,68,0.3)",
-                  borderRadius: 9,
-                  color: "#ef4444",
-                  cursor: "pointer",
-                  fontSize: 12, fontWeight: 600,
-                  whiteSpace: "nowrap", letterSpacing: "-0.01em",
-                  transition: "background 0.12s",
-                }}
-                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(239,68,68,0.16)"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(239,68,68,0.08)"; }}
-              >
-                <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                  <rect x="1.5" y="1.5" width="7" height="7" rx="1.5" fill="currentColor" />
-                </svg>
-                 {t("chat.stop")}
-              </button>
             )}
 
             {onSoundToggle !== undefined && (

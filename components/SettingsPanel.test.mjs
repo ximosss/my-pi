@@ -30,14 +30,12 @@ test("fills and centers the Connections layout without horizontal detail scrolli
   assert.match(cssSource, /\.config-empty-state \{[\s\S]*?flex: 1;[\s\S]*?place-items: center/);
 });
 
-test("opens one settings panel from direct sidebar shortcuts", () => {
+test("opens one settings panel from the header and session Skills action", () => {
   assert.match(shellSource, /<SettingsPanel/);
-  assert.match(shellSource, /setSettingsSection\(section\)/);
+  assert.match(shellSource, /onClick=\{\(\) => setSettingsSection\(getLastSettingsSection\(projectTrustCwd\)\)\}/);
   assert.match(shellSource, /initialSection=\{settingsSection\}/);
   assert.match(shellSource, /translate\("common\.settings"\)/);
-  assert.match(shellSource, /<SettingsSectionIcon section=\{section\} size=\{14\} strokeWidth=\{2\} \/>\s*<span>\{label\}<\/span>/);
-  assert.match(shellSource, /<SettingsSectionIcon section="general" size=\{14\} strokeWidth=\{2\} \/>/);
-  assert.doesNotMatch(shellSource, /\["plugins", translate\("common\.plugins"\)\]/);
+  assert.match(shellSource, /id="chat-session-actions"[\s\S]*?setSettingsSection\("skills"\)/);
   assert.doesNotMatch(shellSource, /setModelsConfigOpen|setSkillsConfigOpen|setAgentsConfigOpen|setPluginsConfigOpen/);
 });
 

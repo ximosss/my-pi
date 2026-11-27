@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { ApprovalMode } from "@/lib/session-approval";
 
@@ -18,6 +18,7 @@ export function ApprovalModeControl({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const [menuRight, setMenuRight] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -26,6 +27,24 @@ export function ApprovalModeControl({
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!open || !root) return;
+    const align = () => {
+      const right = root.getBoundingClientRect().right;
+      const width = Math.min(390, window.innerWidth - 16);
+      setMenuRight(Math.min(0, right - (width + 8)));
+    };
+    align();
+    const resize = new ResizeObserver(align);
+    resize.observe(root);
+    window.addEventListener("resize", align);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener("resize", align);
+    };
   }, [open]);
 
   return (
@@ -52,7 +71,7 @@ export function ApprovalModeControl({
       </button>
       {open && (
         <div role="menu" aria-label={t("approval.title")} style={{
-          position: "absolute", right: 0, bottom: "calc(100% + 6px)", zIndex: 125,
+          position: "absolute", right: menuRight, bottom: "calc(100% + 6px)", zIndex: 125,
           width: 390, maxWidth: "calc(100vw - 16px)", padding: 7,
           border: "1px solid var(--border)", borderRadius: 12, background: "var(--bg)",
           boxShadow: "0 -8px 28px rgba(0,0,0,0.16)",

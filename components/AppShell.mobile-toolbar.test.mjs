@@ -3,113 +3,41 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
-const mobileHookSource = await readFile(new URL("../hooks/useIsMobile.ts", import.meta.url), "utf8");
 
-test("keeps action icons inline in medium mobile sidebars", () => {
-  assert.match(mobileHookSource, /NARROW_MOBILE_QUERY = "\(max-width: 480px\)"/);
-  assert.match(source, /const isNarrowMobile = useIsNarrowMobile\(\);/);
-  assert.match(source, /\{!isNarrowMobile && renderChatToolbarActions\(true\)\}/);
-  assert.match(source, /\{isNarrowMobile && \([\s\S]*?data-mobile-toolbar-more="true"/);
+test("renders a shared session header with title, project, branch, and running status", () => {
+  assert.match(source, /className="chat-workbench-title-row"[\s\S]*?<h1>\{chatTitle\}<\/h1>/);
+  assert.match(source, /runningSessionIds\.has\(selectedSession\.id\)/);
+  assert.match(source, /className="chat-workbench-running" role="status"/);
+  assert.match(source, /className="chat-workbench-location"[\s\S]*?\{chatProject\}[\s\S]*?\{chatBranch\}/);
 });
 
-test("uses a compact narrow-mobile toolbar with a floating action layer", () => {
-  assert.match(source, /data-mobile-toolbar="true"[\s\S]*?flex: 1,[\s\S]*?minWidth: 0/);
-  assert.match(
-    source,
-    /data-mobile-toolbar-actions="true"[\s\S]*?position: "absolute"[\s\S]*?right: 0,[\s\S]*?left: TOP_BAR_ICON_BUTTON_SIZE/,
-  );
-
-  for (const action of ["history", "name", "agents", "branches", "system", "tools"]) {
-    assert.match(source, new RegExp(`data-mobile-toolbar-action=(?:\\{mobile \\? )?"${action}"`));
+test("groups secondary commands behind an accessible session actions button", () => {
+  assert.match(source, /aria-expanded=\{activeTopPanel === "actions"\} aria-controls="chat-session-actions"/);
+  const actions = source.split('id="chat-session-actions"')[1]?.split('activeTopPanel === "agents"')[0];
+  assert.ok(actions);
+  for (const entry of ["handleViewFullHistory()", "handleAutoName()", 'handleSystemInfoToggle("system")',
+    'handleSystemInfoToggle("tools")', 'setSettingsSection("skills")']) {
+    assert.ok(actions.includes(entry), entry);
   }
+  assert.match(source, /event\.key !== "Escape"[\s\S]*?sessionActionsRef\.current\?\.focus\(\)/);
 });
 
-test("allows the desktop chat toolbar to scroll when a side panel narrows it", () => {
-  assert.match(
-    source,
-    /data-desktop-toolbar-scroll="true"[\s\S]*?flex: 1,[\s\S]*?minWidth: 0,[\s\S]*?overflowX: "auto"/,
-  );
-  assert.match(source, /flexShrink: mobile \? undefined : 0/);
-  assert.match(
-    source,
-    /data-desktop-toolbar-scroll="true"[\s\S]*?renderChatToolbarActions\(false\)[\s\S]*?renderSessionStatsButton\(false\)/,
-  );
-});
-
-test("renders the Agents control center for persisted non-side session families", () => {
+test("keeps branch and agent controls directly available", () => {
   assert.match(source, /const hasAgentControlCenter = Boolean\(activeSessionFamily && selectedSession && selectedSession\.relation\?\.kind !== "side"\)/);
-  assert.match(source, /\{hasAgentControlCenter && \(\s*<button[\s\S]*?toggleTopPanel\("agents", mobile\)/);
-  assert.match(source, /activeTopPanel === "agents" && activeSessionFamily && selectedSession/);
-  assert.match(source, /onStartSubagent=/);
+  assert.match(source, /\{hasAgentControlCenter && \([\s\S]*?toggleTopPanel\("agents"\)/);
+  assert.match(source, /\{sessionHasBranches && \([\s\S]*?<BranchNavigator[\s\S]*?toggleTopPanel\("branches"\)/);
+  assert.match(source, /\{runningSubagents > 0 &&/);
 });
 
 test("keeps the Agents panel open while switching sessions and positions it at the left", () => {
   assert.match(source, /const AGENT_PANEL_WIDTH = 420/);
-  assert.match(
-    source,
-    /if \(activeTopPanel === "agents"\)[\s\S]*?left: topBarRect\.left[\s\S]*?width: Math\.min\(AGENT_PANEL_WIDTH, topBarRect\.width\)/,
-  );
+  assert.match(source, /if \(activeTopPanel === "agents"\)[\s\S]*?left: topBarRect\.left[\s\S]*?width: Math\.min\(AGENT_PANEL_WIDTH, topBarRect\.width\)/);
   assert.match(source, /<AgentSessionPanel[\s\S]*?onSelectSession=\{handleSelectSession\}/);
 });
 
-test("only renders branch toolbar controls for sessions with branches", () => {
-  assert.match(source, /const sessionHasBranches = hasSessionBranches\(branchTree\)/);
-  assert.match(source, /\{sessionHasBranches && \(mobile \? \(/);
-  assert.match(source, /\{isMobile && sessionHasBranches && \(/);
-  assert.match(source, /panel === "branches" \? null : panel/);
-});
-
-test("keeps covered statistics and file controls out of interaction and focus", () => {
-  assert.match(source, /const covered = mobile && isNarrowMobile && mobileToolbarMoreOpen;/);
-  assert.match(source, /disabled=\{!showChat \|\| covered\}[\s\S]*?tabIndex=\{covered \? -1 : undefined\}/);
-  assert.match(source, /data-mobile-toolbar-file=\{mobile \? "true" : undefined\}[\s\S]*?visibility: covered \? "hidden" : "visible"/);
-  assert.match(source, /aria-hidden=\{covered \? true : undefined\}/);
-});
-
-test("closes the mobile action layer on outside click, Escape, layout changes, and session changes", () => {
-  assert.match(source, /event\.composedPath\(\)\.includes\(toolbar\)/);
-  assert.match(source, /document\.addEventListener\("pointerdown", handlePointerDown, true\)/);
-  assert.match(source, /event\.key !== "Escape"[\s\S]*?setMobileToolbarMoreOpen\(false\)/);
-  assert.match(source, /\}, \[isMobile, isNarrowMobile, selectedSession\?\.id, newSessionDraftId\]\);/);
-});
-
-test("keeps the mobile action layer open after using an expanded action", () => {
-  const toggleTopPanel = source.match(/const toggleTopPanel = useCallback\([\s\S]*?\n  \}, \[isMobile, isNarrowMobile\]\);/)?.[0];
-  const historyHandler = source.match(/onClick=\{\(\) => \{[\s\S]*?handleViewFullHistory\(\);[\s\S]*?\n          \}\}/)?.[0];
-  const autoNameHandler = source.match(/onClick=\{\(\) => \{[\s\S]*?void handleAutoName\(\);[\s\S]*?\n              \}\}/)?.[0];
-
-  for (const handler of [toggleTopPanel, historyHandler, autoNameHandler]) {
-    assert.ok(handler);
-    assert.doesNotMatch(handler, /setMobileToolbarMoreOpen\(false\)/);
-    assert.match(handler, /setMobileToolbarMoreOpen\(true\)/);
-  }
-
-  assert.match(source, /toggleTopPanel\("branches", true\)/);
-  assert.match(source, /handleSystemInfoToggle\("system", mobile\)/);
-  assert.match(source, /handleSystemInfoToggle\("tools", mobile\)/);
-  assert.match(source, /onClick=\{\(\) => toggleTopPanel\("session"\)\}/);
-});
-
-test("keeps theme and language in settings instead of the chat toolbar", () => {
-  assert.doesNotMatch(source, /renderThemeButton/);
-  assert.doesNotMatch(source, /renderLanguageButton/);
-  assert.doesNotMatch(source, /toggleTopPanel\("language"/);
-  assert.doesNotMatch(source, /data-mobile-toolbar-action=\{mobile \? "theme"/);
-  assert.doesNotMatch(source, /data-mobile-toolbar-action=\{mobile \? "language"/);
-  assert.match(source, /import \{ useTheme \} from "@\/hooks\/useTheme"/);
+test("keeps appearance in settings and the trust warning below the header", () => {
+  assert.doesNotMatch(source, /renderThemeButton|renderLanguageButton/);
   assert.match(source, /useTheme\(\);/);
-});
-
-test("prioritizes context and cost when the mobile statistics area narrows", () => {
-  assert.match(source, /\.mobile-session-stats \{[\s\S]*?container-type: inline-size/);
-  assert.match(source, /@container \(max-width: 158px\)[\s\S]*?\.mobile-session-stat-io/);
-  assert.match(source, /@container \(max-width: 88px\)[\s\S]*?\.mobile-session-stat-cost/);
-  assert.match(source, /mobileContextText = percent !== null \? `\$\{percent\.toFixed\(0\)\}%` : null/);
-});
-
-test("places trust warnings below the mobile toolbar and the file toggle in toolbar flow", () => {
-  assert.match(source, /\{isMobile && renderProjectTrustWarning\(true\)\}/);
-  assert.match(source, /data-mobile-trust-banner=\{mobileBanner \? "true" : undefined\}/);
-  assert.doesNotMatch(source, /File panel toggle — always visible at top-right/);
-  assert.doesNotMatch(source, /position: "fixed", top: "env\(safe-area-inset-top\)"/);
+  assert.match(source, /data-chat-trust-banner="true"/);
+  assert.match(source, /\{renderProjectTrustWarning\(\)\}/);
 });
