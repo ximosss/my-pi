@@ -78,3 +78,14 @@ test("no worktrees renders a zero count without a placeholder checkout", () => {
   assert.match(html, /Worktrees · 0/);
   assert.doesNotMatch(html, /Main worktree/);
 });
+
+test("shortens generated worktree labels while keeping the original path available", () => {
+  const hash = "a".repeat(64);
+  const path = `/repo-worktrees/automated-task-${hash}`;
+  const html = render({
+    worktrees: [...props.worktrees, { path, branch: "feat/automated-task", isMain: false }],
+  });
+  assert.match(html, />automated-task</);
+  assert.ok(html.includes(`title="${path}"`));
+  assert.equal(html.includes(`>automated-task-${hash}<`), false);
+});

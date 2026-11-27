@@ -1353,35 +1353,44 @@
 }
 
 .settings-general {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  align-items: start;
+  gap: clamp(14px, 2vw, 22px);
   width: 100%;
+  max-width: 1080px;
   min-height: 100%;
-  padding: 26px clamp(18px, 4vw, 40px) 40px;
-}
-
-.settings-general > * {
-  width: 100%;
-  max-width: 600px;
+  margin-inline: auto;
+  padding: clamp(16px, 3vw, 32px) clamp(14px, 4vw, 40px) 36px;
 }
 
 .settings-general-title {
+  grid-column: 1 / -1;
   margin: 0;
   color: var(--text);
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 700;
 }
 
 .settings-general-section {
-  margin-top: 30px;
+  min-width: 0;
+  padding: clamp(12px, 2vw, 18px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-panel);
 }
 
-.settings-general-section:first-of-type {
-  margin-top: 24px;
+@media (max-width: 760px) {
+  .settings-general {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .settings-general-heading {
-  margin: 0 0 5px;
+  margin: 0 0 10px;
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
 }
 
@@ -1395,10 +1404,8 @@
 .settings-theme-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
+  gap: 6px;
   width: 100%;
-  max-width: 420px;
-  padding: 3px;
 }
 
 .settings-theme-option {
@@ -1410,9 +1417,9 @@
   min-width: 0;
   min-height: 44px;
   padding: 0 6px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
   color: var(--text-muted);
   cursor: pointer;
   font-size: 12px;
@@ -1420,6 +1427,7 @@
 }
 
 .settings-theme-option:has(input:checked) {
+  border-color: var(--accent);
   background: var(--bg-selected);
   color: var(--accent);
   font-weight: 600;
@@ -1444,7 +1452,6 @@
   flex-direction: column;
   gap: 12px;
   width: 100%;
-  max-width: 420px;
 }
 
 .settings-chat-option {
@@ -1496,7 +1503,6 @@
   flex-direction: column;
   gap: 3px;
   width: 100%;
-  max-width: 420px;
 }
 
 .settings-language-option {
@@ -1559,13 +1565,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  flex-wrap: wrap;
   width: 100%;
-  max-width: 420px;
   min-height: 44px;
   padding: 0 10px;
   border-radius: 5px;
-  background: var(--bg-panel);
+  background: var(--bg);
   color: var(--text);
   font-size: 12px;
 }

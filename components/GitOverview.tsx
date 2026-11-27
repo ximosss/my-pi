@@ -13,47 +13,52 @@ interface Props {
 export function GitOverview({ branches, currentBranch, currentWorktreePath, worktrees }: Props) {
   const { t } = useI18n();
   const orderedBranches = [...branches.filter((branch) => branch === currentBranch), ...branches.filter((branch) => branch !== currentBranch)];
-  const worktreeName = (worktree: Props["worktrees"][number]) => worktree.isMain
-    ? t("sidebar.mainWorktree")
-    : worktree.path.split(/[\\/]/).filter(Boolean).at(-1) ?? t("sidebar.linkedWorktree");
+  const orderedWorktrees = [...worktrees.filter(({ path }) => path === currentWorktreePath), ...worktrees.filter(({ path }) => path !== currentWorktreePath)];
+  const worktreeName = (worktree: Props["worktrees"][number]) => {
+    if (worktree.isMain) return t("sidebar.mainWorktree");
+    const basename = worktree.path.split(/[\\/]/).filter(Boolean).at(-1);
+    return basename?.replace(/-(?:[a-f0-9]{40}|[a-f0-9]{64})$/i, "") || t("sidebar.linkedWorktree");
+  };
+  const currentBadge = <span className="git-overview-current">{t("sidebar.current")}</span>;
+
   return (
-    <div role="region" aria-label={t("sidebar.gitOverview")} style={{ maxHeight: "min(60vh, 420px)", overflowY: "auto", padding: "6px 0" }}>
-      <h3 style={{ padding: "4px 10px", margin: 0, color: "var(--text-dim)", fontSize: 10, fontWeight: 500 }}>
-        {t("sidebar.localBranches")} · {branches.length}
-      </h3>
-      <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-        {orderedBranches.map((branch) => (
-          <li key={branch} title={branch} style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 10px", fontSize: 11 }}>
-            <span aria-hidden="true" style={{ width: 8, flexShrink: 0, color: "var(--accent)" }}>{branch === currentBranch ? "●" : ""}</span>
-            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "var(--font-mono)", color: branch === currentBranch ? "var(--text)" : "var(--text-muted)" }}>{branch}</span>
-            {branch === currentBranch && <span style={{ flexShrink: 0, color: "var(--text-dim)", fontSize: 10 }}>{t("sidebar.current")}</span>}
-          </li>
-        ))}
-      </ul>
-      {!currentBranch && <div style={{ padding: "6px 10px", color: "var(--text-muted)", fontSize: 11 }}>{t("sidebar.detachedHead")}</div>}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px 4px", marginTop: 6, borderTop: "1px solid var(--border)" }}>
-        <h3 style={{ margin: 0, flexShrink: 0, color: "var(--text-dim)", fontSize: 10, fontWeight: 500 }}>
-          {t("sidebar.worktreeOverview")} · {worktrees.length}
-        </h3>
-        {worktrees.length === 1 && (
-          <span title={worktrees[0].path} style={{ marginLeft: "auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-muted)", fontSize: 11 }}>
-            {worktreeName(worktrees[0])}
-          </span>
-        )}
-      </div>
-      {worktrees.length > 1 && (
-        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-          {worktrees.map((worktree) => (
-            <li key={worktree.path} title={worktree.path} style={{ padding: "6px 10px", fontSize: 11 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--text-muted)" }}>
-                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{worktreeName(worktree)}</span>
-                {worktree.path === currentWorktreePath && <span style={{ flexShrink: 0, color: "var(--text-dim)", fontSize: 10 }}>{t("sidebar.current")}</span>}
-              </div>
-              <div title={worktree.branch ?? undefined} style={{ marginTop: 3, color: "var(--text-dim)", fontFamily: "var(--font-mono)", overflowWrap: "anywhere" }}>{worktree.branch ?? t("sidebar.detachedHead")}</div>
+    <div role="region" aria-label={t("sidebar.gitOverview")} className="git-overview">
+      <section>
+        <h3>{t("sidebar.localBranches")} · {branches.length}</h3>
+        <ul>
+          {orderedBranches.map((branch) => (
+            <li key={branch} title={branch} className="git-overview-row" data-current={branch === currentBranch}>
+              <span className="git-overview-branch">{branch}</span>
+              {branch === currentBranch && currentBadge}
             </li>
           ))}
         </ul>
-      )}
+        {!currentBranch && <div className="git-overview-row">{t("sidebar.detachedHead")}</div>}
+      </section>
+      <section>
+        <h3>{t("sidebar.worktreeOverview")} · {worktrees.length}</h3>
+        {worktrees.length === 1 && (
+          <div className="git-overview-row" title={worktrees[0].path}>
+            <span className="git-overview-name">{worktreeName(worktrees[0])}</span>
+          </div>
+        )}
+        {worktrees.length > 1 && (
+          <ul>
+            {orderedWorktrees.map((worktree) => {
+              const current = worktree.path === currentWorktreePath;
+              return (
+                <li key={worktree.path} title={worktree.path} className="git-overview-row" data-current={current}>
+                  <div className="git-overview-label">
+                    <span className="git-overview-branch">{worktree.branch ?? t("sidebar.detachedHead")}</span>
+                    <span className="git-overview-name">{worktreeName(worktree)}</span>
+                  </div>
+                  {current && currentBadge}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

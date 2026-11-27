@@ -109,12 +109,11 @@ test("groups chat display controls together without row backgrounds", () => {
   assert.doesNotMatch(chatOptionStyles, /background/);
 });
 
-test("places the General scrollbar at the dialog edge while constraining its content", () => {
+test("centers the General cards and stacks them on narrow screens", () => {
   assert.match(cssSource, /\.settings-section-general \{[\s\S]*?overflow-y: auto/);
   assert.match(cssSource, /\.settings-general \{[\s\S]*?min-height: 100%/);
-  assert.match(cssSource, /\.settings-general > \* \{[\s\S]*?max-width: 600px/);
-  const generalRule = cssSource.match(/\.settings-general \{[\s\S]*?\}/)?.[0] ?? "";
-  assert.doesNotMatch(generalRule, /overflow-y|max-width/);
+  assert.match(cssSource, /\.settings-general \{[^}]*grid-template-columns: repeat\(2,[^}]*max-width: 1080px[^}]*margin-inline: auto/);
+  assert.match(cssSource, /@media \(max-width: 760px\) \{\s*\.settings-general \{\s*grid-template-columns: minmax\(0, 1fr\)/);
 });
 
 test("keeps General free of divider rows", () => {

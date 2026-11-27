@@ -35,7 +35,14 @@ const text = (i) => `E2E message ${String(i).padStart(4, "0")}`;
 const ids = (start, end) => Array.from({ length: end - start }, (_, i) => `e${start + i}`);
 
 function message(id, parentId, role, content) {
-  return { type: "message", id, parentId, timestamp, message: { role, content } };
+  const message = { role, content };
+  if (role === "assistant") {
+    message.usage = {
+      input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+  }
+  return { type: "message", id, parentId, timestamp, message };
 }
 
 function writeSession(id, entries) {
@@ -251,6 +258,25 @@ try {
     assert.deepEqual(rendered.filter((value) => value !== text(0)),
       Array.from({ length: 5000 - oldest }, (_, i) => text(oldest + i)), "Missing, reordered, or duplicate chat messages");
     await page.screenshot({ path: join(artifacts, `history-${viewport.width}.png`) });
+
+    if (viewport.width > 600) {
+      const outline = page.getByRole("navigation", { name: "Conversation outline" });
+      const previousPage = page.waitForResponse((response) => (
+        new URL(response.url()).searchParams.get("before") === `e${oldest}`
+      ));
+      await outline.getByRole("button", { name: "Load earlier messages" }).click();
+      assert.equal((await previousPage).status(), 200);
+      const olderIndex = oldest - 26;
+      const marker = outline.getByRole("button", { name: text(olderIndex), exact: true });
+      await marker.click();
+      await page.waitForFunction((index) => {
+        const message = document.querySelector(`[data-entry-id="e${index}"]`);
+        const scroll = message?.closest(".overflow-y-auto");
+        return message && scroll && Math.abs(message.getBoundingClientRect().top
+          - scroll.getBoundingClientRect().top - scroll.clientHeight * 0.3) < 5;
+      }, olderIndex);
+      await page.screenshot({ path: join(artifacts, "history-outline.png") });
+    }
 
     await page.goto(`${base}/?session=${BRANCH}`, { waitUntil: "domcontentloaded" });
     await page.getByText("Active branch answer", { exact: true }).waitFor();
