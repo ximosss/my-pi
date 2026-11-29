@@ -65,11 +65,22 @@ try {
       `${viewport.name}: dialog must not horizontally overflow`,
     );
 
-    // Verify Theme & Language cards share identical height (38px).
+    // Verify Theme swatch cards & Language cards render with consistent geometry.
+    const swatchCount = await page.locator(".settings-theme-swatch").count();
+    assert.equal(swatchCount, 6, `${viewport.name}: expected 6 theme preview swatches`);
     const themeHeight = await page.locator(".settings-theme-option").first().evaluate((el) => Math.round(el.getBoundingClientRect().height));
     const langHeight = await page.locator(".settings-language-option").first().evaluate((el) => Math.round(el.getBoundingClientRect().height));
-    assert.equal(themeHeight, 38, `${viewport.name}: theme option height should be 38px`);
-    assert.equal(langHeight, 38, `${viewport.name}: language option height should be 38px`);
+    assert.ok(themeHeight >= 60, `${viewport.name}: theme swatch card height (${themeHeight}px) should be >= 60px`);
+    assert.equal(langHeight, 40, `${viewport.name}: language option height should be 40px`);
+
+    const slider = page.getByRole("slider", { name: "Chat font size" });
+    const fontSize = await slider.inputValue();
+    assert.ok((await slider.boundingBox())?.height >= 24, `${viewport.name}: slider hit area should be at least 24px tall`);
+    await slider.press("ArrowRight");
+    assert.equal(Number(await slider.inputValue()), Number(fontSize) + 1);
+    await slider.press("ArrowLeft");
+    assert.equal(await slider.inputValue(), fontSize);
+    await slider.blur();
 
     await page.screenshot({ path: `${artifacts}/general-light-${viewport.name}.png`, animations: "disabled" });
 
@@ -83,6 +94,7 @@ try {
         const tab = page.locator(".settings-section-tab", { hasText: tabName });
         await tab.click();
         assert.equal(await tab.getAttribute("aria-current"), "page");
+        assert.equal(await tab.evaluate((el) => getComputedStyle(el, "::before").top), "8px");
         await page.waitForTimeout(150);
         assert.equal(
           await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),

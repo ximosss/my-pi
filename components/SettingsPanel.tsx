@@ -234,8 +234,16 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                     onChange={() => setThemePreference(option.id)}
                     className="sr-only"
                   />
-                  <ThemeIcon preference={option.id} />
-                  <span className="settings-theme-option-label">{t(option.label)}</span>
+                  <span className="settings-theme-swatch" data-swatch={option.id} aria-hidden="true">
+                    <span className="settings-theme-swatch-sidebar" />
+                    <span className="settings-theme-swatch-canvas">
+                      <span className="settings-theme-swatch-accent" />
+                    </span>
+                  </span>
+                  <span className="settings-theme-option-meta">
+                    <ThemeIcon preference={option.id} />
+                    <span className="settings-theme-option-label">{t(option.label)}</span>
+                  </span>
                 </label>
               );
             })}
