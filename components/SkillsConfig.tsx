@@ -14,6 +14,7 @@ import {
   setLastSettingsSelection,
 } from "@/lib/settings-navigation";
 import {
+  ConfigBanner,
   ConfigButton,
   ConfigDetail,
   ConfigDetailHeader,
@@ -26,6 +27,7 @@ import {
   ConfigFooter,
   ConfigListAction,
   ConfigPanelShell,
+  ConfigSegmented,
   ConfigSidebar,
   ConfigSidebarGroupLabel,
   ConfigSidebarItem,
@@ -212,7 +214,7 @@ function SkillDetail({
             )}
           </div>
           {updateError && (
-            <span style={{ fontSize: 12, color: "#ef4444" }}>{updateError}</span>
+            <span className="config-status-error">{updateError}</span>
           )}
         </ConfigField>
       )}
@@ -357,22 +359,14 @@ function AddSkillPanel({
         <div style={{ display: "flex", gap: 8 }}>
           <input
             ref={inputRef}
+            className="config-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") search(query);
             }}
              placeholder={t("i18n.skillSearchPlaceholder")}
-            style={{
-              flex: 1,
-              padding: "7px 10px",
-              fontSize: 12,
-              background: "var(--bg-panel)",
-              border: "1px solid var(--border)",
-              borderRadius: 6,
-              color: "var(--text)",
-              outline: "none",
-            }}
+            style={{ flex: 1 }}
           />
           <ConfigButton
             variant="primary"
@@ -385,40 +379,19 @@ function AddSkillPanel({
 
         {/* Scope + install path row */}
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div
-            style={{
-              display: "flex",
-              borderRadius: 5,
-              border: "1px solid var(--border)",
-              overflow: "hidden",
-              fontSize: 12,
-              flexShrink: 0,
-            }}
-          >
-            {(["global", "project"] as const).map((s) => (
-              <button
-                key={s}
-                onClick={() => {
-                  if (s === "global" || projectResourcesLoaded) setScope(s);
-                }}
-                disabled={s === "project" && !projectResourcesLoaded}
-                title={s === "project" && !projectResourcesLoaded ? t("trust.projectScopeUnavailable") : undefined}
-                style={{
-                  padding: "3px 10px",
-                  border: "none",
-                  cursor: s === "project" && !projectResourcesLoaded ? "not-allowed" : "pointer",
-                  background: scope === s ? "var(--bg-selected)" : "none",
-                  color: scope === s ? "var(--text)" : "var(--text-dim)",
-                  fontWeight: scope === s ? 600 : 400,
-                  opacity: s === "project" && !projectResourcesLoaded ? 0.45 : 1,
-                  borderRight:
-                    s === "global" ? "1px solid var(--border)" : "none",
-                }}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
+          <ConfigSegmented
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: "global", label: "global" },
+              {
+                value: "project",
+                label: "project",
+                disabled: !projectResourcesLoaded,
+                title: !projectResourcesLoaded ? t("trust.projectScopeUnavailable") : undefined,
+              },
+            ]}
+          />
           <span
             style={{
               fontSize: 12,
@@ -435,14 +408,12 @@ function AddSkillPanel({
 
         {/* Errors */}
         {searchError && (
-          <div style={{ fontSize: 12, color: "#f87171" }}>{searchError}</div>
+          <ConfigBanner tone="danger">{searchError}</ConfigBanner>
         )}
         {installError && (
-          <div
-            style={{ fontSize: 12, color: "#f87171", wordBreak: "break-word" }}
-          >
+          <ConfigBanner tone="danger" style={{ wordBreak: "break-word" }}>
             {installError}
-          </div>
+          </ConfigBanner>
         )}
       </div>
 
@@ -532,9 +503,9 @@ function AddSkillPanel({
                   disabled={isInstalled || isInstalling || installing !== null}
                   style={{
                     flexShrink: 0,
-                    background: isInstalled ? "rgba(34,197,94,0.1)" : "none",
+                    background: isInstalled ? "var(--status-success-bg)" : "none",
                     color: isInstalled
-                      ? "#16a34a"
+                      ? "var(--status-success)"
                       : isInstalling
                         ? "var(--accent)"
                         : "var(--text-muted)",
@@ -976,7 +947,7 @@ export function SkillsConfig({
             Object.values(updateStatuses).filter(
               (status) => status.state === "update-available",
             ).length > 0 && (
-              <span style={{ fontSize: 12, color: "#d97706" }}>
+              <span className="config-status-warning">
                 {
                   Object.values(updateStatuses).filter(
                     (status) => status.state === "update-available",

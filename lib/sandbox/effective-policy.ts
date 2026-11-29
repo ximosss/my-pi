@@ -6,11 +6,11 @@ import { resolveProject } from "../worktree";
 import { isPathWithinRoots } from "../path-security";
 import { relative, resolve, sep } from "node:path";
 import type { SandboxOverride, SandboxPolicy } from "./types";
-import { chatWorkspaceRootForPath, isChatWorkspace } from "../chat-workspace";
+import { chatWorkspaceRootForPath } from "../chat-workspace";
 
 function unassignedSandboxPolicy(cwd: string): SandboxPolicy {
   return {
-    mode: isChatWorkspace(cwd) ? "workspace-write" : "off",
+    mode: "off",
     projectRoot: cwd,
     network: false,
   };
@@ -111,8 +111,8 @@ async function resolveSessionSandboxWithOverride(
     return { override: persisted.override, policy: persisted.effective, shouldPersist: false };
   }
 
-  // Apply the safer default only during creation of an explicitly unassigned
-  // managed chat. Reopening legacy chats must not silently change their policy.
+  // Apply the current default during creation of an explicitly unassigned
+  // managed chat. Persisted policies above remain unchanged.
   const useWorkspaceDefault = isNewSession && membership.explicit && membership.projectId === null;
   return {
     override: "inherit",

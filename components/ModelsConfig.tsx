@@ -21,7 +21,9 @@ import {
   type ModelCostKey,
 } from "./models-config-helpers";
 import {
+  ConfigBanner,
   ConfigButton,
+  ConfigCheckbox,
   ConfigDetail,
   ConfigDetailActions,
   ConfigDetailHeader,
@@ -31,6 +33,7 @@ import {
   ConfigDisclosure,
   ConfigEmptyState,
   ConfigField,
+  ConfigInput,
   ConfigSelect,
   ConfigFooter,
   ConfigListAction,
@@ -184,8 +187,7 @@ const inputStyle = {
 };
 
 function TextInput({ value, onChange, placeholder, mono }: { value: string; onChange: (v: string) => void; placeholder?: string; mono?: boolean }) {
-  return <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
-    style={{ ...inputStyle, fontFamily: mono ? "var(--font-mono)" : "inherit" }} />;
+  return <ConfigInput value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} mono={mono} />;
 }
 
 function SecretTextInput({
@@ -216,13 +218,14 @@ function SecretTextInput({
 
   return (
     <div style={{ position: "relative", width: "100%", ...style }}>
-      <input
+      <ConfigInput
         type={visible ? "text" : "password"}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
-        style={{ ...inputStyle, paddingRight: 34, fontFamily: mono ? "var(--font-mono)" : "inherit" }}
+        mono={mono}
+        style={{ paddingRight: 34 }}
         autoComplete={autoComplete}
         spellCheck={spellCheck}
       />
@@ -267,7 +270,7 @@ function SecretTextInput({
 }
 
 function NumInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
-  return <input type="number" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} style={inputStyle} />;
+  return <ConfigInput type="number" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />;
 }
 
 function Select({ label, value, onChange, options, required }: { label: string; value: string; onChange: (v: string) => void; options: readonly string[]; required?: boolean }) {
@@ -279,13 +282,7 @@ function Select({ label, value, onChange, options, required }: { label: string; 
 }
 
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 12, color: "var(--text-muted)" }}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)}
-        style={{ width: 13, height: 13, accentColor: "var(--accent)", cursor: "pointer" }} />
-      {label}
-    </label>
-  );
+  return <ConfigCheckbox label={label} checked={checked} onChange={onChange} />;
 }
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
@@ -450,9 +447,9 @@ function ProviderDetail({ name, provider, onChange, onRename, onDelete, onAddMod
 
       <div className="models-provider-discovery">
         {discoveryState.phase === "error" && (
-          <div style={{ padding: "7px 9px", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 5, color: "#ef4444", fontSize: 11, lineHeight: 1.4 }}>
+          <ConfigBanner tone="danger">
             {discoveryState.message}
-          </div>
+          </ConfigBanner>
         )}
 
         {discoveryState.phase === "success" && (

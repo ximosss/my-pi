@@ -354,14 +354,14 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
             <p className="settings-general-description">{t("settings.pushPermissionDescription")}</p>
           </div>
           <div className="settings-band-action">
-            <button
-              type="button"
-              className="config-button config-button-small config-button-secondary"
+            <ConfigButton
+              variant="secondary"
+              size="small"
               disabled={pushRegistering}
               onClick={() => void registerPush()}
             >
               {pushRegistering ? t("settings.pushRegisterLoading") : t("settings.pushRegister")}
-            </button>
+            </ConfigButton>
             {pushStatus && (
               <p
                 role="status"

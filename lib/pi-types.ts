@@ -134,6 +134,8 @@ export interface AgentSessionLike {
   readonly isCompacting: boolean;
   readonly autoCompactionEnabled: boolean;
   readonly autoRetryEnabled: boolean;
+  /** Effective SDK prompt; older adapters may only expose agent.state.systemPrompt. */
+  readonly systemPrompt?: string;
   readonly model: ModelLike | undefined;
   readonly modelRuntime: {
     getModel: (provider: string, modelId: string) => ModelLike | undefined;

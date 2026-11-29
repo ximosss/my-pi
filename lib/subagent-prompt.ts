@@ -5,6 +5,17 @@ export interface SubagentPromptPlan {
   exactSystemPrompt?: string;
 }
 
+/**
+ * Pi 0.86+ stores system prompts as transcript messages; older SDK message
+ * unions omit that role. Inspect the shared structural shape so both SDKs work.
+ * Do not insert system messages into legacy transcripts or mutate SDK messages.
+ */
+export function replaceLeadingSystemPrompt<T extends { role: string }>(messages: T[], prompt: string): T[] {
+  const [leading, ...rest] = messages;
+  if (leading?.role !== "system") return messages;
+  return [{ ...leading, content: prompt, sections: undefined }, ...rest];
+}
+
 export function buildSubagentPromptPlan(options: {
   profileSystemPrompt: string;
   tools: readonly string[];

@@ -1,9 +1,23 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type HTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type TextareaHTMLAttributes,
+} from "react";
 
 type ConfigButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 type ConfigButtonSize = "small" | "default";
+type ConfigBadgeVariant = "default" | "accent" | "project" | "success" | "warning" | "danger";
+type ConfigBannerTone = "info" | "warning" | "danger" | "success";
 
 export interface ConfigSelectOption {
   value: string;
@@ -449,4 +463,149 @@ export function ConfigDisclosure({ label, children }: { label: string; children:
       <div className="config-disclosure-content">{children}</div>
     </details>
   );
+}
+
+export function ConfigInput({
+  mono = false,
+  className,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { mono?: boolean }) {
+  return (
+    <input
+      {...props}
+      className={["config-input", mono ? "is-mono" : "", className].filter(Boolean).join(" ")}
+    />
+  );
+}
+
+export function ConfigTextarea({
+  mono = false,
+  className,
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & { mono?: boolean }) {
+  return (
+    <textarea
+      {...props}
+      className={["config-textarea", mono ? "is-mono" : "", className].filter(Boolean).join(" ")}
+    />
+  );
+}
+
+export function ConfigBadge({
+  variant = "default",
+  className,
+  children,
+  ...props
+}: HTMLAttributes<HTMLSpanElement> & { variant?: ConfigBadgeVariant }) {
+  return (
+    <span
+      {...props}
+      className={[
+        "config-badge",
+        variant !== "default" ? `is-${variant}` : "",
+        className,
+      ].filter(Boolean).join(" ")}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function ConfigBanner({
+  tone = "info",
+  className,
+  children,
+  ...props
+}: HTMLAttributes<HTMLDivElement> & { tone?: ConfigBannerTone }) {
+  return (
+    <div
+      role={tone === "danger" ? "alert" : "status"}
+      {...props}
+      className={[
+        "config-banner",
+        tone !== "info" ? `is-${tone}` : "",
+        className,
+      ].filter(Boolean).join(" ")}
+    >
+      {children}
+    </div>
+  );
+}
+
+export interface ConfigSegmentedOption<T extends string = string> {
+  value: T;
+  label: string;
+  disabled?: boolean;
+  title?: string;
+}
+
+export function ConfigSegmented<T extends string>({
+  value,
+  options,
+  onChange,
+  fullWidth = false,
+  ariaLabel,
+  className,
+}: {
+  value: T;
+  options: readonly ConfigSegmentedOption<T>[];
+  onChange: (value: T) => void;
+  fullWidth?: boolean;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className={["config-segmented", fullWidth ? "is-full" : "", className].filter(Boolean).join(" ")}
+    >
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className="config-segmented-option"
+          aria-pressed={value === option.value}
+          disabled={option.disabled}
+          title={option.title}
+          onClick={() => {
+            if (!option.disabled) onChange(option.value);
+          }}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function ConfigCheckbox({
+  checked,
+  disabled = false,
+  label,
+  onChange,
+  className,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  label: ReactNode;
+  onChange: (checked: boolean) => void;
+  className?: string;
+}) {
+  return (
+    <label className={["config-check-label", disabled ? "is-disabled" : "", className].filter(Boolean).join(" ")}>
+      <input
+        type="checkbox"
+        className="config-checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+export function ConfigHint({ className, ...props }: HTMLAttributes<HTMLSpanElement>) {
+  return <span {...props} className={["config-hint", className].filter(Boolean).join(" ")} />;
 }

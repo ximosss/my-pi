@@ -181,3 +181,38 @@ test("skills, agents, and plugins share enabled and disabled controls", () => {
     assert.match(sources[name], /<ConfigStatusDot/);
   }
 });
+
+test("exports standardized design-system form and feedback primitives", () => {
+  for (const primitive of [
+    "ConfigInput",
+    "ConfigTextarea",
+    "ConfigBadge",
+    "ConfigBanner",
+    "ConfigSegmented",
+    "ConfigCheckbox",
+    "ConfigHint",
+  ]) {
+    assert.match(templateSource, new RegExp(`export function ${primitive}`));
+  }
+  for (const className of [
+    "config-input",
+    "config-textarea",
+    "config-badge",
+    "config-banner",
+    "config-segmented",
+    "config-check-label",
+    "config-hint",
+    "config-status-error",
+  ]) {
+    assert.match(cssSource, new RegExp(`\\.${className}\\b`));
+  }
+  const sources = Object.fromEntries(configSources);
+  assert.match(sources.ModelsConfig, /<ConfigInput/);
+  assert.match(sources.ModelsConfig, /<ConfigCheckbox/);
+  assert.match(sources.ModelsConfig, /<ConfigBanner/);
+  assert.match(sources.PluginsConfig, /<ConfigBadge/);
+  assert.match(sources.PluginsConfig, /<ConfigSegmented/);
+  assert.match(sources.SkillsConfig, /<ConfigSegmented/);
+  assert.match(sources.AgentsConfig, /<ConfigSegmented/);
+  assert.match(sources.AgentsConfig, /<ConfigCheckbox/);
+});

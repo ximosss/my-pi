@@ -265,7 +265,7 @@ export function ConnectionsConfig() {
             <span>{t("connections.empty")}</span>
             <ConfigButton onClick={() => setSelectedId("new")}>{t("connections.add")}</ConfigButton>
           </div>
-        </ConfigEmptyState> : <ConfigDetail className="connections-detail" style={{ display: "flex", flexDirection: "column" }}>
+        </ConfigEmptyState> : <ConfigDetail className="connections-detail">
           <ConfigDetailHeader>
             <ConfigDetailHeaderInfo>
               <div className="connections-heading-copy">

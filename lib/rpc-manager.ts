@@ -782,7 +782,9 @@ export class AgentSessionWrapper {
           contextUsage: contextUsage
             ? { percent: contextUsage.percent, contextWindow: contextUsage.contextWindow, tokens: contextUsage.tokens }
             : null,
-          systemPrompt: this.inner.agent.state?.systemPrompt ?? "",
+          // New SDKs replay agent.state.systemPrompt from transcript messages, which
+          // can be empty in legacy sessions. Read the effective session prompt instead.
+          systemPrompt: this.exactSystemPrompt?.() ?? this.inner.systemPrompt ?? this.inner.agent.state?.systemPrompt ?? "",
           thinkingLevel: this.inner.agent.state?.thinkingLevel ?? "off",
           sandbox: this.sandboxPolicy ? {
             override: this.sandboxOverride,

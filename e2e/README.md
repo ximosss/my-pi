@@ -35,6 +35,18 @@ Coverage:
 - A local extension checks dialog keyboard navigation, Esc cancellation,
   collapse/expand draft preservation, countdown display, and server-side expiry.
 
+## Read-only deployed math smoke
+
+```sh
+node e2e/math-rendering.mjs http://127.0.0.1:30141 SESSION_ID
+```
+
+Choose a short existing reply with `\\(...\\)` and `\\[...\\]` formulas and no
+literal formula delimiters in code examples. The script does not start a server,
+modify sessions, or send prompts. Desktop/mobile checks compare the formula
+counts with the original reply, check citations, KaTeX CSS and browser errors,
+and save screenshots/reports under `test-results/math-rendering/`.
+
 Model prompts, live model streaming, and agent execution are outside this suite.
 Failures save a screenshot, Playwright trace, and server log under
 `test-results/e2e/`; CI uploads that directory. Open a trace with

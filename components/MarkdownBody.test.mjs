@@ -129,6 +129,81 @@ test("does not normalize escaped delimiters or link destinations", () => {
   assert.equal(normalizeDisplayMath(link), link);
 });
 
+test("renders formulas beside citations, URLs, and inline code", () => {
+  for (const markdown of [
+    String.raw`有限期望存在的条件是 \(\int_{-\infty}^{+\infty}|x|p_X(x)\,dx<\infty\)。([来源](https://example.com))`,
+    String.raw`密度 \(p_X(x)\,dx\)，变量 \(X\)，位置 \(x\)。([来源](https://example.com))`,
+    String.raw`\(X\) 与 ` + "`code`" + String.raw` 和 \(Y\)`,
+    String.raw`https://example.com/manual 与 \(X\)`,
+    String.raw`[变量 \(X\)](https://example.com)`,
+    String.raw`<em>变量 \(X\)</em>`,
+  ]) {
+    const html = renderMarkdown(markdown);
+    const expected = (markdown.match(/\\\(/g) ?? []).length;
+    assert.equal((html.match(/class="katex"/g) ?? []).length, expected, markdown);
+    assert.doesNotMatch(html, /katex-error/);
+  }
+});
+
+test("protects code and link destinations without disabling adjacent math", () => {
+  const markdown = String.raw`\(X\) ` + "`\\(code\\)`" + String.raw` [source](https://example.com/\(manual\)) \(Y\)`;
+  const normalized = normalizeDisplayMath(markdown);
+  assert.equal(normalized, String.raw`$X$ ` + "`\\(code\\)`" + String.raw` [source](https://example.com/\(manual\)) $Y$`);
+  const html = renderMarkdown(markdown);
+  assert.equal((html.match(/class="katex"/g) ?? []).length, 2);
+  assert.match(html, /<code[^>]*>\\\(code\\\)<\/code>/);
+  assert.match(html, /href="https:\/\/example\.com\/\(manual\)"/);
+});
+
+test("normalizes math after a multi-line code span closes", () => {
+  const markdown = "\\(X\\) ``code\n\\(literal\\) ` nested\nend`` \\(Y\\)";
+  assert.equal(normalizeDisplayMath(markdown), "$X$ ``code\n\\(literal\\) ` nested\nend`` $Y$");
+  assert.equal((renderMarkdown(markdown).match(/class="katex"/g) ?? []).length, 2);
+});
+
+test("protects angle-bracket link destinations and titles containing parentheses", () => {
+  for (const path of ["manual)", "manual("]) {
+    const link = String.raw`[source](<https://example.com/${path}> "\(literal\)")`;
+    const markdown = String.raw`${link} \(X\)`;
+
+    assert.equal(normalizeDisplayMath(markdown), `${link} $X$`);
+    const html = renderMarkdown(markdown);
+    assert.match(html, /title="\(literal\)"/);
+    assert.equal((html.match(/class="katex"/g) ?? []).length, 1);
+  }
+});
+
+test("preserves protected syntax and is idempotent", () => {
+  for (const protectedText of [
+    String.raw`[source](relative/\(manual\) "title \(literal\)")`,
+    String.raw`[source](relative/nested(\(manual\)))`,
+    String.raw`https://example.com/\(manual\)`,
+    String.raw`C:\Users\(manual\)`,
+    String.raw`<span title="\(literal\)">text</span>`,
+    "``\\(literal\\) ` nested``",
+    String.raw`\\(escaped\\)`,
+  ]) {
+    const input = String.raw`\(X\) ` + protectedText + String.raw` \(Y\)`;
+    const expected = "$X$ " + protectedText + " $Y$";
+    assert.equal(normalizeDisplayMath(input), expected);
+    assert.equal(normalizeDisplayMath(expected), expected);
+  }
+});
+
+test("keeps reference definitions unchanged while rendering adjacent paragraphs", () => {
+  const input = "\\(X\\)\n\n[ref]: relative/\\(manual\\) \"title\"\n\n\\(Y\\)";
+  assert.equal(normalizeDisplayMath(input), "$X$\n\n[ref]: relative/\\(manual\\) \"title\"\n\n$Y$");
+});
+
+test("keeps nested display formulas and the following list item intact", () => {
+  const input = "- formula:\n  \\[\n  \\mathbb E[X]=\\int x p_X(x)\\,dx\n  \\]\n- next \\(Y\\) [source](https://example.com)";
+  const html = renderMarkdown(input);
+  assert.match(html, /class="katex-display"/);
+  assert.equal((html.match(/class="katex"/g) ?? []).length, 2);
+  assert.match(html, /next/);
+  assert.doesNotMatch(html, /katex-error/);
+});
+
 test("previews completed Mermaid diagrams by default", () => {
   const html = renderMarkdown("```mermaid\ngraph TD\n  A --> B\n```");
 

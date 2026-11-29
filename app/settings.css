@@ -17,7 +17,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--backdrop);
+  backdrop-filter: blur(2px);
 }
 
 .config-panel-surface {
@@ -41,8 +42,8 @@
   width: min(var(--config-panel-width), calc(100vw - 16px));
   height: min(var(--config-panel-height), calc(100dvh - 16px));
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18);
+  border-radius: var(--ui-radius-lg);
+  box-shadow: var(--ui-shadow-lg);
 }
 
 .config-panel-header {
@@ -53,11 +54,13 @@
   height: 50px;
   padding: 0 14px 0 18px;
   border-bottom: 1px solid var(--border);
+  background: var(--bg);
 }
 
 .config-panel-title {
   color: var(--text);
   font-size: 15px;
+  font-weight: 600;
 }
 
 .config-panel-subtitle {
@@ -78,19 +81,25 @@
   margin-left: auto;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--ui-radius-sm);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
   font-size: 20px;
   line-height: 1;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
-.config-close-button:hover,
+.config-close-button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
 .config-close-button:focus-visible {
   background: var(--bg-hover);
   color: var(--text);
-  outline: none;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .config-split-view {
@@ -241,7 +250,7 @@
 }
 
 .agents-feature-copy > .agents-feature-reload-notice {
-  color: #d97706;
+  color: var(--status-warning);
 }
 
 .agents-feature-actions {
@@ -262,14 +271,21 @@
 
 .agents-concurrency-control input {
   width: 52px;
-  height: 28px;
+  height: var(--control-height-sm);
   padding: 0 6px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--ui-radius-xs);
   background: var(--bg);
   color: var(--text);
   font: inherit;
   text-align: center;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.agents-concurrency-control input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
 }
 
 .config-sidebar-message {
@@ -279,7 +295,7 @@
 }
 
 .config-sidebar-message.is-error {
-  color: #ef4444;
+  color: var(--status-danger);
 }
 
 .config-sidebar-message.is-empty {
@@ -408,10 +424,10 @@
   justify-content: space-between;
   gap: 7px;
   width: 100%;
-  min-height: 28px;
-  padding: 0 8px;
+  min-height: var(--control-height-sm);
+  padding: 0 9px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--ui-radius-sm);
   outline: none;
   background: var(--bg-panel);
   color: var(--text);
@@ -419,6 +435,7 @@
   font: inherit;
   font-size: 12px;
   text-align: left;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .config-select-trigger > span {
@@ -433,16 +450,16 @@
   color: var(--text-dim);
 }
 
-.config-select-trigger:hover,
+.config-select-trigger:hover:not(:disabled),
 .config-select-trigger:focus-visible,
 .config-select:has(.config-select-menu) > .config-select-trigger {
-  border-color: var(--text-dim);
+  border-color: var(--border-strong);
   background: var(--bg-hover);
 }
 
 .config-select-trigger:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
 }
 
 .config-select-trigger:disabled {
@@ -457,9 +474,9 @@
   padding: 4px;
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--ui-radius-md);
   background: var(--bg-panel);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--ui-shadow-md);
 }
 
 .config-select-menu > button {
@@ -468,16 +485,17 @@
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  min-height: 28px;
-  padding: 5px 7px;
+  min-height: var(--control-height-sm);
+  padding: 5px 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--ui-radius-xs);
   background: transparent;
   color: var(--text);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
   text-align: left;
+  transition: background-color var(--transition-fast);
 }
 
 .config-select-menu > button:hover,
@@ -555,9 +573,9 @@
   background: var(--text-dim);
 }
 
-.connections-status-dot.is-connected { background: #22c55e; }
-.connections-status-dot.is-connecting { background: #eab308; }
-.connections-status-dot.is-error { background: #ef4444; }
+.connections-status-dot.is-connected { background: var(--status-success); }
+.connections-status-dot.is-connecting { background: var(--status-warning); }
+.connections-status-dot.is-error { background: var(--status-danger); }
 
 .connections-status {
   color: var(--text-dim);
@@ -565,8 +583,8 @@
   font-weight: 500;
 }
 
-.connections-status.is-connected { color: #22c55e; }
-.connections-status.is-error { color: #ef4444; }
+.connections-status.is-connected { color: var(--status-success); }
+.connections-status.is-error { color: var(--status-danger); }
 
 .connections-empty-state {
   display: flex;
@@ -619,6 +637,11 @@
 .config-detail > .connections-projects-section { margin-top: 20px; }
 .config-detail > .connections-advanced-toggle { margin-top: 16px; }
 .config-detail > .connections-advanced-panel { margin-top: 8px; }
+.connections-detail {
+  display: flex;
+  flex-direction: column;
+}
+
 .connections-detail > .config-footer {
   width: auto;
   margin: auto -20px -20px;
@@ -707,29 +730,32 @@
 .connections-custom-host input,
 .connections-form-grid input {
   min-width: 0;
-  height: 34px;
-  padding: 0 9px;
+  height: var(--control-height-md);
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--ui-radius-sm);
   outline: none;
   background: var(--bg);
   color: var(--text);
   font: inherit;
   font-size: 12px;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .connections-custom-host input:focus,
 .connections-form-grid input:focus {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 15%, transparent);
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
 }
 
 .connections-error {
-  padding: 9px 11px;
-  border: 1px solid color-mix(in srgb, #ef4444 40%, var(--border));
-  border-radius: 6px;
-  color: #ef4444;
+  padding: 9px 12px;
+  border: 1px solid var(--status-danger-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
   font-size: 11px;
+  line-height: 1.45;
 }
 
 .connections-projects-section {
@@ -781,8 +807,9 @@
 
 .connections-project-linked {
   flex: 0 0 auto;
-  color: #22c55e;
+  color: var(--status-success);
   font-size: 10px;
+  font-weight: 500;
 }
 
 .connections-advanced-panel {
@@ -833,16 +860,17 @@
 
 .config-scope-tag {
   flex-shrink: 0;
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: rgba(120, 120, 120, 0.12);
+  padding: 1px 6px;
+  border-radius: var(--ui-radius-xs);
+  background: var(--bg-hover);
   color: var(--text-dim);
   font-size: 10px;
+  font-weight: 500;
 }
 
 .config-scope-tag.is-project {
-  background: rgba(99, 102, 241, 0.12);
-  color: rgba(99, 102, 241, 0.8);
+  background: var(--accent-subtle);
+  color: var(--accent);
 }
 
 .config-trust-notice {
@@ -920,11 +948,11 @@
 }
 
 .skill-update-status.is-success {
-  color: #16a34a;
+  color: var(--status-success);
 }
 
 .skill-update-status.is-error {
-  color: #ef4444;
+  color: var(--status-danger);
 }
 
 .skill-description {
@@ -976,13 +1004,13 @@
   gap: 6px;
   border-width: 1px;
   border-style: solid;
-  border-radius: 5px;
+  border-radius: var(--ui-radius-sm);
   cursor: pointer;
   font-family: inherit;
   letter-spacing: 0;
   line-height: 1;
   white-space: nowrap;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .config-button-default {
@@ -1011,9 +1039,9 @@
 }
 
 .config-button-danger {
-  border-color: rgba(239, 68, 68, 0.35);
-  background: rgba(239, 68, 68, 0.06);
-  color: #ef4444;
+  border-color: var(--status-danger-border);
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
 }
 
 .config-button-ghost {
@@ -1029,14 +1057,14 @@
 
 .config-button-secondary:not(:disabled):hover,
 .config-button-ghost:not(:disabled):hover {
-  border-color: var(--border);
+  border-color: var(--border-strong);
   background: var(--bg-hover);
   color: var(--text);
 }
 
 .config-button-danger:not(:disabled):hover {
-  border-color: rgba(239, 68, 68, 0.5);
-  background: rgba(239, 68, 68, 0.12);
+  border-color: color-mix(in srgb, var(--status-danger) 55%, var(--border));
+  background: color-mix(in srgb, var(--status-danger) 14%, transparent);
 }
 
 .config-button:focus-visible {
@@ -1050,8 +1078,9 @@
 }
 
 .config-button-primary.is-success {
-  border-color: #16a34a;
-  background: #16a34a;
+  border-color: var(--status-success);
+  background: var(--status-success);
+  color: var(--accent-contrast);
   animation: saved-pop 0.45s ease;
 }
 
@@ -1191,7 +1220,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.38);
+  background: var(--backdrop);
+  backdrop-filter: blur(2px);
 }
 
 .settings-dialog-surface {
@@ -1203,9 +1233,9 @@
   max-height: calc(100dvh - 16px);
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--ui-radius-lg);
   background: var(--bg);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--ui-shadow-lg);
 }
 
 .settings-dialog-header {
@@ -1216,12 +1246,15 @@
   min-height: 50px;
   padding: 0 52px 0 18px;
   border-bottom: 1px solid var(--border);
+  background: var(--bg);
 }
 
 .settings-dialog-title {
   flex-shrink: 0;
   color: var(--text);
   font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
@@ -1234,6 +1267,11 @@
   margin-left: 22px;
   overflow-x: auto;
   overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.settings-section-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .settings-section-tab {
@@ -1242,7 +1280,7 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   width: auto;
   height: 100%;
   padding: 0 10px;
@@ -1252,9 +1290,9 @@
   color: var(--text-muted);
   cursor: pointer;
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 450;
   white-space: nowrap;
-  transition: color 0.15s ease;
+  transition: color var(--transition-fast);
 }
 
 .settings-section-tab::after {
@@ -1351,27 +1389,29 @@
 }
 
 .settings-general-title {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   color: var(--text);
   font-size: 18px;
   font-weight: 700;
+  letter-spacing: -0.015em;
 }
 
 .settings-general-flow {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .settings-general-section {
   display: grid;
   grid-template-columns: minmax(150px, 1fr) minmax(0, 2.4fr);
   align-items: start;
-  gap: 9px 24px;
+  gap: 10px 24px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 16px 18px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--ui-radius-md);
   background: var(--bg-panel);
+  box-shadow: var(--ui-shadow-sm);
 }
 
 .settings-general-section .settings-general-heading,
@@ -1419,7 +1459,7 @@
 .settings-theme-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
   width: 100%;
 }
 
@@ -1430,15 +1470,16 @@
   justify-content: center;
   gap: 7px;
   min-width: 0;
-  min-height: 37px;
-  padding: 0 6px;
+  min-height: 38px;
+  padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--ui-radius-sm);
   background: var(--bg);
   color: var(--text-muted);
   cursor: pointer;
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 450;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
 
 .settings-theme-option:has(input:checked) {
@@ -1449,7 +1490,9 @@
 }
 
 .settings-theme-option:not(:has(input:checked)):hover {
+  border-color: var(--border-strong);
   background: var(--bg-hover);
+  color: var(--text);
 }
 
 .settings-theme-option:has(input:focus-visible) {
@@ -1516,7 +1559,7 @@
 .settings-language-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 5px;
+  gap: 8px;
   width: 100%;
 }
 
@@ -1524,25 +1567,32 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 37px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--bg);
   color: var(--text);
   cursor: pointer;
   font-size: 12px;
   text-align: left;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .settings-language-option[aria-checked="true"] {
+  border-color: var(--accent);
   background: var(--bg-selected);
+  font-weight: 500;
 }
 
-.settings-language-option:not([aria-checked="true"]):hover,
-.settings-language-option:focus-visible {
+.settings-language-option:not([aria-checked="true"]):hover {
+  border-color: var(--border-strong);
   background: var(--bg-hover);
-  outline: none;
+}
+
+.settings-language-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .settings-language-radio {
@@ -1593,7 +1643,7 @@
 
 .settings-general-error {
   margin: 8px 0 0;
-  color: #ef4444;
+  color: var(--status-danger);
   font-size: 11px;
 }
 
@@ -1653,9 +1703,9 @@
 }
 
 @keyframes saved-pop {
-  0%   { transform: scale(1); box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.55); }
-  40%  { transform: scale(1.08); box-shadow: 0 0 0 6px rgba(74, 222, 128, 0.25); }
-  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
+  0%   { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-success) 50%, transparent); }
+  40%  { transform: scale(1.06); box-shadow: 0 0 0 6px color-mix(in srgb, var(--status-success) 22%, transparent); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
 }
 
 @keyframes saved-check-draw {
@@ -1859,14 +1909,15 @@
   width: min(420px, calc(100% - 32px));
   padding: 20px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--ui-radius-lg);
   background: var(--bg-panel);
   color: var(--text);
-  box-shadow: 0 16px 48px #0005;
+  box-shadow: var(--ui-shadow-lg);
 }
 
 .config-confirm-dialog::backdrop {
-  background: #0007;
+  background: var(--backdrop);
+  backdrop-filter: blur(2px);
 }
 
 .config-confirm-dialog h3 {
@@ -1880,11 +1931,12 @@
   margin: 0 0 12px;
   color: var(--text-muted);
   font-size: 13px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .config-confirm-dialog p.config-status-error {
-  color: var(--settings-error, #f87171);
+  color: var(--status-danger);
 }
 
 .config-confirm-actions {
@@ -1974,9 +2026,9 @@
   inset: calc(100% + 5px) 0 auto auto;
   padding: 5px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--ui-radius-md);
   background: var(--bg-panel);
-  box-shadow: 0 8px 20px #0003;
+  box-shadow: var(--ui-shadow-md);
 }
 
 .plugin-more-actions > button {
@@ -2012,5 +2064,301 @@
 
   .agents-feature-actions {
     justify-content: start;
+  }
+}
+
+/* Design-system shared form & feedback primitives */
+.config-input,
+.config-textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-sm);
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--ui-text-sm);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
+}
+
+.config-input {
+  height: var(--control-height-md);
+  padding: 0 10px;
+}
+
+.config-textarea {
+  min-height: 96px;
+  padding: 8px 10px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.config-input.is-mono,
+.config-textarea.is-mono {
+  font-family: var(--font-mono);
+}
+
+.config-input::placeholder,
+.config-textarea::placeholder {
+  color: var(--text-dim);
+}
+
+.config-input:hover:not(:disabled),
+.config-textarea:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.config-input:focus-visible,
+.config-textarea:focus-visible {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.config-input:disabled,
+.config-textarea:disabled {
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  cursor: default;
+}
+
+.config-status-error {
+  color: var(--status-danger);
+  font-size: var(--ui-text-xs);
+  line-height: 1.45;
+}
+
+.config-status-warning {
+  color: var(--status-warning);
+  font-size: var(--ui-text-xs);
+  line-height: 1.45;
+}
+
+.config-status-success {
+  color: var(--status-success);
+  font-size: var(--ui-text-xs);
+  line-height: 1.45;
+}
+
+.config-hint {
+  color: var(--text-dim);
+  font-size: var(--ui-text-xs);
+  line-height: 1.45;
+}
+
+.config-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: var(--ui-radius-xs);
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  font-size: var(--ui-text-2xs);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.config-badge.is-accent,
+.config-badge.is-project {
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.config-badge.is-success {
+  background: var(--status-success-bg);
+  color: var(--status-success);
+}
+
+.config-badge.is-warning {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+}
+
+.config-badge.is-danger {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+.config-banner {
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: var(--ui-text-xs);
+  line-height: 1.45;
+}
+
+.config-banner.is-danger {
+  border-color: var(--status-danger-border);
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+.config-banner.is-warning {
+  border-color: color-mix(in srgb, var(--status-warning) 35%, var(--border));
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+}
+
+.config-banner.is-success {
+  border-color: color-mix(in srgb, var(--status-success) 35%, var(--border));
+  background: var(--status-success-bg);
+  color: var(--status-success);
+}
+
+.config-segmented {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--bg-panel);
+}
+
+.config-segmented.is-full {
+  display: grid;
+  width: 100%;
+}
+
+.config-segmented-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 68px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ui-radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--ui-text-xs);
+  font-weight: 450;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.config-segmented-option:hover:not(:disabled):not([aria-pressed="true"]) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.config-segmented-option[aria-pressed="true"] {
+  background: var(--bg-selected);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.config-segmented-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.config-segmented-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.config-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+  font-size: var(--ui-text-sm);
+  cursor: pointer;
+}
+
+.config-check-label.is-disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+
+.config-card {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-md);
+  background: var(--bg-panel);
+}
+
+.config-divider {
+  height: 1px;
+  border: 0;
+  margin: 0;
+  background: var(--border-subtle);
+}
+
+.config-example-button {
+  width: 100%;
+  min-height: 30px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--ui-text-xs);
+  text-align: left;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.config-example-button:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.config-example-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.settings-about code {
+  padding: 2px 6px;
+  border-radius: var(--ui-radius-xs);
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+  color: var(--text);
+  font-size: var(--ui-text-xs);
+}
+
+.settings-section-tab:not(:disabled):hover::before {
+  content: "";
+  position: absolute;
+  inset: 9px 2px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--bg-hover);
+  z-index: -1;
+}
+
+.settings-section-tab {
+  z-index: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .config-button,
+  .config-switch,
+  .config-switch-knob,
+  .config-sidebar-item,
+  .config-select-trigger,
+  .config-input,
+  .config-textarea,
+  .settings-section-tab,
+  .settings-section-tab::after,
+  .settings-theme-option,
+  .settings-language-option {
+    transition: none;
+  }
+
+  .config-button-primary.is-success,
+  .config-button-success-icon {
+    animation: none;
   }
 }

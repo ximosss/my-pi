@@ -7,16 +7,14 @@ import type { SandboxMode, SandboxPolicy, SandboxProjectSettings } from "./types
 
 const MODE_SET = new Set<string>(SANDBOX_MODES);
 
-// Missing settings belong to legacy Projects and must preserve their historical
-// host-execution behavior. Newly registered Projects use the safer default
-// below when a sandbox backend is available.
+// Projects default to host execution unless Sandbox is explicitly enabled.
 export const DEFAULT_SANDBOX_SETTINGS: SandboxProjectSettings = {
   mode: "off",
   network: false,
 };
 
 export const NEW_PROJECT_SANDBOX_SETTINGS: SandboxProjectSettings = {
-  mode: "workspace-write",
+  mode: "off",
   network: false,
 };
 

@@ -33,7 +33,7 @@ import {
   type SubagentRunInfo,
 } from "./subagents";
 import type { SessionEntry } from "./types";
-import { buildSubagentPromptPlan } from "./subagent-prompt";
+import { buildSubagentPromptPlan, replaceLeadingSystemPrompt } from "./subagent-prompt";
 import { appendSubagentInputFiles, loadSubagentInputFiles } from "./subagent-input";
 import { projectTrustReloadOptions } from "./project-trust";
 import { resolveShellTools } from "./powershell-settings";
@@ -383,10 +383,7 @@ export function createSubagentController(
               ? {
                   preflightResult: (success: boolean) => {
                     if (success && inner.agent.state) {
-                      const [leading, ...messages] = inner.agent.state.messages;
-                      if (leading?.role === "system") {
-                        inner.agent.state.messages = [{ ...leading, content: profile.systemPrompt, sections: undefined }, ...messages];
-                      }
+                      inner.agent.state.messages = replaceLeadingSystemPrompt(inner.agent.state.messages, profile.systemPrompt);
                     }
                   },
                 }

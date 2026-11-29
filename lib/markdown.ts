@@ -87,8 +87,9 @@ export function normalizeDisplayMath(markdown: string): string {
     if (!inlineCodeMarkerSize) line = rewriteEscapedInlineCodeBackticks(line);
 
     if (inlineCodeMarkerSize || line.includes("`")) {
-      inlineCodeMarkerSize = updateInlineCodeMarker(line, inlineCodeMarkerSize);
-      normalized.push(line);
+      const inline = normalizeInlineLatexMath(line, inlineCodeMarkerSize);
+      inlineCodeMarkerSize = inline.codeMarkerSize;
+      normalized.push(inline.text);
       continue;
     }
 
@@ -217,7 +218,7 @@ export function normalizeDisplayMath(markdown: string): string {
       }
     }
 
-    normalized.push(normalizeInlineLatexMath(line));
+    normalized.push(normalizeInlineLatexMath(line).text);
   }
 
   return normalized.join(lineBreak);
@@ -314,39 +315,78 @@ function findBracketDisplayClose(lines: string[], startIndex: number): number {
   return -1;
 }
 
-function updateInlineCodeMarker(line: string, initialMarkerSize: number): number {
-  let markerSize = initialMarkerSize;
-  for (let cursor = 0; cursor < line.length;) {
-    if (line[cursor] !== "`") {
-      cursor++;
-      continue;
-    }
+// Protect syntax spans, not whole lines: a citation or code sample must not
+// disable formulas in the surrounding prose. Carry code delimiters across lines.
+function normalizeInlineLatexMath(
+  line: string,
+  initialMarkerSize = 0,
+): { text: string; codeMarkerSize: number } {
+  if (!initialMarkerSize && /^\s{0,3}\[[^\]]+\]:/.test(line)) {
+    return { text: line, codeMarkerSize: 0 };
+  }
 
+  let text = "";
+  let codeMarkerSize = initialMarkerSize;
+  for (let cursor = 0; cursor < line.length;) {
     let end = cursor + 1;
-    while (line[end] === "`") end++;
-    const runSize = end - cursor;
-    if (markerSize === 0) markerSize = runSize;
-    else if (runSize === markerSize) markerSize = 0;
+    if (line[cursor] === "`") {
+      while (line[end] === "`") end++;
+      const size = end - cursor;
+      if (!codeMarkerSize) codeMarkerSize = size;
+      else if (size === codeMarkerSize) codeMarkerSize = 0;
+    } else if (!codeMarkerSize) {
+      const rest = line.slice(cursor);
+      // Consume destinations (including nested parentheses and quoted titles)
+      // as one span. Link labels remain prose and can contain formulas.
+      const destination = rest.match(/^]\s*\(/);
+      const literal = rest.match(/^(?:https?:|file:|mailto:|[A-Za-z]:\\)[^\s<>]*/i);
+      const html = rest.match(/^(?:<!--[\s\S]*?-->|<\/?[A-Za-z](?:"[^"]*"|'[^']*'|[^'">])*?>)/);
+      if (destination) {
+        end = findInlineLinkEnd(line, cursor + destination[0].length);
+      } else if (literal && (cursor === 0 || !/\w/.test(line[cursor - 1]))) {
+        end = cursor + literal[0].length;
+      } else if (html) {
+        end = cursor + html[0].length;
+      } else if (line[cursor] === "\\") {
+        const math = rest.match(/^\\\(([^`\r\n$]+?)(?<!\\)\\\)/);
+        if (math && math[1].trim()) {
+          text += `$${math[1]}$`;
+          cursor += math[0].length;
+          continue;
+        }
+        // Markdown escapes are pairs; do not recognize the second backslash
+        // of an escaped delimiter or an escaped backtick as a new opener.
+        end = Math.min(cursor + 2, line.length);
+      }
+    }
+    text += line.slice(cursor, end);
     cursor = end;
   }
-  return markerSize;
+  return { text, codeMarkerSize };
 }
 
-function normalizeInlineLatexMath(line: string): string {
-  if (
-    /^\s{0,3}\[[^\]]+\]:/.test(line) ||
-    /]\s*\(/.test(line) ||
-    /<(?:!--|\/?[A-Za-z][^>]*>)/.test(line) ||
-    /\b(?:https?|file|mailto):/i.test(line) ||
-    /\b[A-Za-z]:\\/.test(line)
-  ) {
-    return line;
+function findInlineLinkEnd(line: string, start: number): number {
+  let depth = 1;
+  let inAngleDestination = /^\s*</.test(line.slice(start));
+  let quote = "";
+  for (let cursor = start; cursor < line.length; cursor++) {
+    const char = line[cursor];
+    if (char === "\\") {
+      cursor++;
+    } else if (inAngleDestination) {
+      if (char === ">") inAngleDestination = false;
+    } else if (quote) {
+      if (char === quote) quote = "";
+    } else if ((char === '"' || char === "'") && /\s/.test(line[cursor - 1])) {
+      quote = char;
+    } else if (char === "(") {
+      depth++;
+    } else if (char === ")" && --depth === 0) {
+      return cursor + 1;
+    }
   }
-
-  return line.replace(
-    /(?<!\\)\\\(([^`\r\n$]+?)(?<!\\)\\\)/g,
-    (match, math: string) => (math.trim() ? `$${math}$` : match),
-  );
+  // An incomplete/streaming destination is still protected until the next line.
+  return line.length;
 }
 
 function isLikelyMathExpression(value: string): boolean {
