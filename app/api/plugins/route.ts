@@ -47,10 +47,14 @@ function getPackageSource(entry: PackageSource): string {
 function isDisabledPackage(entry: PackageSource): boolean {
   if (typeof entry === "string") return false;
   return (
-    Array.isArray(entry.extensions) && entry.extensions.length === 0 &&
-    Array.isArray(entry.skills) && entry.skills.length === 0 &&
-    Array.isArray(entry.prompts) && entry.prompts.length === 0 &&
-    Array.isArray(entry.themes) && entry.themes.length === 0
+    Array.isArray(entry.extensions) &&
+    entry.extensions.length === 0 &&
+    Array.isArray(entry.skills) &&
+    entry.skills.length === 0 &&
+    Array.isArray(entry.prompts) &&
+    entry.prompts.length === 0 &&
+    Array.isArray(entry.themes) &&
+    entry.themes.length === 0
   );
 }
 
@@ -71,9 +75,10 @@ function setPackageDisabled(
   scope: PluginScope,
   disabled: boolean,
 ): boolean {
-  const current = scope === "project"
-    ? settingsManager.getProjectSettings().packages ?? []
-    : settingsManager.getGlobalSettings().packages ?? [];
+  const current =
+    scope === "project"
+      ? (settingsManager.getProjectSettings().packages ?? [])
+      : (settingsManager.getGlobalSettings().packages ?? []);
   let changed = false;
   const next = current.map((entry): PackageSource => {
     if (getPackageSource(entry) !== source) return entry;
@@ -90,6 +95,22 @@ function setPackageDisabled(
     return getPackageSource(entry);
   });
   if (!changed) return false;
+  if (scope === "project") settingsManager.setProjectPackages(next);
+  else settingsManager.setPackages(next);
+  return true;
+}
+
+function removeConfiguredPackage(
+  settingsManager: SettingsManager,
+  source: string,
+  scope: PluginScope,
+): boolean {
+  const current =
+    scope === "project"
+      ? (settingsManager.getProjectSettings().packages ?? [])
+      : (settingsManager.getGlobalSettings().packages ?? []);
+  const next = current.filter((entry) => getPackageSource(entry) !== source);
+  if (next.length === current.length) return false;
   if (scope === "project") settingsManager.setProjectPackages(next);
   else settingsManager.setPackages(next);
   return true;
@@ -181,13 +202,14 @@ function collectResource(
   addCount(totals, kind);
   countsByPackage.set(key, counts);
   const resources = resourcesByPackage.get(key) ?? [];
-  const resourceKind = kind === "extensions"
-    ? "extension"
-    : kind === "skills"
-      ? "skill"
-      : kind === "prompts"
-        ? "prompt"
-        : "theme";
+  const resourceKind =
+    kind === "extensions"
+      ? "extension"
+      : kind === "skills"
+        ? "skill"
+        : kind === "prompts"
+          ? "prompt"
+          : "theme";
   resources.push(toResourceInfo(resource, resourceKind));
   resourcesByPackage.set(key, resources);
 }
@@ -201,10 +223,14 @@ function collectResources(paths: ResolvedPaths): {
   const countsByPackage = new Map<string, PluginResourceCounts>();
   const resourcesByPackage = new Map<string, PluginResourceInfo[]>();
   const totals = emptyCounts();
-  for (const resource of paths.extensions) collectResource(resource, "extensions", countsByPackage, resourcesByPackage, totals);
-  for (const resource of paths.skills) collectResource(resource, "skills", countsByPackage, resourcesByPackage, totals);
-  for (const resource of paths.prompts) collectResource(resource, "prompts", countsByPackage, resourcesByPackage, totals);
-  for (const resource of paths.themes) collectResource(resource, "themes", countsByPackage, resourcesByPackage, totals);
+  for (const resource of paths.extensions)
+    collectResource(resource, "extensions", countsByPackage, resourcesByPackage, totals);
+  for (const resource of paths.skills)
+    collectResource(resource, "skills", countsByPackage, resourcesByPackage, totals);
+  for (const resource of paths.prompts)
+    collectResource(resource, "prompts", countsByPackage, resourcesByPackage, totals);
+  for (const resource of paths.themes)
+    collectResource(resource, "themes", countsByPackage, resourcesByPackage, totals);
   const standaloneExtensions = paths.extensions
     .filter((resource) => resource.metadata.origin === "top-level")
     .map((resource): PluginStandaloneExtensionInfo => ({
@@ -245,7 +271,8 @@ async function readPlugins(cwd: string): Promise<PluginsResponse> {
       });
       return "skip";
     });
-    ({ countsByPackage, resourcesByPackage, standaloneExtensions, totals } = collectResources(resolved));
+    ({ countsByPackage, resourcesByPackage, standaloneExtensions, totals } =
+      collectResources(resolved));
   } catch (error) {
     diagnostics.push({
       type: "error",
@@ -280,7 +307,13 @@ async function readPlugins(cwd: string): Promise<PluginsResponse> {
       configuredVersion: getConfiguredVersion(pkg.source),
       counts,
       resources,
-      status: disabled ? "disabled" : resourceCount > 0 ? "loaded" : pkg.installedPath ? "installed" : "missing",
+      status: disabled
+        ? "disabled"
+        : resourceCount > 0
+          ? "loaded"
+          : pkg.installedPath
+            ? "installed"
+            : "missing",
     } satisfies PluginPackageInfo;
   });
 
@@ -323,7 +356,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = await req.json() as {
+    const body = (await req.json()) as {
       action?: PluginAction;
       source?: string;
       scope?: PluginScope;
@@ -359,11 +392,20 @@ export async function POST(req: Request) {
     if (body.action === "install") {
       if (!source) return NextResponse.json({ error: "source required" }, { status: 400 });
       await packageManager.installAndPersist(source, { local });
+      await settingsManager.flush();
     } else if (body.action === "remove") {
       if (!source) return NextResponse.json({ error: "source required" }, { status: 400 });
-      await packageManager.removeAndPersist(source, { local });
+      const removed = await packageManager.removeAndPersist(source, { local });
+      if (!removed) {
+        removeConfiguredPackage(settingsManager, source, scope);
+      }
+      await settingsManager.flush();
     } else if (body.action === "update") {
-      if (!source && !projectTrust.trusted && packageManager.listConfiguredPackages().some((pkg) => pkg.scope === "project")) {
+      if (
+        !source &&
+        !projectTrust.trusted &&
+        packageManager.listConfiguredPackages().some((pkg) => pkg.scope === "project")
+      ) {
         return NextResponse.json(
           { error: "Project resources must be trusted before updating project plugins" },
           { status: 403 },
@@ -384,6 +426,9 @@ export async function POST(req: Request) {
 
     return NextResponse.json(await readPlugins(body.cwd));
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : String(error) },
+      { status: 500 },
+    );
   }
 }

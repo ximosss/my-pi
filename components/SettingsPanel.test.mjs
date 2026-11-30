@@ -163,8 +163,9 @@ test("uses top navigation on desktop and one compact section picker on mobile", 
     /\.settings-section-tab \{[\s\S]*?flex: 0 0 auto;[\s\S]*?width: auto;[\s\S]*?padding: 0 10px/,
   );
   assert.match(cssSource, /\.settings-section-icon \{[\s\S]*?flex-shrink: 0/);
-  assert.match(cssSource, /\.settings-section-tab::after \{[\s\S]*?width: 24px/);
-  assert.match(cssSource, /\.settings-section-tab\[aria-current="page"\]::after/);
+  assert.doesNotMatch(cssSource, /\.settings-section-tab\[aria-current="page"\]::after/);
+  assert.doesNotMatch(cssSource, /\.config-sidebar-item\[aria-current="page"\]::before/);
+  assert.doesNotMatch(cssSource, /box-shadow: 0 0 0 1px var\(--accent\)/);
   assert.match(cssSource, /\.settings-section-tab:focus-visible:not\(\[aria-current="page"\]\)/);
   assert.match(
     cssSource,
