@@ -56,11 +56,17 @@ test("opens one settings panel from the header and session Skills action", () =>
 });
 
 test("keeps every requested configuration surface inside the settings panel", () => {
-  for (const section of ["general", "models", "skills", "agents", "plugins"]) {
+  for (const section of ["general", "models", "tools", "skills", "agents", "plugins"]) {
     assert.match(panelSource, new RegExp(`id: "${section}"`));
   }
-  for (const component of ["ModelsConfig", "SkillsConfig", "AgentsConfig", "PluginsConfig"]) {
-    assert.match(panelSource, new RegExp(`<${component} embedded`));
+  for (const component of [
+    "ModelsConfig",
+    "ToolsConfig",
+    "SkillsConfig",
+    "AgentsConfig",
+    "PluginsConfig",
+  ]) {
+    assert.match(panelSource, new RegExp(`<${component}\\s+embedded`));
   }
 });
 
@@ -193,9 +199,12 @@ test("labels agent profiles as sub-agents", () => {
 });
 
 test("shares modern line icons across Settings and the project sidebar", () => {
-  assert.match(panelSource, /general: "settings", connections: "server", models: "model"/);
-  assert.match(panelSource, /skills: "skill", agents: "agent", plugins: "plugin"/);
-  assert.match(panelSource, /return <UiIcon name=\{icons\[section\]\}/);
+  assert.match(panelSource, /general: "settings",\s*connections: "server",\s*models: "model"/);
+  assert.match(
+    panelSource,
+    /tools: "tool",\s*skills: "skill",\s*agents: "agent",\s*plugins: "plugin"/,
+  );
+  assert.match(panelSource, /return\s*\(?\s*<UiIcon\s+name=\{icons\[section\]\}/);
   assert.match(sidebarSource, /<UiIcon\s+name=\{project\.remote \? "server" : "folder"\}/);
   assert.match(sidebarSource, /<UiIcon name="agent"/);
 });

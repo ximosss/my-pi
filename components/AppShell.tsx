@@ -70,7 +70,7 @@ import type { ProjectTrustStatus } from "@/lib/api-types";
 import type { ChatInputHandle } from "./ChatInput";
 import type { SessionStatsInfo } from "@/lib/pi-types";
 import type { FileViewerState } from "@/lib/file-viewer-state";
-import type { ToolEntry } from "@/lib/tool-presets";
+import type { ToolEntry } from "@/lib/tool-types";
 import { getSessionFamily } from "@/lib/session-family";
 import { getLastSettingsSection, type SettingsSection } from "@/lib/settings-navigation";
 
@@ -316,6 +316,9 @@ export function AppShell() {
   const [systemTools, setSystemTools] = useState<ToolEntry[] | null>(null);
   const [systemInfoLoading, setSystemInfoLoading] = useState(false);
   const systemInfoLoaderRef = useRef<(() => Promise<void>) | null>(null);
+  const systemToolsUpdaterRef = useRef<((toolNames: string[] | null) => Promise<void>) | null>(
+    null,
+  );
   const systemInfoLoadIdRef = useRef(0);
 
   const handleSystemPromptChange = useCallback((prompt: string | null) => {
@@ -331,6 +334,17 @@ export function AppShell() {
     systemInfoLoadIdRef.current += 1;
     systemInfoLoaderRef.current = loader;
     setSystemInfoLoading(false);
+  }, []);
+
+  const handleSystemToolsUpdaterChange = useCallback(
+    (updater: ((toolNames: string[] | null) => Promise<void>) | null) => {
+      systemToolsUpdaterRef.current = updater;
+    },
+    [],
+  );
+
+  const handleTopPanelToolsChange = useCallback(async (toolNames: string[] | null) => {
+    await systemToolsUpdaterRef.current?.(toolNames);
   }, []);
 
   // Session stats (tokens + cost) — populated by ChatWindow, displayed in top bar
@@ -2126,6 +2140,15 @@ export function AppShell() {
                     <ToolDefinitionsPanel
                       loading={systemInfoLoading}
                       tools={systemTools}
+                      disabled={Boolean(
+                        (selectedSession && runningSessionIds.has(selectedSession.id)) ||
+                        selectedSession?.relation?.kind === "subagent",
+                      )}
+                      onToolsChange={
+                        selectedSession?.relation?.kind === "subagent"
+                          ? undefined
+                          : handleTopPanelToolsChange
+                      }
                       translate={translate}
                     />
                   )}
@@ -2621,6 +2644,7 @@ export function AppShell() {
                 onSystemPromptChange={handleSystemPromptChange}
                 onSystemToolsChange={handleSystemToolsChange}
                 onSystemInfoLoaderChange={handleSystemInfoLoaderChange}
+                onSystemToolsUpdaterChange={handleSystemToolsUpdaterChange}
                 onSessionStatsChange={handleSessionStatsChange}
                 onSessionStatsPanelOpen={openSessionStatsPanel}
                 onContextUsageChange={handleContextUsageChange}

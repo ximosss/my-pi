@@ -5,11 +5,19 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { writePrivateFileAtomicSync } from "../atomic-file";
 import { getProject, isProjectId } from "../projects";
-import { isToolPreset } from "../tool-presets";
+import { validateSessionToolSelection } from "../session-tool-selection";
 import { nextScheduledAt, validateScheduleTiming } from "./recurrence";
 import type { ScheduleRun, ScheduledTask, ScheduledTaskInput, SchedulerState } from "./types";
 
-const THINKING_LEVELS = new Set<ThinkingLevel>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+const THINKING_LEVELS = new Set<ThinkingLevel>([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
 const MAX_RUNS = 500;
 
 export function schedulerStatePath(agentDir = getAgentDir()): string {
@@ -43,7 +51,10 @@ function requiredText(value: unknown, label: string, max: number): string {
   return text;
 }
 
-function normalizeInput(input: ScheduledTaskInput, existing?: ScheduledTask): Omit<ScheduledTask, "id" | "createdAt" | "updatedAt" | "nextRunAt"> {
+function normalizeInput(
+  input: ScheduledTaskInput,
+  existing?: ScheduledTask,
+): Omit<ScheduledTask, "id" | "createdAt" | "updatedAt" | "nextRunAt"> {
   const name = requiredText(input.name, "Name", 120);
   const prompt = requiredText(input.prompt, "Prompt", 100_000);
   if (!isProjectId(input.projectId)) throw new Error("Invalid project");
@@ -55,7 +66,8 @@ function normalizeInput(input: ScheduledTaskInput, existing?: ScheduledTask): Om
   const targets = input.targets.map((target, index) => {
     const provider = requiredText(target?.provider, `Model ${index + 1} provider`, 120);
     const modelId = requiredText(target?.modelId, `Model ${index + 1}`, 240);
-    if (!THINKING_LEVELS.has(target?.thinkingLevel)) throw new Error(`Invalid reasoning level for model ${index + 1}`);
+    if (!THINKING_LEVELS.has(target?.thinkingLevel))
+      throw new Error(`Invalid reasoning level for model ${index + 1}`);
     return {
       id: typeof target.id === "string" && target.id ? target.id : randomUUID(),
       provider,
@@ -63,38 +75,62 @@ function normalizeInput(input: ScheduledTaskInput, existing?: ScheduledTask): Om
       thinkingLevel: target.thinkingLevel,
     };
   });
-  const unique = new Set(targets.map((target) => `${target.provider}\0${target.modelId}\0${target.thinkingLevel}`));
+  const unique = new Set(
+    targets.map((target) => `${target.provider}\0${target.modelId}\0${target.thinkingLevel}`),
+  );
   if (unique.size !== targets.length) throw new Error("Duplicate model configuration");
   const timing = validateScheduleTiming(input.timing);
-  const toolPreset = input.toolPreset ?? existing?.toolPreset ?? "read-only";
-  if (!isToolPreset(toolPreset)) throw new Error("Invalid tool preset");
+  let toolNames: string[] | undefined;
+  if (input.toolNames === null) {
+    toolNames = undefined;
+  } else if (input.toolNames !== undefined) {
+    toolNames = validateSessionToolSelection(input.toolNames);
+  } else {
+    toolNames = existing?.toolNames;
+  }
   const status = input.status ?? existing?.status ?? "active";
   if (status !== "active" && status !== "paused") throw new Error("Invalid task status");
-  return { name, prompt, projectId: project.id, cwd: project.primaryRoot, targets, timing, toolPreset, status };
+  return {
+    name,
+    prompt,
+    projectId: project.id,
+    cwd: project.primaryRoot,
+    targets,
+    timing,
+    ...(toolNames !== undefined ? { toolNames } : {}),
+    status,
+  };
 }
 
 export function listScheduledTasks(path = schedulerStatePath()): ScheduledTask[] {
   return readState(path).tasks;
 }
 
-export function getScheduledTask(id: string, path = schedulerStatePath()): ScheduledTask | undefined {
+export function getScheduledTask(
+  id: string,
+  path = schedulerStatePath(),
+): ScheduledTask | undefined {
   return readState(path).tasks.find((task) => task.id === id);
 }
 
 export function listScheduleRuns(taskId?: string, path = schedulerStatePath()): ScheduleRun[] {
-  return readState(path).runs
-    .filter((run) => !taskId || run.taskId === taskId)
+  return readState(path)
+    .runs.filter((run) => !taskId || run.taskId === taskId)
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 }
 
-export function createScheduledTask(input: ScheduledTaskInput, path = schedulerStatePath()): ScheduledTask {
+export function createScheduledTask(
+  input: ScheduledTaskInput,
+  path = schedulerStatePath(),
+): ScheduledTask {
   const state = readState(path);
   const now = new Date();
   const normalized = normalizeInput(input);
   const task: ScheduledTask = {
     ...normalized,
     id: randomUUID(),
-    nextRunAt: normalized.status === "active" ? nextScheduledAt(normalized.timing, now).toISOString() : null,
+    nextRunAt:
+      normalized.status === "active" ? nextScheduledAt(normalized.timing, now).toISOString() : null,
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
   };
@@ -103,7 +139,11 @@ export function createScheduledTask(input: ScheduledTaskInput, path = schedulerS
   return task;
 }
 
-export function updateScheduledTask(id: string, input: ScheduledTaskInput, path = schedulerStatePath()): ScheduledTask | null {
+export function updateScheduledTask(
+  id: string,
+  input: ScheduledTaskInput,
+  path = schedulerStatePath(),
+): ScheduledTask | null {
   const state = readState(path);
   const index = state.tasks.findIndex((task) => task.id === id);
   if (index < 0) return null;
@@ -113,20 +153,28 @@ export function updateScheduledTask(id: string, input: ScheduledTaskInput, path 
   const task: ScheduledTask = {
     ...current,
     ...normalized,
-    nextRunAt: normalized.status === "active" ? nextScheduledAt(normalized.timing, now).toISOString() : null,
+    ...(normalized.toolNames === undefined ? { toolNames: undefined } : {}),
+    nextRunAt:
+      normalized.status === "active" ? nextScheduledAt(normalized.timing, now).toISOString() : null,
     updatedAt: now.toISOString(),
   };
+  if (task.toolNames === undefined) delete task.toolNames;
   state.tasks[index] = task;
   writeState(state, path);
   return task;
 }
 
-export function setScheduledTaskStatus(id: string, status: "active" | "paused", path = schedulerStatePath()): ScheduledTask | null {
+export function setScheduledTaskStatus(
+  id: string,
+  status: "active" | "paused",
+  path = schedulerStatePath(),
+): ScheduledTask | null {
   const state = readState(path);
   const task = state.tasks.find((entry) => entry.id === id);
   if (!task) return null;
   task.status = status;
-  task.nextRunAt = status === "active" ? nextScheduledAt(task.timing, new Date()).toISOString() : null;
+  task.nextRunAt =
+    status === "active" ? nextScheduledAt(task.timing, new Date()).toISOString() : null;
   task.updatedAt = new Date().toISOString();
   writeState(state, path);
   return task;
@@ -142,7 +190,11 @@ export function deleteScheduledTask(id: string, path = schedulerStatePath()): bo
 }
 
 /** Claim an occurrence and advance nextRunAt before any model is started. */
-export function claimScheduleOccurrence(taskId: string, scheduledFor: string, path = schedulerStatePath()): { task: ScheduledTask; runs: ScheduleRun[] } | null {
+export function claimScheduleOccurrence(
+  taskId: string,
+  scheduledFor: string,
+  path = schedulerStatePath(),
+): { task: ScheduledTask; runs: ScheduleRun[] } | null {
   const state = readState(path);
   const task = state.tasks.find((entry) => entry.id === taskId);
   if (!task) return null;
@@ -150,9 +202,16 @@ export function claimScheduleOccurrence(taskId: string, scheduledFor: string, pa
   if (state.runs.some((run) => run.occurrenceId === occurrenceId)) return null;
   const startedAt = new Date().toISOString();
   const runs = task.targets.map<ScheduleRun>((target) => ({
-    id: randomUUID(), taskId: task.id, occurrenceId, targetId: target.id,
-    provider: target.provider, modelId: target.modelId, thinkingLevel: target.thinkingLevel,
-    scheduledFor, startedAt, status: "running",
+    id: randomUUID(),
+    taskId: task.id,
+    occurrenceId,
+    targetId: target.id,
+    provider: target.provider,
+    modelId: target.modelId,
+    thinkingLevel: target.thinkingLevel,
+    scheduledFor,
+    startedAt,
+    status: "running",
   }));
   state.runs.push(...runs);
   if (task.status === "active") {
@@ -164,7 +223,11 @@ export function claimScheduleOccurrence(taskId: string, scheduledFor: string, pa
   return { task: structuredClone(task), runs };
 }
 
-export function updateScheduleRun(id: string, patch: Partial<Pick<ScheduleRun, "status" | "sessionId" | "output" | "error" | "finishedAt">>, path = schedulerStatePath()): void {
+export function updateScheduleRun(
+  id: string,
+  patch: Partial<Pick<ScheduleRun, "status" | "sessionId" | "output" | "error" | "finishedAt">>,
+  path = schedulerStatePath(),
+): void {
   const state = readState(path);
   const run = state.runs.find((entry) => entry.id === id);
   if (!run) return;

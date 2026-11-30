@@ -1,5 +1,6 @@
 import type { ResourceDiagnostic } from "@earendil-works/pi-coding-agent";
 import type { SubagentProfile } from "./subagents";
+import type { ToolPolicyState, ToolSourceInfo } from "./tool-types";
 
 export interface SubagentProfilesResponse {
   profiles: SubagentProfile[];
@@ -35,11 +36,7 @@ export interface SkillInstallInfo {
   canCheckForUpdates: boolean;
 }
 
-export type SkillUpdateState =
-  | "up-to-date"
-  | "update-available"
-  | "unsupported"
-  | "error";
+export type SkillUpdateState = "up-to-date" | "update-available" | "unsupported" | "error";
 
 export interface SkillUpdateResult {
   package: string;
@@ -71,6 +68,27 @@ export interface SkillInfo {
 export interface SkillsResponse {
   projectRoot?: string;
   skills: SkillInfo[];
+  diagnostics: ResourceDiagnostic[];
+  projectResourcesLoaded: boolean;
+}
+
+export interface ToolCatalogEntry {
+  name: string;
+  description: string;
+  parameters?: Record<string, unknown>;
+  promptGuidelines?: string[];
+  sourceInfo?: ToolSourceInfo;
+  sourceGroup: string;
+  sourceGroupId: string;
+  isBuiltIn: boolean;
+  schemaChars: number;
+  policy: ToolPolicyState;
+}
+
+export interface ToolsResponse {
+  projectRoot: string;
+  defaultPluginEnabled: boolean;
+  tools: ToolCatalogEntry[];
   diagnostics: ResourceDiagnostic[];
   projectResourcesLoaded: boolean;
 }
@@ -121,11 +139,7 @@ export interface PluginStandaloneExtensionInfo extends PluginResourceInfo {
   enabled: boolean;
 }
 
-export type PluginUpdateState =
-  | "update-available"
-  | "up-to-date"
-  | "unsupported"
-  | "error";
+export type PluginUpdateState = "update-available" | "up-to-date" | "unsupported" | "error";
 
 export interface PluginUpdateResult {
   source: string;

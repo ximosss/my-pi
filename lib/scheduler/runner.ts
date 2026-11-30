@@ -1,6 +1,5 @@
 import { invalidateSessionListCache } from "../session-reader";
 import { startRpcSession } from "../rpc-manager";
-import { getToolNamesForPreset } from "../tool-presets";
 import { buildScheduleHistoryContext, MAX_STORED_OUTPUT_CHARS } from "./history";
 import { listScheduleRuns, updateScheduleRun } from "./store";
 import type { ScheduleRun, ScheduledTask } from "./types";
@@ -10,7 +9,11 @@ export const SCHEDULE_RUN_ENTRY_TYPE = "pi-web:schedule-run";
 export async function launchScheduledTarget(task: ScheduledTask, run: ScheduleRun): Promise<void> {
   const target = task.targets.find((entry) => entry.id === run.targetId);
   if (!target) {
-    updateScheduleRun(run.id, { status: "failed", finishedAt: new Date().toISOString(), error: "Scheduled model no longer exists" });
+    updateScheduleRun(run.id, {
+      status: "failed",
+      finishedAt: new Date().toISOString(),
+      error: "Scheduled model no longer exists",
+    });
     return;
   }
 
@@ -19,7 +22,7 @@ export async function launchScheduledTarget(task: ScheduledTask, run: ScheduleRu
       projectId: task.projectId,
       initialModel: { provider: target.provider, modelId: target.modelId },
       thinkingLevel: target.thinkingLevel,
-      toolNames: getToolNamesForPreset(task.toolPreset),
+      ...(task.toolNames !== undefined ? { toolNames: task.toolNames } : {}),
     });
     const session = started.session;
     session.inner.sessionManager.appendCustomEntry(SCHEDULE_RUN_ENTRY_TYPE, {
@@ -41,11 +44,14 @@ export async function launchScheduledTarget(task: ScheduledTask, run: ScheduleRu
 
     const history = buildScheduleHistoryContext(listScheduleRuns(task.id));
     if (history) {
-      await session.inner.sendCustomMessage({
-        customType: "pi-web:schedule-history",
-        content: history,
-        display: false,
-      }, { triggerTurn: false });
+      await session.inner.sendCustomMessage(
+        {
+          customType: "pi-web:schedule-history",
+          content: history,
+          display: false,
+        },
+        { triggerTurn: false },
+      );
     }
 
     let settled = false;
@@ -65,7 +71,11 @@ export async function launchScheduledTarget(task: ScheduledTask, run: ScheduleRu
       invalidateSessionListCache();
     };
     const unsubscribe = session.onEvent((event) => {
-      if (event.type === "prompt_error") finish("failed", typeof event.errorMessage === "string" ? event.errorMessage : "Scheduled run failed");
+      if (event.type === "prompt_error")
+        finish(
+          "failed",
+          typeof event.errorMessage === "string" ? event.errorMessage : "Scheduled run failed",
+        );
       else if (event.type === "agent_settled" || event.type === "prompt_done") finish("completed");
     });
 

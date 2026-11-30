@@ -1,5 +1,4 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { ToolPreset } from "../tool-presets";
 
 export type ScheduleStatus = "active" | "paused";
 export type ScheduleKind = "daily" | "weekly";
@@ -28,7 +27,8 @@ export interface ScheduledTask {
   cwd: string;
   targets: ScheduleTarget[];
   timing: ScheduleTiming;
-  toolPreset: ToolPreset;
+  /** Optional explicit tool names; when omitted, uses the project's effective tool policy. */
+  toolNames?: string[];
   status: ScheduleStatus;
   nextRunAt: string | null;
   createdAt: string;
@@ -65,6 +65,6 @@ export interface ScheduledTaskInput {
   projectId: string;
   targets: Array<Omit<ScheduleTarget, "id"> & { id?: string }>;
   timing: ScheduleTiming;
-  toolPreset?: ToolPreset;
+  toolNames?: string[] | null;
   status?: ScheduleStatus;
 }

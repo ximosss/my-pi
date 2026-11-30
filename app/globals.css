@@ -3203,3 +3203,136 @@ span.token.table {
   cursor: default;
   opacity: 0.4;
 }
+
+.tools-config-global-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-panel) 90%, var(--bg));
+}
+
+.tools-config-global-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.tools-config-summary-pill {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.tools-config-group-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 10px;
+}
+
+.tools-config-group-action {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 10px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.tools-config-group-action:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.tools-config-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.tools-config-schema {
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.tools-config-schema-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  margin-bottom: 8px;
+}
+
+.tools-config-schema-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+}
+
+.tools-config-schema-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 0.7fr) minmax(0, 1.5fr);
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.tools-config-schema-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tools-config-schema-name span {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.tools-config-schema-name span.is-required {
+  color: var(--accent);
+}
+
+.tools-config-schema-desc {
+  color: var(--text-muted);
+}
+
+.tools-config-schema-desc p {
+  margin: 4px 0 0;
+  line-height: 1.45;
+}
+
+.scheduled-tools-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.scheduled-tool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.scheduled-tool-chip input {
+  accent-color: var(--accent);
+  cursor: pointer;
+}

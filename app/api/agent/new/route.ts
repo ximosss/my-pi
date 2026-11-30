@@ -9,13 +9,17 @@ import { getProject, isPathInProject, isProjectId } from "@/lib/projects";
 import { getRemoteProject } from "@/lib/remote-projects";
 import { remoteFetch } from "@/lib/connection-manager";
 import { transformRemoteSessionReferences } from "@/lib/remote-resource";
-import { getToolNamesForPreset } from "@/lib/tool-presets";
-import {
-  DEFAULT_SESSION_THINKING_LEVEL,
-  DEFAULT_SESSION_TOOL_PRESET,
-} from "@/lib/session-defaults";
+import { DEFAULT_SESSION_THINKING_LEVEL } from "@/lib/session-defaults";
 
-const THINKING_LEVELS = new Set<ThinkingLevel>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+const THINKING_LEVELS = new Set<ThinkingLevel>([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
 
 function parseThinkingLevel(value: unknown): ThinkingLevel | undefined {
   if (value === undefined) return undefined;
@@ -32,52 +36,73 @@ export async function POST(req: Request) {
   let commandType: string | undefined;
   let promptAccepted = false;
   try {
-    const body = await req.json() as { cwd?: string; [key: string]: unknown };
+    const body = (await req.json()) as { cwd?: string; [key: string]: unknown };
     const { cwd, ...requestedCommand } = body;
     const command: Record<string, unknown> = {
       ...requestedCommand,
       ...(requestedCommand.thinkingLevel === undefined
         ? { thinkingLevel: DEFAULT_SESSION_THINKING_LEVEL }
         : {}),
-      ...(requestedCommand.toolNames === undefined
-        ? { toolNames: getToolNamesForPreset(DEFAULT_SESSION_TOOL_PRESET) }
-        : {}),
     };
     commandType = typeof command.type === "string" ? command.type : undefined;
 
-    const remoteProject = typeof command.projectId === "string" ? getRemoteProject(command.projectId) : undefined;
+    const remoteProject =
+      typeof command.projectId === "string" ? getRemoteProject(command.projectId) : undefined;
     if (remoteProject) {
-      if (!cwd || typeof cwd !== "string" || (cwd !== remoteProject.primaryRoot && !cwd.startsWith(`${remoteProject.primaryRoot}/`))) {
-        return NextResponse.json({ error: "Session directory is outside the selected remote Project" }, { status: 400 });
+      if (
+        !cwd ||
+        typeof cwd !== "string" ||
+        (cwd !== remoteProject.primaryRoot && !cwd.startsWith(`${remoteProject.primaryRoot}/`))
+      ) {
+        return NextResponse.json(
+          { error: "Session directory is outside the selected remote Project" },
+          { status: 400 },
+        );
       }
       const response = await remoteFetch(remoteProject.connectionId, "/api/agent/new", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cwd, ...command, projectId: remoteProject.remoteProjectId }),
       });
-      const data = transformRemoteSessionReferences(await response.json(), remoteProject.connectionId);
-      return NextResponse.json(data, { status: response.status, headers: { "Cache-Control": "no-store" } });
+      const data = transformRemoteSessionReferences(
+        await response.json(),
+        remoteProject.connectionId,
+      );
+      return NextResponse.json(data, {
+        status: response.status,
+        headers: { "Cache-Control": "no-store" },
+      });
     }
 
     if (!cwd || typeof cwd !== "string") {
-      return NextResponse.json({
-        error: "cwd is required",
-        ...(commandType === "prompt"
-          ? { code: "prompt_rejected", accepted: false }
-          : {}),
-      }, { status: 400 });
+      return NextResponse.json(
+        {
+          error: "cwd is required",
+          ...(commandType === "prompt" ? { code: "prompt_rejected", accepted: false } : {}),
+        },
+        { status: 400 },
+      );
     }
     if (!existsSync(cwd)) {
-      return NextResponse.json({
-        error: `Directory does not exist: ${cwd}`,
-        ...(commandType === "prompt"
-          ? { code: "prompt_rejected", accepted: false }
-          : {}),
-      }, { status: 400 });
+      return NextResponse.json(
+        {
+          error: `Directory does not exist: ${cwd}`,
+          ...(commandType === "prompt" ? { code: "prompt_rejected", accepted: false } : {}),
+        },
+        { status: 400 },
+      );
     }
 
     // Use a one-time key so startRpcSession's lock doesn't conflict with real session ids
-    const { provider, modelId, toolNames, thinkingLevel, projectId, ...promptCommand } = command as { provider?: string; modelId?: string; toolNames?: string[]; thinkingLevel?: unknown; projectId?: unknown; [key: string]: unknown };
+    const { provider, modelId, toolNames, thinkingLevel, projectId, ...promptCommand } =
+      command as {
+        provider?: string;
+        modelId?: string;
+        toolNames?: string[];
+        thinkingLevel?: unknown;
+        projectId?: unknown;
+        [key: string]: unknown;
+      };
     if ((provider && !modelId) || (!provider && modelId)) {
       throw new Error("provider and modelId must be provided together");
     }
@@ -92,7 +117,10 @@ export async function POST(req: Request) {
         const project = getProject(explicitProjectId);
         if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
         if (!(await isPathInProject(cwd, project))) {
-          return NextResponse.json({ error: "Session directory is outside the selected project" }, { status: 400 });
+          return NextResponse.json(
+            { error: "Session directory is outside the selected project" },
+            { status: 400 },
+          );
         }
       }
     }
@@ -102,7 +130,7 @@ export async function POST(req: Request) {
     // requests in the same millisecond, merging two new sessions into one.
     const tempKey = `__new__${randomUUID()}`;
     const { session, realSessionId } = await startRpcSession(tempKey, "", cwd, {
-      ...(toolNames ? { toolNames } : {}),
+      ...(Array.isArray(toolNames) ? { toolNames } : {}),
       ...(explicitProjectId !== undefined ? { projectId: explicitProjectId } : {}),
       ...(provider && modelId ? { initialModel: { provider, modelId } } : {}),
       ...(explicitThinkingLevel ? { thinkingLevel: explicitThinkingLevel } : {}),
@@ -114,7 +142,7 @@ export async function POST(req: Request) {
     allowFileRoot(cwd);
     invalidateSessionListCache();
 
-    const state = await session.send({ type: "get_state" }) as {
+    const state = (await session.send({ type: "get_state" })) as {
       model?: { id: string; provider: string };
       thinkingLevel?: string;
     };
@@ -124,9 +152,7 @@ export async function POST(req: Request) {
         success: true,
         sessionId: realSessionId,
         data: null,
-        model: state.model
-          ? { provider: state.model.provider, modelId: state.model.id }
-          : null,
+        model: state.model ? { provider: state.model.provider, modelId: state.model.id } : null,
         thinkingLevel: state.thinkingLevel,
       });
     }
@@ -138,17 +164,18 @@ export async function POST(req: Request) {
       success: true,
       sessionId: realSessionId,
       data: result,
-      model: state.model
-        ? { provider: state.model.provider, modelId: state.model.id }
-        : null,
+      model: state.model ? { provider: state.model.provider, modelId: state.model.id } : null,
       thinkingLevel: state.thinkingLevel,
     });
   } catch (error) {
-    return NextResponse.json({
-      error: error instanceof Error ? error.message : String(error),
-      ...(commandType === "prompt" && !promptAccepted
-        ? { code: "prompt_rejected", accepted: false }
-        : {}),
-    }, { status: 500 });
+    return NextResponse.json(
+      {
+        error: error instanceof Error ? error.message : String(error),
+        ...(commandType === "prompt" && !promptAccepted
+          ? { code: "prompt_rejected", accepted: false }
+          : {}),
+      },
+      { status: 500 },
+    );
   }
 }

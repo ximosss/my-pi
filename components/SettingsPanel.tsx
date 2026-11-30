@@ -16,10 +16,7 @@ import {
 } from "@/hooks/useChatAppearance";
 import { sendAgentCommand } from "@/lib/agent-client";
 import type { ShellToolSettingsResponse } from "@/lib/api-types";
-import {
-  setLastSettingsSection,
-  type SettingsSection,
-} from "@/lib/settings-navigation";
+import { setLastSettingsSection, type SettingsSection } from "@/lib/settings-navigation";
 import {
   isThinkingExpandedByDefault,
   setThinkingExpandedByDefault,
@@ -27,6 +24,7 @@ import {
 import { ModelsConfig } from "./ModelsConfig";
 import { setupPushSubscription } from "@/lib/push-client";
 import { SkillsConfig } from "./SkillsConfig";
+import { ToolsConfig } from "./ToolsConfig";
 import { AgentsConfig } from "./AgentsConfig";
 import { PluginsConfig } from "./PluginsConfig";
 import { ConnectionsConfig } from "./ConnectionsConfig";
@@ -48,11 +46,7 @@ interface Props {
   onQuoteSelectionChange: (enabled: boolean) => void;
 }
 
-function AppUpdateLink({
-  label,
-}: {
-  label: (version: string) => string;
-}) {
+function AppUpdateLink({ label }: { label: (version: string) => string }) {
   const [update, setUpdate] = useState<AppUpdateResponse | null>(null);
 
   useEffect(() => {
@@ -86,7 +80,17 @@ function AppUpdateLink({
       className="settings-update-link"
     >
       <span>v{update.latestVersion}</span>
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg
+        width="12"
+        height="12"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
         <path d="M7 17 17 7" />
         <path d="M7 7h10v10" />
       </svg>
@@ -94,7 +98,15 @@ function AppUpdateLink({
   );
 }
 
-export function SettingsSectionIcon({ section, size = 16, strokeWidth = 1.8 }: { section: SettingsSection; size?: number; strokeWidth?: number }) {
+export function SettingsSectionIcon({
+  section,
+  size = 16,
+  strokeWidth = 1.8,
+}: {
+  section: SettingsSection;
+  size?: number;
+  strokeWidth?: number;
+}) {
   const common = {
     width: size,
     height: size,
@@ -108,24 +120,57 @@ export function SettingsSectionIcon({ section, size = 16, strokeWidth = 1.8 }: {
     className: "settings-section-icon",
   };
 
-  if (section === "scheduled") return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
+  if (section === "scheduled")
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </svg>
+    );
   const icons = {
-    general: "settings", connections: "server", models: "model",
-    skills: "skill", agents: "agent", plugins: "plugin",
+    general: "settings",
+    connections: "server",
+    models: "model",
+    tools: "tool",
+    skills: "skill",
+    agents: "agent",
+    plugins: "plugin",
   } as const;
-  return <UiIcon name={icons[section]} size={size} strokeWidth={strokeWidth} className="settings-section-icon" />;
+  return (
+    <UiIcon
+      name={icons[section]}
+      size={size}
+      strokeWidth={strokeWidth}
+      className="settings-section-icon"
+    />
+  );
 }
 
-function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, onQuoteSelectionChange }: Pick<Props, "sessionId" | "onSessionReloaded" | "quoteSelectionEnabled" | "onQuoteSelectionChange">) {
+function GeneralSettings({
+  sessionId,
+  onSessionReloaded,
+  quoteSelectionEnabled,
+  onQuoteSelectionChange,
+}: Pick<
+  Props,
+  "sessionId" | "onSessionReloaded" | "quoteSelectionEnabled" | "onQuoteSelectionChange"
+>) {
   const { locale, setLocale, supportedLocales, t } = useI18n();
   const { preference, setThemePreference } = useTheme();
-  const { width: chatContentWidth, setWidth: setChatContentWidth, fontSize, setFontSize } = useChatAppearance();
+  const {
+    width: chatContentWidth,
+    setWidth: setChatContentWidth,
+    fontSize,
+    setFontSize,
+  } = useChatAppearance();
   const [shellSettings, setShellSettings] = useState<ShellToolSettingsResponse | null>(null);
   const [shellSaving, setShellSaving] = useState(false);
   const [shellError, setShellError] = useState<string | null>(null);
   const [thinkingExpanded, setThinkingExpanded] = useState(false);
   const [pushRegistering, setPushRegistering] = useState(false);
-  const [pushStatus, setPushStatus] = useState<{ kind: "ok" | "error"; message: string } | null>(null);
+  const [pushStatus, setPushStatus] = useState<{ kind: "ok" | "error"; message: string } | null>(
+    null,
+  );
   const [webAuthEnabled, setWebAuthEnabled] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -133,7 +178,7 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
   useEffect(() => {
     setThinkingExpanded(isThinkingExpandedByDefault());
     void fetch("/api/web-auth")
-      .then((response) => response.ok ? response.json() : null)
+      .then((response) => (response.ok ? response.json() : null))
       .then((data: { enabled?: boolean } | null) => setWebAuthEnabled(data?.enabled === true))
       .catch(() => {});
   }, []);
@@ -156,14 +201,16 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
     let cancelled = false;
     void fetch("/api/tools/settings")
       .then(async (response) => {
-        const data = await response.json() as ShellToolSettingsResponse & { error?: string };
+        const data = (await response.json()) as ShellToolSettingsResponse & { error?: string };
         if (!response.ok || data.error) throw new Error(data.error ?? `HTTP ${response.status}`);
         if (!cancelled) setShellSettings(data);
       })
       .catch((cause) => {
         if (!cancelled) setShellError(cause instanceof Error ? cause.message : String(cause));
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const togglePowerShell = async (enabled: boolean) => {
@@ -175,7 +222,7 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled }),
       });
-      const data = await response.json() as ShellToolSettingsResponse & { error?: string };
+      const data = (await response.json()) as ShellToolSettingsResponse & { error?: string };
       if (!response.ok || data.error) throw new Error(data.error ?? `HTTP ${response.status}`);
       setShellSettings(data);
       if (sessionId) {
@@ -197,15 +244,19 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
       if (typeof window === "undefined" || !("Notification" in window)) {
         throw new Error("unsupported or not permitted");
       }
-      const permission = Notification.permission === "default"
-        ? await Notification.requestPermission()
-        : Notification.permission;
+      const permission =
+        Notification.permission === "default"
+          ? await Notification.requestPermission()
+          : Notification.permission;
       if (permission !== "granted") throw new Error("unsupported or not permitted");
       const ok = await setupPushSubscription(locale);
       if (!ok) throw new Error("unsupported or not permitted");
       setPushStatus({ kind: "ok", message: t("settings.pushRegistered") });
     } catch (cause) {
-      setPushStatus({ kind: "error", message: `${t("settings.pushRegisterFailed")} ${cause instanceof Error ? cause.message : String(cause)}` });
+      setPushStatus({
+        kind: "error",
+        message: `${t("settings.pushRegisterFailed")} ${cause instanceof Error ? cause.message : String(cause)}`,
+      });
     } finally {
       setPushRegistering(false);
     }
@@ -218,14 +269,15 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
       <div className="settings-general-flow">
         <section className="settings-general-section">
           <h3 className="settings-general-heading">{t("settings.appearance")}</h3>
-          <div role="radiogroup" aria-label={t("settings.appearance")} className="settings-theme-options">
+          <div
+            role="radiogroup"
+            aria-label={t("settings.appearance")}
+            className="settings-theme-options"
+          >
             {THEME_OPTIONS.map((option) => {
               const selected = preference === option.id;
               return (
-                <label
-                  key={option.id}
-                  className="settings-theme-option"
-                >
+                <label key={option.id} className="settings-theme-option">
                   <input
                     type="radio"
                     name="theme"
@@ -234,7 +286,11 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                     onChange={() => setThemePreference(option.id)}
                     className="sr-only"
                   />
-                  <span className="settings-theme-swatch" data-swatch={option.id} aria-hidden="true">
+                  <span
+                    className="settings-theme-swatch"
+                    data-swatch={option.id}
+                    aria-hidden="true"
+                  >
                     <span className="settings-theme-swatch-sidebar" />
                     <span className="settings-theme-swatch-canvas">
                       <span className="settings-theme-swatch-accent" />
@@ -266,7 +322,9 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
             </div>
             <div className="settings-chat-option settings-chat-range-option">
               <div className="settings-chat-range-header">
-                <label htmlFor="settings-chat-content-width">{t("settings.chatContentWidth")}</label>
+                <label htmlFor="settings-chat-content-width">
+                  {t("settings.chatContentWidth")}
+                </label>
                 <output htmlFor="settings-chat-content-width">{chatContentWidth}px</output>
                 <ConfigButton
                   variant="ghost"
@@ -277,7 +335,17 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                   disabled={chatContentWidth === CHAT_CONTENT_WIDTH_DEFAULT}
                   onClick={() => setChatContentWidth(CHAT_CONTENT_WIDTH_DEFAULT)}
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
                     <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5" />
                   </svg>
                 </ConfigButton>
@@ -294,7 +362,9 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
             </div>
             <div className="settings-chat-option settings-chat-range-option">
               <div className="settings-chat-range-header">
-                <label htmlFor="settings-chat-content-font-size">{t("settings.chatContentFontSize")}</label>
+                <label htmlFor="settings-chat-content-font-size">
+                  {t("settings.chatContentFontSize")}
+                </label>
                 <output htmlFor="settings-chat-content-font-size">{fontSize}px</output>
                 <ConfigButton
                   variant="ghost"
@@ -305,7 +375,17 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                   disabled={fontSize === CHAT_CONTENT_FONT_SIZE_DEFAULT}
                   onClick={() => setFontSize(CHAT_CONTENT_FONT_SIZE_DEFAULT)}
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
                     <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5" />
                   </svg>
                 </ConfigButton>
@@ -333,7 +413,11 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
 
         <section className="settings-general-section">
           <h3 className="settings-general-heading">{t("common.language")}</h3>
-          <div role="radiogroup" aria-label={t("common.language")} className="settings-language-options">
+          <div
+            role="radiogroup"
+            aria-label={t("common.language")}
+            className="settings-language-options"
+          >
             {supportedLocales.map((plugin) => {
               const selected = locale === plugin.id;
               return (
@@ -359,7 +443,9 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
         <section className="settings-general-section">
           <div>
             <h3 className="settings-general-heading">{t("settings.pushPermission")}</h3>
-            <p className="settings-general-description">{t("settings.pushPermissionDescription")}</p>
+            <p className="settings-general-description">
+              {t("settings.pushPermissionDescription")}
+            </p>
           </div>
           <div className="settings-band-action">
             <ConfigButton
@@ -373,7 +459,9 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
             {pushStatus && (
               <p
                 role="status"
-                className={pushStatus.kind === "ok" ? "settings-general-success" : "settings-general-error"}
+                className={
+                  pushStatus.kind === "ok" ? "settings-general-success" : "settings-general-error"
+                }
               >
                 {pushStatus.message}
               </p>
@@ -386,12 +474,26 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
             <h3 className="settings-general-heading">{t("settings.account")}</h3>
             <div>
               <ConfigButton variant="secondary" disabled={loggingOut} onClick={() => void logOut()}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
                   <path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
                 </svg>
                 {loggingOut ? t("auth.loggingOut") : t("auth.logOut")}
               </ConfigButton>
-              {logoutError && <p role="alert" className="settings-general-error">{logoutError}</p>}
+              {logoutError && (
+                <p role="alert" className="settings-general-error">
+                  {logoutError}
+                </p>
+              )}
             </div>
           </section>
         )}
@@ -411,7 +513,11 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                   onChange={(enabled) => void togglePowerShell(enabled)}
                 />
               </div>
-              {shellError && <p role="alert" className="settings-general-error">{shellError}</p>}
+              {shellError && (
+                <p role="alert" className="settings-general-error">
+                  {shellError}
+                </p>
+              )}
             </div>
           </section>
         )}
@@ -420,8 +526,12 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
           <h3 className="settings-general-heading">{t("settings.about")}</h3>
           <div className="settings-about">
             <AppWordmark />
-            <span>Web <code>v{process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0"}</code></span>
-            <span>Pi <code>v{process.env.NEXT_PUBLIC_PI_VERSION ?? "0.0.0"}</code></span>
+            <span>
+              Web <code>v{process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0"}</code>
+            </span>
+            <span>
+              Pi <code>v{process.env.NEXT_PUBLIC_PI_VERSION ?? "0.0.0"}</code>
+            </span>
             <AppUpdateLink label={(version) => t("appUpdate.releaseNotes", { version })} />
           </div>
         </section>
@@ -430,7 +540,16 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
   );
 }
 
-export function SettingsPanel({ cwd, sessionId, initialSection, onClose, onSessionReloaded, onOpenSession, quoteSelectionEnabled, onQuoteSelectionChange }: Props) {
+export function SettingsPanel({
+  cwd,
+  sessionId,
+  initialSection,
+  onClose,
+  onSessionReloaded,
+  onOpenSession,
+  quoteSelectionEnabled,
+  onQuoteSelectionChange,
+}: Props) {
   const { t } = useI18n();
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [mountedSections, setMountedSections] = useState<ReadonlySet<SettingsSection>>(
@@ -441,6 +560,7 @@ export function SettingsPanel({ cwd, sessionId, initialSection, onClose, onSessi
     { id: "connections", label: t("connections.title"), requiresProject: false },
     { id: "models", label: t("common.models"), requiresProject: false },
     { id: "scheduled", label: t("scheduled.title"), requiresProject: false },
+    { id: "tools", label: t("common.tools"), requiresProject: true },
     { id: "skills", label: t("common.skills"), requiresProject: true },
     { id: "agents", label: t("common.agents"), requiresProject: true },
     { id: "plugins", label: t("common.plugins"), requiresProject: true },
@@ -459,7 +579,11 @@ export function SettingsPanel({ cwd, sessionId, initialSection, onClose, onSessi
   }, [onClose]);
 
   useEffect(() => {
-    if (cwd || (section !== "skills" && section !== "agents" && section !== "plugins")) return;
+    if (
+      cwd ||
+      (section !== "tools" && section !== "skills" && section !== "agents" && section !== "plugins")
+    )
+      return;
     setSection("general");
     setMountedSections((current) => new Set(current).add("general"));
     setLastSettingsSection("general");
@@ -471,22 +595,25 @@ export function SettingsPanel({ cwd, sessionId, initialSection, onClose, onSessi
     setLastSettingsSection(nextSection);
   };
 
-  const sectionHost = (id: SettingsSection, content: ReactNode) => mountedSections.has(id) ? (
-    <div
-      key={id}
-      hidden={section !== id}
-      className={`settings-section-host settings-section-${id}`}
-    >
-      {content}
-    </div>
-  ) : null;
+  const sectionHost = (id: SettingsSection, content: ReactNode) =>
+    mountedSections.has(id) ? (
+      <div
+        key={id}
+        hidden={section !== id}
+        className={`settings-section-host settings-section-${id}`}
+      >
+        {content}
+      </div>
+    ) : null;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={t("settings.title")}
-      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       className="settings-dialog-backdrop"
     >
       <div className="settings-dialog-surface">
@@ -523,17 +650,71 @@ export function SettingsPanel({ cwd, sessionId, initialSection, onClose, onSessi
               );
             })}
           </nav>
-          <button type="button" onClick={onClose} title={t("i18n.close")} aria-label={t("i18n.close")} className="config-close-button settings-dialog-close">×</button>
+          <button
+            type="button"
+            onClick={onClose}
+            title={t("i18n.close")}
+            aria-label={t("i18n.close")}
+            className="config-close-button settings-dialog-close"
+          >
+            ×
+          </button>
         </div>
 
         <main className="settings-dialog-main">
-          {sectionHost("general", <GeneralSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange} />)}
+          {sectionHost(
+            "general",
+            <GeneralSettings
+              sessionId={sessionId}
+              onSessionReloaded={onSessionReloaded}
+              quoteSelectionEnabled={quoteSelectionEnabled}
+              onQuoteSelectionChange={onQuoteSelectionChange}
+            />,
+          )}
           {sectionHost("connections", <ConnectionsConfig />)}
           {sectionHost("models", <ModelsConfig embedded onClose={onClose} />)}
-          {sectionHost("scheduled", <ScheduledPanel embedded onClose={onClose} onOpenSession={onOpenSession} />)}
-          {cwd && sectionHost("skills", <SkillsConfig embedded key={cwd} cwd={cwd} onClose={onClose} />)}
-          {cwd && sectionHost("agents", <AgentsConfig embedded key={cwd} cwd={cwd} sessionId={sessionId} onClose={onClose} onReloaded={onSessionReloaded} />)}
-          {cwd && sectionHost("plugins", <PluginsConfig embedded key={cwd} cwd={cwd} sessionId={sessionId} onClose={onClose} onReloaded={onSessionReloaded} />)}
+          {sectionHost(
+            "scheduled",
+            <ScheduledPanel embedded onClose={onClose} onOpenSession={onOpenSession} />,
+          )}
+          {cwd &&
+            sectionHost(
+              "tools",
+              <ToolsConfig
+                embedded
+                key={cwd}
+                cwd={cwd}
+                sessionId={sessionId}
+                onClose={onClose}
+                onReloaded={onSessionReloaded}
+              />,
+            )}
+          {cwd &&
+            sectionHost("skills", <SkillsConfig embedded key={cwd} cwd={cwd} onClose={onClose} />)}
+          {cwd &&
+            sectionHost(
+              "agents",
+              <AgentsConfig
+                embedded
+                key={cwd}
+                cwd={cwd}
+                sessionId={sessionId}
+                onClose={onClose}
+                onReloaded={onSessionReloaded}
+              />,
+            )}
+          {cwd &&
+            sectionHost(
+              "plugins",
+              <PluginsConfig
+                embedded
+                key={cwd}
+                cwd={cwd}
+                sessionId={sessionId}
+                onClose={onClose}
+                onReloaded={onSessionReloaded}
+              />,
+            )}
         </main>
       </div>
     </div>

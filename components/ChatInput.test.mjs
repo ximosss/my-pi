@@ -11,19 +11,46 @@ const jiti = createJiti(import.meta.url, {
 });
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, canClearBuiltinCommandInput, canRestoreUserMessage, canRunBuiltinSlashCommandWhileStreaming, compressImageFile, cycleListIndex, filterModelOptions, getUpwardMenuMaxHeight, getUserMessageText, getUserMessageDraftImages, isBuiltinSlashCommandAvailable, isBuiltinSlashCommandVisible, isExactSlashCommand, modelSupportsImageInput, replaceLinksWithMarkdown, shouldCompressImageFile, shouldUseCompactComposerLayout } = await jiti.import("./ChatInput.tsx");
+const {
+  ChatInput,
+  ModelErrorBanner,
+  ModelScopeWarningBanner,
+  canClearBuiltinCommandInput,
+  canRestoreUserMessage,
+  canRunBuiltinSlashCommandWhileStreaming,
+  compressImageFile,
+  cycleListIndex,
+  filterModelOptions,
+  getUpwardMenuMaxHeight,
+  getUserMessageText,
+  getUserMessageDraftImages,
+  isBuiltinSlashCommandAvailable,
+  isBuiltinSlashCommandVisible,
+  isExactSlashCommand,
+  modelSupportsImageInput,
+  replaceLinksWithMarkdown,
+  shouldCompressImageFile,
+  shouldUseCompactComposerLayout,
+} = await jiti.import("./ChatInput.tsx");
 const { ModelSelector } = await jiti.import("./ModelSelector.tsx");
-const { clearDraft, getDraft, mergeRestoredSubmissionDraft, mergeRestoredSubmissionText, rekeyDraft, setDraft } = await jiti.import("@/lib/draft-store.ts");
+const {
+  clearDraft,
+  getDraft,
+  mergeRestoredSubmissionDraft,
+  mergeRestoredSubmissionText,
+  rekeyDraft,
+  setDraft,
+} = await jiti.import("@/lib/draft-store.ts");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
 test("preserves pasted HTML links as Markdown without changing plain text layout", () => {
   const link = (label, href, occurrence = 0) => ({ label, href, occurrence });
 
   assert.equal(
-    replaceLinksWithMarkdown(
-      "Jobs:\nEngineer\nEngineer\nDone",
-      [link("Engineer", "https://example.com/1"), link("Engineer", "https://example.com/2", 1)],
-    ),
+    replaceLinksWithMarkdown("Jobs:\nEngineer\nEngineer\nDone", [
+      link("Engineer", "https://example.com/1"),
+      link("Engineer", "https://example.com/2", 1),
+    ]),
     "Jobs:\n[Engineer](https://example.com/1)\n[Engineer](https://example.com/2)\nDone",
   );
   assert.equal(
@@ -31,14 +58,25 @@ test("preserves pasted HTML links as Markdown without changing plain text layout
     "Read [\\[this\\]](https://example.com/a_\\(b\\))",
   );
   assert.equal(
-    replaceLinksWithMarkdown("Engineer and Engineer", [link("Engineer", "https://example.com/job", 1)]),
+    replaceLinksWithMarkdown("Engineer and Engineer", [
+      link("Engineer", "https://example.com/job", 1),
+    ]),
     "Engineer and [Engineer](https://example.com/job)",
   );
-  assert.equal(replaceLinksWithMarkdown("plain text", [link("missing", "https://example.com")]), null);
+  assert.equal(
+    replaceLinksWithMarkdown("plain text", [link("missing", "https://example.com")]),
+    null,
+  );
 });
 
 test("follow-up shortcuts preserve newline, IME, mobile and completion behavior", () => {
-  const source = ts.createSourceFile("ChatInput.tsx", readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = ts.createSourceFile(
+    "ChatInput.tsx",
+    readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
   function findHandler(node) {
     if (ts.isVariableDeclaration(node) && node.name.getText(source) === "handleKeyDown") {
       return node.initializer.arguments[0];
@@ -46,28 +84,82 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
     return ts.forEachChild(node, findHandler);
   }
   // Execute the component's actual callback without mounting the rest of the UI.
-  const script = new Script(ts.transpileModule(findHandler(source).getText(source), {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText);
+  const script = new Script(
+    ts.transpileModule(findHandler(source).getText(source), {
+      compilerOptions: { target: ts.ScriptTarget.ES2020 },
+    }).outputText,
+  );
   const cases = [
     ["Enter steers", {}, {}, "steer"],
     ["Alt+Enter follows up", { altKey: true }, {}, "followup"],
     ["idle Alt+Enter sends", { altKey: true }, { isStreaming: false }, "send"],
     ["Shift+Enter inserts a newline", { shiftKey: true }, {}, "native"],
     ["Alt+Shift+Enter keeps native behavior", { altKey: true, shiftKey: true }, {}, "native"],
-    ["composition ref blocks sending", { altKey: true }, { isComposingRef: { current: true } }, "native"],
-    ["native composition blocks sending", { altKey: true, nativeEvent: { isComposing: true } }, {}, "native"],
+    [
+      "composition ref blocks sending",
+      { altKey: true },
+      { isComposingRef: { current: true } },
+      "native",
+    ],
+    [
+      "native composition blocks sending",
+      { altKey: true, nativeEvent: { isComposing: true } },
+      {},
+      "native",
+    ],
     ["IME keyCode blocks sending", { altKey: true, nativeEvent: { keyCode: 229 } }, {}, "native"],
-    ["composition grace blocks sending", { altKey: true }, { lastCompositionEndAtRef: { current: 950 } }, "prevented"],
+    [
+      "composition grace blocks sending",
+      { altKey: true },
+      { lastCompositionEndAtRef: { current: 950 } },
+      "prevented",
+    ],
     ["mobile Alt+Enter keeps native behavior", { altKey: true }, { isMobile: true }, "native"],
-    ["mobile composition grace cannot send", { altKey: true }, { isMobile: true, lastCompositionEndAtRef: { current: 950 } }, "native"],
-    ["mobile Ctrl+Alt+Enter follows up", { altKey: true, ctrlKey: true }, { isMobile: true }, "followup"],
-    ["mobile Cmd+Alt+Enter follows up", { altKey: true, metaKey: true }, { isMobile: true }, "followup"],
-    ["mobile modified Enter respects composition grace", { altKey: true, ctrlKey: true }, { isMobile: true, lastCompositionEndAtRef: { current: 950 } }, "prevented"],
+    [
+      "mobile composition grace cannot send",
+      { altKey: true },
+      { isMobile: true, lastCompositionEndAtRef: { current: 950 } },
+      "native",
+    ],
+    [
+      "mobile Ctrl+Alt+Enter follows up",
+      { altKey: true, ctrlKey: true },
+      { isMobile: true },
+      "followup",
+    ],
+    [
+      "mobile Cmd+Alt+Enter follows up",
+      { altKey: true, metaKey: true },
+      { isMobile: true },
+      "followup",
+    ],
+    [
+      "mobile modified Enter respects composition grace",
+      { altKey: true, ctrlKey: true },
+      { isMobile: true, lastCompositionEndAtRef: { current: 950 } },
+      "prevented",
+    ],
     ["Enter falls back to follow-up", {}, { onSteer: undefined }, "followup"],
     ["Alt+Enter falls back to steer", { altKey: true }, { onFollowUp: undefined }, "steer"],
-    ["slash completion takes priority", { altKey: true }, { slashMenuOpen: true, slashQuery: "help" }, "slash"],
-    ["available built-in commands take priority", { altKey: true }, { slashMenuOpen: true, slashQuery: "copy", value: "/copy", displayedSlashCommands: [{ name: "copy", source: "builtin", availableWhileStreaming: true }] }, "send"],
+    [
+      "slash completion takes priority",
+      { altKey: true },
+      { slashMenuOpen: true, slashQuery: "help" },
+      "slash",
+    ],
+    [
+      "available built-in commands take priority",
+      { altKey: true },
+      {
+        slashMenuOpen: true,
+        slashQuery: "copy",
+        value: "/copy",
+        displayedSlashCommands: [
+          { name: "copy", source: "builtin", availableWhileStreaming: true },
+        ],
+      },
+      "send",
+    ],
     ["file completion takes priority", { altKey: true }, { atMenuOpen: true, atQuery: {} }, "file"],
     ["history selection takes priority", { altKey: true }, { historyMenuOpen: true }, "history"],
   ];
@@ -76,23 +168,53 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
     const handler = script.runInNewContext({
       Date: { now: () => 1000 },
       COMPOSITION_END_ENTER_GRACE_MS: 100,
-      isMobile: false, isStreaming: true,
-      isComposingRef: { current: false }, lastCompositionEndAtRef: { current: 0 },
-      historyMenuOpen: false, inputHistory: ["previous"], historyActiveIndex: 0,
-      slashMenuOpen: false, slashQuery: null, displayedSlashCommands: [{}], slashActiveIndex: 0,
-      atMenuOpen: false, atQuery: null, atMatches: [{}], atActiveIndex: 0,
-      onSteer() {}, onFollowUp() {},
-      sendQueued(mode) { action = mode; }, handleSend() { action = "send"; },
-      applySlashCommand() { action = "slash"; },
-      isExactSlashCommand, value: "", setSlashMenuOpen() {},
-      applyAtCompletion() { action = "file"; },
-      applyHistoryInput() { action = "history"; },
+      isMobile: false,
+      isStreaming: true,
+      isComposingRef: { current: false },
+      lastCompositionEndAtRef: { current: 0 },
+      historyMenuOpen: false,
+      inputHistory: ["previous"],
+      historyActiveIndex: 0,
+      slashMenuOpen: false,
+      slashQuery: null,
+      displayedSlashCommands: [{}],
+      slashActiveIndex: 0,
+      atMenuOpen: false,
+      atQuery: null,
+      atMatches: [{}],
+      atActiveIndex: 0,
+      onSteer() {},
+      onFollowUp() {},
+      sendQueued(mode) {
+        action = mode;
+      },
+      handleSend() {
+        action = "send";
+      },
+      applySlashCommand() {
+        action = "slash";
+      },
+      isExactSlashCommand,
+      value: "",
+      setSlashMenuOpen() {},
+      applyAtCompletion() {
+        action = "file";
+      },
+      applyHistoryInput() {
+        action = "history";
+      },
       ...state,
     });
     handler({
-      key: "Enter", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false,
+      key: "Enter",
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
       nativeEvent: { isComposing: false, keyCode: 13 },
-      preventDefault() { action = "prevented"; },
+      preventDefault() {
+        action = "prevented";
+      },
       ...keys,
     });
     assert.equal(action, expected, name);
@@ -100,32 +222,56 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
 });
 
 test("file mention arrows wrap around the match list", () => {
-  const source = ts.createSourceFile("ChatInput.tsx", readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = ts.createSourceFile(
+    "ChatInput.tsx",
+    readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
   function findHandler(node) {
     if (ts.isVariableDeclaration(node) && node.name.getText(source) === "handleKeyDown") {
       return node.initializer.arguments[0];
     }
     return ts.forEachChild(node, findHandler);
   }
-  const script = new Script(ts.transpileModule(findHandler(source).getText(source), {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText);
+  const script = new Script(
+    ts.transpileModule(findHandler(source).getText(source), {
+      compilerOptions: { target: ts.ScriptTarget.ES2020 },
+    }).outputText,
+  );
 
   function move(key, atActiveIndex, length) {
     let next = null;
     const handler = script.runInNewContext({
       Date: { now: () => 1000 },
       COMPOSITION_END_ENTER_GRACE_MS: 100,
-      isMobile: false, isStreaming: false,
-      isComposingRef: { current: false }, lastCompositionEndAtRef: { current: 0 },
-      historyMenuOpen: false, inputHistory: [], historyActiveIndex: 0,
-      slashMenuOpen: false, slashQuery: null, displayedSlashCommands: [], slashActiveIndex: 0,
-      atMenuOpen: true, atQuery: {}, atMatches: Array.from({ length }, () => ({})), atActiveIndex,
-      onSteer() {}, onFollowUp() {},
-      sendQueued() {}, handleSend() {},
+      isMobile: false,
+      isStreaming: false,
+      isComposingRef: { current: false },
+      lastCompositionEndAtRef: { current: 0 },
+      historyMenuOpen: false,
+      inputHistory: [],
+      historyActiveIndex: 0,
+      slashMenuOpen: false,
+      slashQuery: null,
+      displayedSlashCommands: [],
+      slashActiveIndex: 0,
+      atMenuOpen: true,
+      atQuery: {},
+      atMatches: Array.from({ length }, () => ({})),
+      atActiveIndex,
+      onSteer() {},
+      onFollowUp() {},
+      sendQueued() {},
+      handleSend() {},
       applySlashCommand() {},
-      isExactSlashCommand() { return false; }, value: "@file",
-      setSlashMenuOpen() {}, setAtMenuOpen() {},
+      isExactSlashCommand() {
+        return false;
+      },
+      value: "@file",
+      setSlashMenuOpen() {},
+      setAtMenuOpen() {},
       applyAtCompletion() {},
       applyHistoryInput() {},
       cycleListIndex,
@@ -134,7 +280,11 @@ test("file mention arrows wrap around the match list", () => {
       },
     });
     handler({
-      key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false,
+      key,
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
       nativeEvent: { isComposing: false, keyCode: 0 },
       preventDefault() {},
     });
@@ -161,9 +311,16 @@ test("cycleListIndex wraps in both directions", () => {
 
 test("shows the follow-up shortcut in the button tooltip", () => {
   const html = renderToStaticMarkup(
-    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
-      onSend() {}, onAbort() {}, onFollowUp() {}, isStreaming: true,
-    })),
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(ChatInput, {
+        onSend() {},
+        onAbort() {},
+        onFollowUp() {},
+        isStreaming: true,
+      }),
+    ),
   );
 
   assert.match(html, /title="Queue this message after the agent finishes \(Alt\/Option\+Enter\)"/);
@@ -189,7 +346,11 @@ test("renders the upstream model error", () => {
 test("does not render an empty model error", () => {
   assert.equal(
     renderToStaticMarkup(
-      React.createElement(I18nProvider, null, React.createElement(ModelErrorBanner, { error: null })),
+      React.createElement(
+        I18nProvider,
+        null,
+        React.createElement(ModelErrorBanner, { error: null }),
+      ),
     ),
     "",
   );
@@ -210,7 +371,11 @@ test("renders enabledModels scope warnings", () => {
   assert.match(html, /ghost-gateway/);
   assert.equal(
     renderToStaticMarkup(
-      React.createElement(I18nProvider, null, React.createElement(ModelScopeWarningBanner, { warnings: [] })),
+      React.createElement(
+        I18nProvider,
+        null,
+        React.createElement(ModelScopeWarningBanner, { warnings: [] }),
+      ),
     ),
     "",
   );
@@ -237,7 +402,7 @@ test("keeps the model selector visible when a model error leaves no options", ()
   assert.match(html, /title="No available models"/);
 });
 
-test("renders the read-only tool preset as the active selection", () => {
+test("renders active and total tool counts in the unified session tool control", () => {
   const html = renderToStaticMarkup(
     React.createElement(
       I18nProvider,
@@ -245,18 +410,22 @@ test("renders the read-only tool preset as the active selection", () => {
       React.createElement(ChatInput, {
         onSend() {},
         onAbort() {},
-        onToolPresetChange() {},
+        onToolsChange() {},
         isStreaming: false,
-        toolPreset: "read-only",
+        tools: [
+          { name: "read", description: "Read file", active: true },
+          { name: "bash", description: "Run shell", active: true },
+          { name: "web_search", description: "Search web", active: false },
+        ],
       }),
     ),
   );
 
-  assert.match(html, /title="Change tool preset: read-only"/);
-  assert.match(html, />Tools: read-only<\/span>/);
+  assert.match(html, /title="Manage session tools: 2\/3"/);
+  assert.match(html, />Tools: 2\/3<\/span>/);
 });
 
-test("renders the empty tool preset as Chat only", () => {
+test("renders zero active tools cleanly without a legacy chat-only preset", () => {
   const html = renderToStaticMarkup(
     React.createElement(
       I18nProvider,
@@ -264,15 +433,18 @@ test("renders the empty tool preset as Chat only", () => {
       React.createElement(ChatInput, {
         onSend() {},
         onAbort() {},
-        onToolPresetChange() {},
+        onToolsChange() {},
         isStreaming: false,
-        toolPreset: "none",
+        tools: [
+          { name: "read", description: "Read file", active: false },
+          { name: "bash", description: "Run shell", active: false },
+        ],
       }),
     ),
   );
 
-  assert.match(html, /title="Change tool preset: Chat only"/);
-  assert.match(html, />Tools: Chat only<\/span>/);
+  assert.match(html, /title="Manage session tools: 0\/2"/);
+  assert.match(html, />Tools: 0\/2<\/span>/);
 });
 
 test("switches composer controls based on the composer width rather than only the viewport", () => {
@@ -282,50 +454,69 @@ test("switches composer controls based on the composer width rather than only th
   assert.equal(shouldUseCompactComposerLayout(900, true), true);
 });
 
-test("shows the current tool preset on the Controls button", () => {
+test("shows the active tool summary on the Controls button", () => {
   const html = renderToStaticMarkup(
-    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
-      onSend() {},
-      onAbort() {},
-      onThinkingLevelChange() {},
-      onToolPresetChange() {},
-      onSandboxChange() {},
-      onSoundToggle() {},
-      soundEnabled: true,
-      sandbox: {
-        override: "workspace-write",
-        effective: { mode: "workspace-write", network: false, workspaceRoot: "/workspace" },
-      },
-      isStreaming: false,
-    })),
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(ChatInput, {
+        onSend() {},
+        onAbort() {},
+        onThinkingLevelChange() {},
+        onToolsChange() {},
+        onSandboxChange() {},
+        onSoundToggle() {},
+        soundEnabled: true,
+        tools: [
+          { name: "read", description: "Read", active: true },
+          { name: "bash", description: "Bash", active: true },
+          { name: "edit", description: "Edit", active: true },
+          { name: "write", description: "Write", active: true },
+          { name: "web_search", description: "Search", active: false },
+        ],
+        sandbox: {
+          override: "workspace-write",
+          effective: { mode: "workspace-write", network: false, workspaceRoot: "/workspace" },
+        },
+        isStreaming: false,
+      }),
+    ),
   );
 
-  assert.match(html, /class="chat-composer-preset">Default<\/span>/);
+  assert.match(html, /class="chat-composer-preset">4\/5<\/span>/);
   assert.match(html, />Reasoning: auto<\/span>/);
-  assert.match(html, />Tools: Default<\/span>/);
+  assert.match(html, />Tools: 4\/5<\/span>/);
   assert.match(html, />Sandbox: Workspace write<\/span>/);
   assert.match(html, />Sound: On<\/span>/);
 });
 
 test("keeps compaction command-only while preserving a transient stop action", () => {
   const idleHtml = renderToStaticMarkup(
-    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
-      onSend() {},
-      onAbort() {},
-      onCompact() {},
-      isStreaming: false,
-    })),
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(ChatInput, {
+        onSend() {},
+        onAbort() {},
+        onCompact() {},
+        isStreaming: false,
+      }),
+    ),
   );
   assert.doesNotMatch(idleHtml, />Compact<\/button>/);
 
   const activeHtml = renderToStaticMarkup(
-    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
-      onSend() {},
-      onAbort() {},
-      onAbortCompaction() {},
-      isCompacting: true,
-      isStreaming: true,
-    })),
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(ChatInput, {
+        onSend() {},
+        onAbort() {},
+        onAbortCompaction() {},
+        isCompacting: true,
+        isStreaming: true,
+      }),
+    ),
   );
   assert.match(activeHtml, /class="chat-composer-stop" aria-label="Stop compaction"/);
 });
@@ -424,14 +615,14 @@ test("caps an upward menu to the visible space above its anchor", () => {
 
 test("file mention menu applies the measured upward height cap", () => {
   const source = readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8");
-  const start = source.indexOf("{atMenuOpen && atQuery !== null && (() => {");
-  assert.notEqual(start, -1);
-  const block = source.slice(start, start + 4000);
+  const match = source.match(/\{atMenuOpen\s*&&\s*atQuery !== null\s*&&\s*\(\(\) => \{/);
+  assert.ok(match && match.index !== undefined);
+  const block = source.slice(match.index, match.index + 4000);
   assert.match(block, /ref=\{atMenuRef\}/);
   assert.match(block, /min\(48vh, 400px, \$\{atMenuMaxHeight\}px\)/);
   assert.match(block, /flexDirection: "column"/);
   assert.match(block, /minHeight: 0/);
-  assert.equal(block.includes("maxHeight: \"min(48vh, 400px)\""), false);
+  assert.equal(block.includes('maxHeight: "min(48vh, 400px)"'), false);
 });
 
 test("file mention menu remeasures when its layout container shifts the anchor", () => {
@@ -470,7 +661,13 @@ test("compresses large images while preserving small images and GIFs", async () 
   };
   globalThis.createImageBitmap = async () => {
     bitmapCalls += 1;
-    return { width: 2048, height: 1024, close() { closed = true; } };
+    return {
+      width: 2048,
+      height: 1024,
+      close() {
+        closed = true;
+      },
+    };
   };
   globalThis.document = { createElement: () => canvas };
 
@@ -511,24 +708,37 @@ test("clears a completed built-in only while its submitted input is unchanged", 
 
 test("locks built-in command submission until it settles", async () => {
   const sourceText = readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8");
-  const source = ts.createSourceFile("ChatInput.tsx", sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = ts.createSourceFile(
+    "ChatInput.tsx",
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
   function findCallback(node) {
     if (ts.isVariableDeclaration(node) && node.name.getText(source) === "runBuiltinCommand") {
       return node.initializer.arguments[0];
     }
     return ts.forEachChild(node, findCallback);
   }
-  const callback = new Script(ts.transpileModule(findCallback(source).getText(source), {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText).runInNewContext({
+  const callback = new Script(
+    ts.transpileModule(findCallback(source).getText(source), {
+      compilerOptions: { target: ts.ScriptTarget.ES2020 },
+    }).outputText,
+  ).runInNewContext({
     attachedImages: [],
     attachedFiles: [],
     attachedImagesRef: { current: [] },
     builtinCommandPendingRef: { current: false },
     canClearBuiltinCommandInput,
     clearInput() {},
-    onBuiltinCommand: async () => new Promise((resolve) => { callback.resolve = resolve; }),
-    setBuiltinCommandPending(value) { callback.pendingStates.push(value); },
+    onBuiltinCommand: async () =>
+      new Promise((resolve) => {
+        callback.resolve = resolve;
+      }),
+    setBuiltinCommandPending(value) {
+      callback.pendingStates.push(value);
+    },
     valueRef: { current: "/reload" },
   });
   callback.pendingStates = [];
@@ -540,7 +750,10 @@ test("locks built-in command submission until it settles", async () => {
   callback.resolve({ handled: true });
   assert.equal(await first, true);
   assert.deepEqual(callback.pendingStates, [true, false]);
-  assert.match(sourceText, /<fieldset[\s\S]*?disabled=\{builtinCommandPending\}\s+aria-busy=\{builtinCommandPending\}/);
+  assert.match(
+    sourceText,
+    /<fieldset[\s\S]*?disabled=\{builtinCommandPending\}\s+aria-busy=\{builtinCommandPending\}/,
+  );
 });
 
 test("shows persisted-session workflow commands only for an existing idle session", () => {
@@ -578,22 +791,16 @@ test("restores text and base64 images when editing a user message", () => {
   };
 
   assert.equal(getUserMessageText(message), "Review this image @src/example.ts ");
-  assert.deepEqual(getUserMessageDraftImages(message), [
-    { data: "AQID", mimeType: "image/png" },
-  ]);
+  assert.deepEqual(getUserMessageDraftImages(message), [{ data: "AQID", mimeType: "image/png" }]);
 });
 
 test("restores legacy flat image entries when editing a user message", () => {
   const message = {
     role: "user",
-    content: [
-      { type: "image", data: "AQID", mimeType: "image/jpeg" },
-    ],
+    content: [{ type: "image", data: "AQID", mimeType: "image/jpeg" }],
   };
 
-  assert.deepEqual(getUserMessageDraftImages(message), [
-    { data: "AQID", mimeType: "image/jpeg" },
-  ]);
+  assert.deepEqual(getUserMessageDraftImages(message), [{ data: "AQID", mimeType: "image/jpeg" }]);
 });
 
 test("does not restore a historical message over a pending image attachment", () => {
@@ -625,24 +832,16 @@ test("restores a cleared submission using the queued React state", () => {
 
 test("keeps a failed first submission recoverable across a composer remount", () => {
   const image = { data: "AQID", mimeType: "image/png" };
-  const restored = mergeRestoredSubmissionDraft(
-    "failed submission",
-    [image],
-    "",
-    [],
-  );
+  const restored = mergeRestoredSubmissionDraft("failed submission", [image], "", []);
 
   assert.deepEqual(restored, {
     value: "failed submission",
     images: [image],
   });
-  assert.deepEqual(
-    mergeRestoredSubmissionDraft("failed submission", [image], "new draft", []),
-    {
-      value: "failed submission\n\nnew draft",
-      images: [image],
-    },
-  );
+  assert.deepEqual(mergeRestoredSubmissionDraft("failed submission", [image], "new draft", []), {
+    value: "failed submission\n\nnew draft",
+    images: [image],
+  });
 });
 
 test("preserves duplicate image attachments when restoring a submission", () => {
@@ -679,10 +878,10 @@ test("rekey keeps a synchronously restored draft when React state is still empty
   clearDraft(sessionKey);
   setDraft(provisionalKey, { value: "restored before state flush", images: [] });
 
-  assert.deepEqual(
-    rekeyDraft(provisionalKey, sessionKey, { value: "", images: [] }),
-    { value: "restored before state flush", images: [] },
-  );
+  assert.deepEqual(rekeyDraft(provisionalKey, sessionKey, { value: "", images: [] }), {
+    value: "restored before state flush",
+    images: [],
+  });
   assert.equal(getDraft(provisionalKey), null);
   assert.deepEqual(getDraft(sessionKey), {
     value: "restored before state flush",
@@ -722,14 +921,26 @@ test("modelSupportsImageInput warns only when modality info is known and lacks i
     { id: "unknown", name: "Unknown", provider: "custom", input: undefined },
   ];
 
-  assert.equal(modelSupportsImageInput({ provider: "ollama", modelId: "text-only" }, modelList), false);
-  assert.equal(modelSupportsImageInput({ provider: "anthropic", modelId: "vision" }, modelList), true);
+  assert.equal(
+    modelSupportsImageInput({ provider: "ollama", modelId: "text-only" }, modelList),
+    false,
+  );
+  assert.equal(
+    modelSupportsImageInput({ provider: "anthropic", modelId: "vision" }, modelList),
+    true,
+  );
   // Unknown modality info never blocks the user.
-  assert.equal(modelSupportsImageInput({ provider: "custom", modelId: "unknown" }, modelList), true);
+  assert.equal(
+    modelSupportsImageInput({ provider: "custom", modelId: "unknown" }, modelList),
+    true,
+  );
   // Model missing from the list is treated as unknown.
   assert.equal(modelSupportsImageInput({ provider: "x", modelId: "missing" }, modelList), true);
   assert.equal(modelSupportsImageInput(null, modelList), true);
-  assert.equal(modelSupportsImageInput({ provider: "ollama", modelId: "text-only" }, undefined), true);
+  assert.equal(
+    modelSupportsImageInput({ provider: "ollama", modelId: "text-only" }, undefined),
+    true,
+  );
 });
 
 test("renders image warnings for known text-only defaults without an explicit model selection", () => {
@@ -745,7 +956,12 @@ test("renders image warnings for known text-only defaults without an explicit mo
   });
 
   try {
-    for (const [modelId, warningExpected] of [["text-only", true], ["vision", false], ["unknown", false], [null, false]]) {
+    for (const [modelId, warningExpected] of [
+      ["text-only", true],
+      ["vision", false],
+      ["unknown", false],
+      [null, false],
+    ]) {
       const html = renderToStaticMarkup(
         React.createElement(
           I18nProvider,
@@ -762,9 +978,16 @@ test("renders image warnings for known text-only defaults without an explicit mo
         ),
       );
 
-      assert.match(html, /<button[^>]*aria-label="Preview image"[^>]*aria-haspopup="dialog"[^>]*><img[^>]*src="data:image\/png;base64,aW1hZ2U="[^>]*\/><\/button>/);
+      assert.match(
+        html,
+        /<button[^>]*aria-label="Preview image"[^>]*aria-haspopup="dialog"[^>]*><img[^>]*src="data:image\/png;base64,aW1hZ2U="[^>]*\/><\/button>/,
+      );
       assert.match(html, /<button type="button" aria-label="Remove 1"/);
-      assert.equal(html.includes("Images may not be sent"), warningExpected, `default model: ${modelId}`);
+      assert.equal(
+        html.includes("Images may not be sent"),
+        warningExpected,
+        `default model: ${modelId}`,
+      );
       if (warningExpected) {
         assert.match(html, /The selected model \(Text Only\) does not support image input/);
         assert.ok(html.indexOf('role="alert"') < html.indexOf("<textarea"));

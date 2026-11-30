@@ -91,13 +91,24 @@ import {
 } from "./subagents";
 import { createSubagentController } from "./subagent-runtime";
 import { isBuiltInSubagentsEnabled } from "./subagent-settings";
-import { resolveShellTools } from "./powershell-settings";
-import { CHAT_ONLY_RESOURCE_LOADER_OPTIONS, contextFilesSystemPrompt } from "./chat-only";
+import { isPowerShellToolEnabled } from "./powershell-settings";
 import {
   appendSessionToolSelection,
   readSessionToolSelection,
   validateSessionToolSelection,
 } from "./session-tool-selection";
+import {
+  createToolControlExtension,
+  ensureToolControlExtensionLast,
+} from "./tool-control-extension";
+import {
+  readToolPolicy,
+  resolveEffectiveSessionTools,
+  resolveToolPolicy,
+  toolPolicyPath,
+} from "./tool-policy";
+import { estimateToolSchemaChars, getToolSourceGroup, type ToolSourceInfo } from "./tool-types";
+import { resolveProject } from "./worktree";
 
 // ============================================================================
 // Types
@@ -167,10 +178,13 @@ type ExtensionCommandContextActionsLike = {
 type AgentSessionWrapperOptions = {
   exactSystemPrompt?: () => string;
   projectId?: string | null;
+  projectRoot?: string;
   sandboxPolicy?: SandboxPolicy;
   sandboxOverride?: SandboxOverride;
   approvalController?: ApprovalModeController;
   chatOnly?: boolean;
+  isSubagentSession?: boolean;
+  setAllowedToolNames?: (names: readonly string[] | null) => void;
   onAgentRunComplete?: AgentRunCompleteListener;
   suppressCompletionNotifications?: boolean;
 };
@@ -227,16 +241,6 @@ export interface RpcSessionStartOptions {
   thinkingLevel?: ThinkingLevel;
 }
 
-const CODING_TOOL_NAMES = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
-const THINKING_LEVEL_NAMES = new Set<ThinkingLevel>([
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-]);
 const HANDOFF_SUMMARY_PROMPT = `Prepare a handoff summary for a new, independent session that will continue this work.
 
 Preserve the facts, constraints, decisions, current state, changed files, verification results, unresolved issues, and next actions needed to continue safely. Omit conversation details that are not useful to the next session. Adapt the structure and level of detail to this task. Do not continue the task and do not call tools. Return only the handoff summary.`;
@@ -291,19 +295,6 @@ class PlainTextTheme extends Theme {
 const PLAIN_TEXT_THEME = new PlainTextTheme();
 const CUSTOM_UI_KEYBINDINGS = new TuiKeybindingsManager(TUI_KEYBINDINGS);
 
-function withExtensionTools(session: AgentSessionLike, toolNames: string[]): string[] {
-  if (toolNames.length === 0) return [];
-
-  const codingToolNames = new Set(CODING_TOOL_NAMES);
-  const selectedToolNames = resolveShellTools(toolNames, session.settingsManager.getDefaultTools());
-  const extensionToolNames = session
-    .getAllTools()
-    .map((t) => t.name)
-    .filter((name) => !codingToolNames.has(name));
-
-  return [...new Set([...selectedToolNames, ...extensionToolNames])];
-}
-
 // ============================================================================
 // AgentSessionWrapper
 // Wraps AgentSession with the same interface the rest of the app expects
@@ -331,10 +322,13 @@ export class AgentSessionWrapper {
   private extensionBindingError: unknown = null;
   private readonly exactSystemPrompt?: () => string;
   projectId?: string | null;
+  private readonly projectRoot?: string;
   readonly sandboxPolicy?: SandboxPolicy;
   readonly sandboxOverride: SandboxOverride;
   private readonly approvalController: ApprovalModeController;
   private readonly chatOnly: boolean;
+  private readonly isSubagentSession: boolean;
+  private readonly setAllowedToolNames?: (names: readonly string[] | null) => void;
   private readonly onAgentRunComplete?: AgentRunCompleteListener;
   private readonly suppressCompletionNotifications: boolean;
   private unsubscribe: (() => void) | null = null;
@@ -351,10 +345,13 @@ export class AgentSessionWrapper {
   ) {
     this.exactSystemPrompt = options.exactSystemPrompt;
     this.projectId = options.projectId;
+    this.projectRoot = options.projectRoot;
     this.sandboxPolicy = options.sandboxPolicy;
     this.sandboxOverride = options.sandboxOverride ?? "inherit";
     this.approvalController = options.approvalController ?? { mode: "ask" };
     this.chatOnly = options.chatOnly ?? false;
+    this.isSubagentSession = options.isSubagentSession ?? false;
+    this.setAllowedToolNames = options.setAllowedToolNames;
     this.onAgentRunComplete = options.onAgentRunComplete;
     this.suppressCompletionNotifications = options.suppressCompletionNotifications ?? false;
     this.installExactSystemPromptContinuation();
@@ -567,9 +564,19 @@ export class AgentSessionWrapper {
     invalidateSessionListCache();
   }
 
-  setActiveToolSelection(toolNames: string[]): void {
-    this.inner.setActiveToolsByName(withExtensionTools(this.inner, toolNames));
+  setActiveToolSelection(toolNames: readonly string[] | undefined): string[] {
+    const registeredToolNames = this.inner.getAllTools().map((tool) => tool.name);
+    const effective = resolveEffectiveSessionTools({
+      registeredToolNames,
+      sessionToolNames: toolNames,
+      policy: readToolPolicy(),
+      projectRoot: this.projectRoot ?? this.cwd,
+      defaultShellTools: this.inner.settingsManager.getDefaultTools(),
+    });
+    this.setAllowedToolNames?.(effective);
+    this.inner.setActiveToolsByName(effective);
     this.applyExactSystemPrompt();
+    return effective;
   }
 
   private emit(event: AgentEvent): void {
@@ -1150,10 +1157,28 @@ export class AgentSessionWrapper {
         case "get_tools": {
           const all: ToolInfo[] = this.inner.getAllTools();
           const active = new Set<string>(this.inner.getActiveToolNames());
-          return all.map((t) => ({
-            ...t,
-            active: active.has(t.name),
-          }));
+          const defaultShellTools = this.inner.settingsManager?.getDefaultTools?.();
+          const includePowerShell =
+            process.platform === "win32" ||
+            isPowerShellToolEnabled(defaultShellTools) ||
+            active.has("powershell");
+          const policy = readToolPolicy();
+          const projectRoot = this.projectRoot ?? this.cwd;
+          return all
+            .filter((t) => includePowerShell || t.name !== "powershell")
+            .map((t) => {
+              const sourceInfo = t.sourceInfo as ToolSourceInfo | undefined;
+              const group = getToolSourceGroup(t.name, sourceInfo);
+              return {
+                ...t,
+                active: active.has(t.name),
+                sourceGroup: group.label,
+                sourceGroupId: group.id,
+                isBuiltIn: group.isBuiltIn,
+                schemaChars: estimateToolSchemaChars(t),
+                policy: resolveToolPolicy(policy, t.name, projectRoot),
+              };
+            });
         }
 
         case "get_commands": {
@@ -1186,7 +1211,8 @@ export class AgentSessionWrapper {
         }
 
         case "set_tools": {
-          const toolNames = command.toolNames as string[];
+          const toolNames =
+            command.toolNames === null ? undefined : (command.toolNames as string[] | undefined);
           this.setActiveToolSelection(toolNames);
           return null;
         }
@@ -1195,13 +1221,22 @@ export class AgentSessionWrapper {
           if (this.extensionUiAbortController.signal.aborted) {
             this.extensionUiAbortController = new AbortController();
           }
-          const activeToolNames = this.inner.getActiveToolNames();
+          const activeToolNamesBeforeReload = this.inner.getActiveToolNames();
           await this.waitForExtensionsBound();
           this.extensionStatuses.clear();
           this.resetExtensionWidgetsForReload();
           this.syncProjectTrust();
           await this.inner.reload();
-          this.setActiveToolSelection(activeToolNames);
+          if (this.isSubagentSession) {
+            this.inner.setActiveToolsByName(activeToolNamesBeforeReload);
+          } else {
+            const entries =
+              typeof this.inner.sessionManager?.getEntries === "function"
+                ? (this.inner.sessionManager.getEntries() as unknown as SessionEntry[])
+                : [];
+            const persistedTools = readSessionToolSelection(entries);
+            this.setActiveToolSelection(persistedTools);
+          }
           if (typeof this.inner.bindExtensions !== "function") {
             this.inner.extensionRunner.setUIContext?.(this.createExtensionUiContext(), "rpc");
           }
@@ -1977,6 +2012,7 @@ const SUBAGENT_CONTROLLER = createSubagentController({
         ? { exactSystemPrompt: () => options.exactSystemPrompt! }
         : {}),
       chatOnly: options?.chatOnly,
+      isSubagentSession: true,
       sandboxPolicy: options?.sandboxPolicy,
       approvalController: options?.approvalController,
       suppressCompletionNotifications: true,
@@ -2217,13 +2253,14 @@ export async function setRpcSessionSandbox(
   };
 }
 
-/** Persist a normal session's tool selection and rebuild when resource policy changes. */
+/** Persist a normal session's tool selection and apply it in place without rebuilding the session. */
 export async function setRpcSessionTools(
   sessionId: string,
   sessionFile: string | undefined,
   requestedToolNames: unknown,
 ): Promise<SetRpcSessionToolsResult> {
-  const toolNames = validateSessionToolSelection(requestedToolNames);
+  const toolNames =
+    requestedToolNames === null ? null : validateSessionToolSelection(requestedToolNames);
   const existing = getRpcSession(sessionId);
 
   if (!existing?.isAlive()) {
@@ -2247,41 +2284,10 @@ export async function setRpcSessionTools(
     throw new Error("Subagent tool selection is fixed by its profile");
   }
 
-  const hasCurrentResourcePolicy =
-    typeof existing.isChatOnly === "function" &&
-    typeof existing.setActiveToolSelection === "function";
-  const crossesChatOnlyBoundary =
-    !hasCurrentResourcePolicy || existing.isChatOnly() !== (toolNames.length === 0);
   appendSessionToolSelection(existing.inner.sessionManager, toolNames);
   invalidateSessionListCache();
-
-  if (!crossesChatOnlyBoundary) {
-    existing.setActiveToolSelection(toolNames);
-    return { session: existing, sessionId, recreated: false };
-  }
-
-  const persistedFile =
-    existing.sessionFile && existsSync(existing.sessionFile) ? existing.sessionFile : undefined;
-  const sessionCwd = existing.cwd;
-  const model = existing.inner.model;
-  const currentThinkingLevel = existing.inner.agent.state?.thinkingLevel;
-  await existing.shutdown();
-
-  if (persistedFile) {
-    const started = await startRpcSession(sessionId, persistedFile, undefined);
-    return { session: started.session, sessionId: started.realSessionId, recreated: true };
-  }
-
-  const started = await startRpcSession(`__recreate__${randomUUID()}`, "", sessionCwd, {
-    toolNames,
-    ...(existing.projectId !== undefined ? { projectId: existing.projectId } : {}),
-    ...(model ? { initialModel: { provider: model.provider, modelId: model.id } } : {}),
-    allowInitialModelFallback: true,
-    ...(currentThinkingLevel && THINKING_LEVEL_NAMES.has(currentThinkingLevel as ThinkingLevel)
-      ? { thinkingLevel: currentThinkingLevel as ThinkingLevel }
-      : {}),
-  });
-  return { session: started.session, sessionId: started.realSessionId, recreated: true };
+  existing.setActiveToolSelection(toolNames ?? undefined);
+  return { session: existing, sessionId, recreated: false };
 }
 
 function runtimeMessageText(entry: SessionMessageEntry): string {
@@ -2485,26 +2491,25 @@ export async function startRpcSession(
   const subagentLoadsResources = Boolean(
     subagentResources?.loadExtensions || subagentResources?.loadSkills,
   );
-  const chatOnly = selectedToolNames?.length === 0 && !subagentLoadsResources;
+  // Only subagent profiles with zero tools and no skills/extensions use chatOnly resource isolation.
+  // Normal sessions always load resources normally; 0 tools simply sends no tool schemas to the model.
+  const chatOnly = Boolean(
+    subagentResources && selectedToolNames?.length === 0 && !subagentLoadsResources,
+  );
+  let allowedToolNames: ReadonlySet<string> | null = null;
+  const setAllowedToolNames = (names: readonly string[] | null) => {
+    allowedToolNames = names === null ? null : new Set(names);
+  };
   const finishStartingSession = trackStartingSession(sessionCwd);
   const starting = (async () => {
     // Some extensions access the SDK's global theme even outside the terminal UI.
     if (!chatOnly) initTheme();
     const agentDir = getAgentDir();
+    const { projectRoot } = await resolveProject(sessionCwd);
 
-    // Determine which tools to pass based on requested toolNames.
-    // Since v0.68.0, session creation expects string[] tool names instead of Tool[] instances.
-    let toolsOption: string[] | undefined = subagentResources?.tools;
-    if (!subagentResources && selectedToolNames !== undefined) {
-      // toolNames === [] -> "all off" (an empty allow-list disables every tool).
-      // Otherwise DO NOT pass a builtin-only allow-list: passing CODING_TOOL_NAMES
-      // set allowedToolNames to coding builtins only, which filtered every
-      // extension/package-provided tool (e.g. subagents, web access) out of the
-      // tool registry — so they were unavailable in Pi Web sessions even though the
-      // `pi` CLI keeps them. Leaving the allow-list unset lets the SDK register all
-      // tools (and activate extension tools); we narrow the ACTIVE set below.
-      toolsOption = selectedToolNames.length === 0 ? [] : undefined;
-    }
+    // Subagent sessions pass an explicit tool allowlist; normal sessions always register
+    // every built-in and plugin tool and let the unified tool control layer set active tools.
+    const toolsOption: string[] | undefined = subagentResources?.tools;
 
     // Build services first so extension-registered providers are available
     // before the SDK restores the saved model from the session file.
@@ -2514,9 +2519,7 @@ export async function startRpcSession(
       ? subagentLoadsResources
         ? projectTrustReloadOptions(sessionCwd, agentDir)
         : undefined
-      : chatOnly
-        ? undefined
-        : projectTrustReloadOptions(sessionCwd, agentDir);
+      : projectTrustReloadOptions(sessionCwd, agentDir);
     const settingsManager = SettingsManager.create(sessionCwd, agentDir);
     const services = await createAgentSessionServices({
       cwd: sessionCwd,
@@ -2550,38 +2553,41 @@ export async function startRpcSession(
               }),
             ],
           }
-        : chatOnly
-          ? CHAT_ONLY_RESOURCE_LOADER_OPTIONS
-          : {
-              ...codexDocumentSkillOptions(),
-              extensionFactories: [
-                createApprovalGuardExtension(
-                  resolvedSandbox.policy,
-                  approvalController,
-                  explainApproval,
-                ),
-                createCodexWebSearchExtension(),
-                createCodexImageGenerationExtension({
-                  sandboxPolicy: resolvedSandbox.policy,
-                }),
-                createProjectCommandBashExtension({
-                  cwd: sessionCwd,
-                  settings: settingsManager,
-                  sandboxPolicy: resolvedSandbox.policy,
-                }),
-                createSubagentExtension(
-                  SUBAGENT_CONTROLLER.extensionRuntime,
-                  () => listSubagentProfiles(sessionCwd),
-                  isBuiltInSubagentsEnabled,
-                ),
-              ],
-              extensionsOverride: (base) =>
+        : {
+            ...codexDocumentSkillOptions(),
+            extensionFactories: [
+              createApprovalGuardExtension(
+                resolvedSandbox.policy,
+                approvalController,
+                explainApproval,
+              ),
+              createCodexWebSearchExtension(),
+              createCodexImageGenerationExtension({
+                sandboxPolicy: resolvedSandbox.policy,
+              }),
+              createProjectCommandBashExtension({
+                cwd: sessionCwd,
+                settings: settingsManager,
+                sandboxPolicy: resolvedSandbox.policy,
+              }),
+              createSubagentExtension(
+                SUBAGENT_CONTROLLER.extensionRuntime,
+                () => listSubagentProfiles(sessionCwd),
+                isBuiltInSubagentsEnabled,
+              ),
+              createToolControlExtension({
+                getAllowedToolNames: () => allowedToolNames,
+              }),
+            ],
+            extensionsOverride: (base) =>
+              ensureToolControlExtensionLast(
                 preferUserImageGenerationExtension(
                   preferUserWebSearchExtension(
                     preferUserBashExtension(preferPiWebSubagentExtension(base)),
                   ),
                 ),
-            },
+              ),
+          },
       ...(trustReloadOptions ? { resourceLoaderReloadOptions: trustReloadOptions } : {}),
     });
     if (!chatOnly && (!subagentResources || subagentResources.loadSkills)) {
@@ -2672,22 +2678,25 @@ export async function startRpcSession(
     );
     if (persistedPreferences.modelDefaultChanged) invalidateModelsCache();
 
-    // If specific tool names were requested (non-empty), set the active tools to the
-    // requested builtin coding tools PLUS all extension/package tools, so installed
-    // extensions stay usable in Pi Web just like in the `pi` CLI.
-    if (!subagentResources && !chatOnly) {
-      inner.setActiveToolsByName(
-        withExtensionTools(inner, selectedToolNames ?? inner.getActiveToolNames()),
-      );
+    // Apply the unified tool control layer to normal sessions: every built-in and
+    // plugin tool is governed by the same session/project/global policy.
+    if (!subagentResources) {
+      const effectiveTools = resolveEffectiveSessionTools({
+        registeredToolNames: inner.getAllTools().map((tool) => tool.name),
+        sessionToolNames: selectedToolNames,
+        policy: readToolPolicy(toolPolicyPath(agentDir)),
+        projectRoot,
+        defaultShellTools: inner.settingsManager.getDefaultTools(),
+      });
+      setAllowedToolNames(effectiveTools);
+      inner.setActiveToolsByName(effectiveTools);
     }
 
     const exactSystemPrompt =
       subagentResources?.exactSystemPrompt !== undefined
         ? () => subagentResources.exactSystemPrompt!
-        : chatOnly
-          ? subagentResources
-            ? () => subagentResources.appendSystemPrompt[0] ?? ""
-            : () => contextFilesSystemPrompt(inner.resourceLoader.getAgentsFiles().agentsFiles)
+        : chatOnly && subagentResources
+          ? () => subagentResources.appendSystemPrompt[0] ?? ""
           : undefined;
     const membership = readSessionProjectMembership(
       inner.sessionManager.getEntries() as unknown as SessionEntry[],
@@ -2695,10 +2704,13 @@ export async function startRpcSession(
     const wrapper = new AgentSessionWrapper(inner, {
       exactSystemPrompt,
       ...(membership.explicit ? { projectId: membership.projectId } : {}),
+      projectRoot,
       sandboxPolicy: resolvedSandbox.policy,
       sandboxOverride: resolvedSandbox.override,
       approvalController,
       chatOnly,
+      isSubagentSession: Boolean(subagentResources),
+      setAllowedToolNames,
       onAgentRunComplete: (completedSessionId) => {
         void notifySessionComplete(completedSessionId).catch((error) => {
           console.error(

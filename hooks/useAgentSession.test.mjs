@@ -208,7 +208,7 @@ test("side commands create a separate panel fork without changing the main sessi
   assert.match(source, /setHasEarlierMessages\(session\?\.relation\?\.kind === "side" \? false/);
   assert.match(
     chatWindowSource,
-    /const isEmptySide = session\?\.relation\?\.kind === "side" && messages\.length === 0/,
+    /const isEmptySide =\s*session\?\.relation\?\.kind === "side"\s*&&\s*messages\.length === 0/,
   );
   assert.match(chatWindowSource, /t\("side\.emptyDescription"\)/);
 });
@@ -223,38 +223,26 @@ test("fresh sessions preserve explicit Project or Recent membership", () => {
   assert.match(appShellSource, /setNewSessionProjectId\(projectId\)/);
 });
 
-test("fresh sessions use the global default while persisted and live sessions restore their selection", () => {
-  const preferenceSource = source.slice(
-    source.indexOf("  const setToolPresetState"),
-    source.indexOf("  const scrollToBottom"),
-  );
+test("sessions manage active tools through the unified set_tools and get_tools flow", () => {
   const loadToolsSource = source.slice(
     source.indexOf("  const loadTools = useCallback"),
     source.indexOf("  const promoteNewSession"),
   );
+  const ensureSource = source.slice(
+    source.indexOf("  const ensureNewSession = useCallback"),
+    source.indexOf("  const loadSessionTools = useCallback"),
+  );
   const changeSource = source.slice(
-    source.indexOf("  const handleToolPresetChange = useCallback"),
-    source.indexOf("  const scrollUserMsgToTop"),
+    source.indexOf("  const handleToolsChange = useCallback"),
+    source.indexOf("  const scrollToMessage"),
   );
 
-  assert.match(
-    preferenceSource,
-    /const existingSessionId = session\?\.id;[\s\S]*?useLayoutEffect\(\(\) => \{\s*if \(!existingSessionId && \(!isNew \|\| sessionIdRef\.current\)\) return;\s*setToolPresetState\(DEFAULT_SESSION_TOOL_PRESET\)/,
-  );
   assert.match(source, /if \(agentState\?\.running\) \{\s*loadTools\(session\.id\)/);
-  assert.match(
-    source,
-    /d\.toolNames !== undefined \? getPresetFromToolNames\(d\.toolNames\) : "default"/,
-  );
-  assert.doesNotMatch(changeSource, /setPreferredToolPreset/);
+  assert.doesNotMatch(ensureSource, /toolNames:/);
+  assert.match(loadToolsSource, /type: "get_tools"/);
+  assert.match(loadToolsSource, /setSessionTools\(tools\)/);
   assert.match(changeSource, /\(sid,\s*\{\s*type: "set_tools",\s*toolNames,?\s*\}\)/);
-  assert.match(changeSource, /activeSessionId !== sid \|\| result\?\.recreated/);
-  assert.match(
-    changeSource,
-    /result\?\.recreated[\s\S]*?maintainEventsConnected\(activeSessionId\)/,
-  );
-  assert.match(changeSource, /sessionIdRef\.current = activeSessionId/);
-  assert.doesNotMatch(loadToolsSource, /setPreferredToolPreset/);
+  assert.doesNotMatch(changeSource, /result\?\.recreated/);
 });
 
 test("first user messages expose both branch actions and edit before their own entry", () => {
@@ -265,7 +253,7 @@ test("first user messages expose both branch actions and edit before their own e
 
   assert.match(
     chatWindowSource,
-    /onFork=\{sessionBusy \|\| isNew \|\| session\?\.relation\?\.kind === "side" \? undefined : handleFork\}/,
+    /onFork=\{\s*sessionBusy \|\| isNew \|\| session\?\.relation\?\.kind === "side"\s*\?\s*undefined\s*:\s*handleFork\s*\}/,
   );
   assert.doesNotMatch(chatWindowSource, /idx === 0 && msg\.role === "user"/);
   assert.doesNotMatch(chatWindowSource, /prevAssistantEntryId/);
@@ -424,7 +412,7 @@ test("delegates event stream readiness and hides an empty agent phase", () => {
   );
   assert.match(
     chatWindowSource,
-    /streamState\.isStreaming && hasStreamingContent && streamState\.streamingMessage/,
+    /streamState\.isStreaming\s*&&\s*hasStreamingContent\s*&&\s*streamState\.streamingMessage/,
   );
   assert.match(
     chatWindowSource,
@@ -452,7 +440,7 @@ test("uses server pagination state instead of guessing from rendered rows", () =
   );
   assert.match(chatWindowSource, /loadContext\(sid, activeLeafId, historyCursor,/);
   assert.doesNotMatch(chatWindowSource, /const oldestId = entryIds\[0\]/);
-  assert.match(chatWindowSource, /!hasEarlierMessages \|\| !historyCursor\) return/);
+  assert.match(chatWindowSource, /!hasEarlierMessages \|\| !historyCursor\s*\)\s*return/);
   assert.match(chatWindowSource, /const hasMore = startIndex > 0 \|\| hasEarlierMessages/);
   assert.doesNotMatch(chatWindowSource, /rendered\.length >= visibleCount/);
 });
@@ -481,7 +469,7 @@ test("keeps the selected session warm while idle and renews its lease", () => {
   assert.match(source, /maintainEventsConnected\(sid\)/);
   assert.doesNotMatch(source, /void connectEvents\(/);
   assert.match(chatWindowSource, /sessionRunning\?: boolean/);
-  assert.match(chatWindowSource, /session, sessionRunning, newSessionCwd/);
+  assert.match(chatWindowSource, /session,\s*sessionRunning,\s*newSessionCwd/);
   assert.match(appShellSource, /runningSessionIds\.has\(selectedSession\.id\)/);
   assert.match(appShellSource, /onRunningSessionIdsChange=\{handleRunningSessionIdsChange\}/);
 });
@@ -563,7 +551,7 @@ test("reconnects active shell output to its streaming tool call", () => {
   assert.match(chatWindowSource, /const map = new Map\(activeToolResults\)/);
   assert.match(
     chatWindowSource,
-    /<MessageView message=\{streamState\.streamingMessage as AgentMessage\} toolResults=\{toolResultsMap\}/,
+    /<MessageView\s+message=\{streamState\.streamingMessage as AgentMessage\}\s+toolResults=\{toolResultsMap\}/,
   );
 });
 
@@ -612,7 +600,7 @@ test("routes blocking extension requests through deduplicated browser attention 
     extensionRequestSource,
     /isBlockingExtensionUiRequest\(request\)[\s\S]*?onAttentionNeeded\?\.\(request\)/,
   );
-  assert.match(chatWindowSource, /onAttentionNeeded, onSessionCreated/);
+  assert.match(chatWindowSource, /onAttentionNeeded,\s*onSessionCreated/);
   assert.match(completionSource, /if \(!shouldShowBrowserNotification\(\)\) return/);
   assert.doesNotMatch(completionSource, /pushActive/);
   assert.match(
@@ -776,7 +764,7 @@ test("keeps prompt anchor measurement outside the React update cycle", () => {
   assert.doesNotMatch(anchorLifecycleEffectSource, /streamState\.streamingMessage/);
   assert.match(
     anchorLifecycleEffectSource,
-    /spacer\.style\.height = nextPromptAnchorSpacerHeight > 0/,
+    /spacer\.style\.height =\s*nextPromptAnchorSpacerHeight > 0/,
   );
   assert.match(
     anchorLifecycleEffectSource,
@@ -800,7 +788,7 @@ test("keeps prompt anchor measurement outside the React update cycle", () => {
     anchorSyncEffectSource,
     /promptAnchorUpdateRef\.current\?\.\(\);\s*\}, \[streamState\.streamingMessage\]\)/,
   );
-  assert.match(chatWindowSource, /<div ref=\{messageContentRef\}[^>]*style=\{\{/);
+  assert.match(chatWindowSource, /<div\s+ref=\{messageContentRef\}[\s\S]*?style=\{\{/);
 });
 
 test("uses the prompt anchor as the only trailing message spacer", () => {

@@ -18,13 +18,14 @@ test("keeps System and Tools in separate adjacent toolbar actions", () => {
   assert.doesNotMatch(panelSource, /tool-definitions-heading/);
 });
 
-test("renders active tool definitions in a selectable master-detail layout", () => {
-  assert.match(panelSource, /tools\?\.filter\(\(tool\) => tool\.active\)/);
+test("renders grouped tool controls and definitions in a selectable master-detail layout", () => {
+  assert.match(panelSource, /groupTools\(tools\)/);
   assert.match(panelSource, /setSelectedToolName\(tool\.name\)/);
-  assert.match(panelSource, /activeTools\?\.some\(\(tool\) => tool\.name === current\)/);
+  assert.match(panelSource, /toggleTool\(tool\.name, event\.target\.checked\)/);
+  assert.match(panelSource, /toggleGroup\(group\)/);
   assert.match(panelSource, /className="tool-definitions-sidebar"/);
   assert.match(panelSource, /className="tool-definition-detail"/);
-  assert.match(panelSource, /grid-template-columns: clamp\(112px, 26%, 220px\) minmax\(0, 1fr\)/);
+  assert.match(panelSource, /grid-template-columns: clamp\(160px, 30%, 260px\) minmax\(0, 1fr\)/);
 });
 
 test("shows schema fields and metadata in the detail form", () => {
@@ -38,7 +39,7 @@ test("shows schema fields and metadata in the detail form", () => {
 test("preserves the two-column layout on narrow screens", () => {
   assert.match(
     panelSource,
-    /@media \(max-width: 640px\)[\s\S]*?\.tool-definitions-panel \{[\s\S]*?grid-template-columns: 112px minmax\(0, 1fr\)/,
+    /@media \(max-width: 640px\)[\s\S]*?\.tool-definitions-panel \{[\s\S]*?grid-template-columns: 148px minmax\(0, 1fr\)/,
   );
   assert.doesNotMatch(
     panelSource,

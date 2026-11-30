@@ -1,11 +1,37 @@
 "use client";
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
-import type { AgentMessage, AssistantContentBlock, AssistantMessage, BashExecutionMessage, BlockingExtensionUiRequest, ExtensionUiRequest, SessionInfo, SessionTreeNode, ToolResultMessage, UserMessage } from "@/lib/types";
+import type {
+  AgentMessage,
+  AssistantContentBlock,
+  AssistantMessage,
+  BashExecutionMessage,
+  BlockingExtensionUiRequest,
+  ExtensionUiRequest,
+  SessionInfo,
+  SessionTreeNode,
+  ToolResultMessage,
+  UserMessage,
+} from "@/lib/types";
 import { normalizeCustomPanelLines } from "@/lib/ansi";
 import { asBracketedPaste, toTerminalKeyData } from "@/lib/terminal-input";
-import { countToolCallBlocks, findFinalAssistantIndex, getAssistantErrorMessage, getDisplayableAssistantBlocks, isMessageGroupAnchor, splitFinalAssistantBlocks } from "@/lib/message-display";
+import {
+  countToolCallBlocks,
+  findFinalAssistantIndex,
+  getAssistantErrorMessage,
+  getDisplayableAssistantBlocks,
+  isMessageGroupAnchor,
+  splitFinalAssistantBlocks,
+} from "@/lib/message-display";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { buildQuotedSelection } from "@/lib/quoted-selection";
 import { isSubagentToolDetails, MessageView } from "./MessageView";
@@ -21,7 +47,7 @@ import { useAgentSession, type AgentPhase, type NoticeItem } from "@/hooks/useAg
 import { useDragDrop } from "@/hooks/useDragDrop";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import type { SessionStatsInfo } from "@/lib/pi-types";
-import type { ToolEntry } from "@/lib/tool-presets";
+import type { ToolEntry } from "@/lib/tool-types";
 import { findChatScrollAnchor, type ChatScrollPosition } from "@/lib/chat-scroll-position";
 import {
   captureScrollDistance,
@@ -52,17 +78,33 @@ interface Props {
   onSubagentRequested?: (args: string) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
-  onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void) => void;
+  onBranchDataChange?: (
+    tree: SessionTreeNode[],
+    activeLeafId: string | null,
+    onLeafChange: (leafId: string | null) => void,
+  ) => void;
   onSystemPromptChange?: (prompt: string | null) => void;
   onSystemToolsChange?: (tools: ToolEntry[] | null) => void;
   onSystemInfoLoaderChange?: (loader: (() => Promise<void>) | null) => void;
+  onSystemToolsUpdaterChange?: (
+    updater: ((toolNames: string[] | null) => Promise<void>) | null,
+  ) => void;
   onSessionStatsChange?: (stats: SessionStatsInfo | null) => void;
   onSessionStatsPanelOpen?: () => void;
-  onContextUsageChange?: (usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => void;
+  onContextUsageChange?: (
+    usage: { percent: number | null; contextWindow: number; tokens: number | null } | null,
+  ) => void;
   onOpenFile?: (filePath: string) => void;
   onOpenSession?: (sessionId: string) => void;
-  onSubagentAction?: (action: "open" | "steer" | "abort" | "resume" | "copy", sessionId: string) => void;
-  onAskInNewChat?: (prompt: string, sourceSessionId: string, sourceEntryId: string) => Promise<void>;
+  onSubagentAction?: (
+    action: "open" | "steer" | "abort" | "resume" | "copy",
+    sessionId: string,
+  ) => void;
+  onAskInNewChat?: (
+    prompt: string,
+    sourceSessionId: string,
+    sourceEntryId: string,
+  ) => Promise<void>;
   quoteSelectionEnabled?: boolean;
   initialPrompt?: string;
   onInitialPromptConsumed?: () => void;
@@ -74,7 +116,10 @@ interface Props {
   unlockAudio?: () => void;
 }
 
-function phaseLabel(phase: AgentPhase, t: (key: string, params?: Record<string, string | number>) => string): string | null {
+function phaseLabel(
+  phase: AgentPhase,
+  t: (key: string, params?: Record<string, string | number>) => string,
+): string | null {
   if (phase?.kind === "running_tools") {
     const latest = phase.tools[phase.tools.length - 1];
     if (latest?.progress) {
@@ -84,7 +129,10 @@ function phaseLabel(phase: AgentPhase, t: (key: string, params?: Record<string, 
     if (names.length === 0) return t("chat.runningTool");
     if (names.length === 1) return t("chat.runningNamedTool", { name: names[0] });
     if (names.length <= 3) return t("chat.runningTools", { names: names.join(", ") });
-    return t("chat.runningToolsMore", { names: names.slice(0, 2).join(", "), count: names.length - 2 });
+    return t("chat.runningToolsMore", {
+      names: names.slice(0, 2).join(", "),
+      count: names.length - 2,
+    });
   }
   if (phase?.kind === "waiting_model") return t("chat.waitingModel");
   if (phase?.kind === "running_command") return t("chat.runningCommand");
@@ -118,7 +166,16 @@ function withAssistantBlocks(
   return next;
 }
 
-function ProcessDetailsGroup({ messageCount, toolCallCount, runningSubagentCount, containsToolError, defaultExpanded = false, reveal = false, children, t }: {
+function ProcessDetailsGroup({
+  messageCount,
+  toolCallCount,
+  runningSubagentCount,
+  containsToolError,
+  defaultExpanded = false,
+  reveal = false,
+  children,
+  t,
+}: {
   messageCount: number;
   toolCallCount: number;
   runningSubagentCount: number;
@@ -133,24 +190,54 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, runningSubagentCount
     if (reveal) setExpanded(true);
   }, [reveal]);
   const count = toolCallCount || messageCount;
-  const countLabel = toolCallCount > 0
-    ? t(count === 1 ? "chat.toolCall" : "chat.toolCalls")
-    : t(count === 1 ? "chat.message" : "chat.messages");
+  const countLabel =
+    toolCallCount > 0
+      ? t(count === 1 ? "chat.toolCall" : "chat.toolCalls")
+      : t(count === 1 ? "chat.message" : "chat.messages");
   const open = expanded || reveal;
 
   return (
     <div className="chat-process">
-      <button className="chat-process-summary" type="button"
-        aria-expanded={open} onClick={() => setExpanded((value) => !value)}
-        title={open ? t("chat.collapseProcess") : t("chat.expandProcess")}>
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+      <button
+        className="chat-process-summary"
+        type="button"
+        aria-expanded={open}
+        onClick={() => setExpanded((value) => !value)}
+        title={open ? t("chat.collapseProcess") : t("chat.expandProcess")}
+      >
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          aria-hidden="true"
+        >
           <path strokeLinecap="round" d="M3 4h10M3 8h7M3 12h5" />
         </svg>
         <span>{t("chat.processDetails")}</span>
-        <span className="chat-process-count">{count} {countLabel}</span>
-        {runningSubagentCount > 0 && <span className="chat-process-running">{t("agentSwitcher.runningCount", { count: runningSubagentCount })}</span>}
-        {containsToolError && <span className="chat-process-error">{t("chat.workbench.toolError")}</span>}
-        <svg className="chat-process-chevron" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <span className="chat-process-count">
+          {count} {countLabel}
+        </span>
+        {runningSubagentCount > 0 && (
+          <span className="chat-process-running">
+            {t("agentSwitcher.runningCount", { count: runningSubagentCount })}
+          </span>
+        )}
+        {containsToolError && (
+          <span className="chat-process-error">{t("chat.workbench.toolError")}</span>
+        )}
+        <svg
+          className="chat-process-chevron"
+          width="10"
+          height="10"
+          viewBox="0 0 12 12"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          aria-hidden="true"
+        >
           <path d="m4 2.5 3.5 3.5L4 9.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
@@ -159,7 +246,46 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, runningSubagentCount
   );
 }
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, runningSessionIds, newSessionCwd, newSessionProjectId, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onHandoffCreated, onSideConversationRequested, onSubagentRequested, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onContextUsageChange, onOpenFile, onOpenSession, onSubagentAction, onAskInNewChat, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio }: Props) {
+export function ChatWindow({
+  session,
+  searchTarget,
+  onSearchTargetHandled,
+  initialScrollPosition,
+  onScrollPositionChange,
+  sessionRunning,
+  runningSessionIds,
+  newSessionCwd,
+  newSessionProjectId,
+  newSessionDraftKey,
+  onAgentEnd,
+  onAttentionNeeded,
+  onSessionCreated,
+  onSessionForked,
+  onHandoffCreated,
+  onSideConversationRequested,
+  onSubagentRequested,
+  modelsRefreshKey,
+  chatInputRef,
+  onBranchDataChange,
+  onSystemPromptChange,
+  onSystemToolsChange,
+  onSystemInfoLoaderChange,
+  onSystemToolsUpdaterChange,
+  onSessionStatsChange,
+  onSessionStatsPanelOpen,
+  onContextUsageChange,
+  onOpenFile,
+  onOpenSession,
+  onSubagentAction,
+  onAskInNewChat,
+  quoteSelectionEnabled = false,
+  initialPrompt,
+  onInitialPromptConsumed,
+  soundEnabled = true,
+  onSoundToggle,
+  playDoneSound = () => {},
+  unlockAudio,
+}: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = session?.relation?.kind !== "subagent";
@@ -173,37 +299,54 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   useEffect(() => {
     let cancelled = false;
     setProjectContext(null);
-    if (!activeProjectId) return () => { cancelled = true; };
+    if (!activeProjectId)
+      return () => {
+        cancelled = true;
+      };
     void fetch("/api/projects", { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json() as Promise<{ projects?: Array<{
-          id: string;
-          name: string;
-          primaryRoot: string;
-          sandbox: { mode: "off" | "read-only" | "workspace-write"; network: boolean };
-        }> }>;
+        return response.json() as Promise<{
+          projects?: Array<{
+            id: string;
+            name: string;
+            primaryRoot: string;
+            sandbox: { mode: "off" | "read-only" | "workspace-write"; network: boolean };
+          }>;
+        }>;
       })
       .then((data) => {
         if (cancelled) return;
         const project = data.projects?.find((candidate) => candidate.id === activeProjectId);
-        setProjectContext(project ? {
-          name: project.name,
-          primaryRoot: project.primaryRoot,
-          sandbox: project.sandbox,
-        } : null);
+        setProjectContext(
+          project
+            ? {
+                name: project.name,
+                primaryRoot: project.primaryRoot,
+                sandbox: project.sandbox,
+              }
+            : null,
+        );
       })
       .catch((projectError) => {
         if (!cancelled) console.error("[my-pi] failed to load project context:", projectError);
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [activeProjectId]);
 
-  const newSessionSandbox = useMemo(() => projectContext ? {
-    projectRoot: projectContext.primaryRoot,
-    mode: projectContext.sandbox.mode,
-    network: projectContext.sandbox.network,
-  } : null, [projectContext]);
+  const newSessionSandbox = useMemo(
+    () =>
+      projectContext
+        ? {
+            projectRoot: projectContext.primaryRoot,
+            mode: projectContext.sandbox.mode,
+            network: projectContext.sandbox.network,
+          }
+        : null,
+    [projectContext],
+  );
 
   // Wrap onAgentEnd to play the completion sound. This is more reliable than
   // wrapping handleAgentEventRef because useAgentSession overwrites that ref
@@ -222,12 +365,18 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [completionNotificationsEnabled, onAgentEnd]);
 
   // 稳定化 onEditContent 引用，配合 React.memo 防止历史消息重渲染
-  const handleEditContent = useCallback((message: UserMessage) => {
-    chatInputRef?.current?.replaceMessage(message);
-  }, [chatInputRef]);
+  const handleEditContent = useCallback(
+    (message: UserMessage) => {
+      chatInputRef?.current?.replaceMessage(message);
+    },
+    [chatInputRef],
+  );
 
-  const initialScrollPositionRef = useRef(searchTarget ? null : initialScrollPosition ?? null);
-  const [pendingScrollRestore, setPendingScrollRestore] = useState<Extract<ChatScrollPosition, { atBottom: false }> | null>(() => {
+  const initialScrollPositionRef = useRef(searchTarget ? null : (initialScrollPosition ?? null));
+  const [pendingScrollRestore, setPendingScrollRestore] = useState<Extract<
+    ChatScrollPosition,
+    { atBottom: false }
+  > | null>(() => {
     const position = initialScrollPositionRef.current;
     return position && !position.atBottom ? position : null;
   });
@@ -239,29 +388,98 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const [handoffError, setHandoffError] = useState<string | null>(null);
 
   const {
-    loading, error, messages, activeToolResults, entryIds, historyCursor, hasEarlierMessages, streamState,
-    agentRunning, bashRunning, pendingBash, modelNames, modelList, modelError, modelScopeWarnings, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
-    sandbox, sandboxChanging, sandboxError, approvalMode, approvalChanging,
-    retryInfo, contextUsage, forkingEntryId,
-    isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
-    slashCommands, slashCommandsLoading, queuedMessages, goal, updateSessionGoal,
-    notices, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput, addNotice, setNoticePaused,
+    loading,
+    error,
+    messages,
+    activeToolResults,
+    entryIds,
+    historyCursor,
+    hasEarlierMessages,
+    streamState,
+    agentRunning,
+    bashRunning,
+    pendingBash,
+    modelNames,
+    modelList,
+    modelError,
+    modelScopeWarnings,
+    modelThinkingLevels,
+    modelThinkingLevelMaps,
+    sessionTools,
+    toolsLoading,
+    toolsChanging,
+    thinkingLevel,
+    sandbox,
+    sandboxChanging,
+    sandboxError,
+    approvalMode,
+    approvalChanging,
+    retryInfo,
+    contextUsage,
+    forkingEntryId,
+    isCompacting,
+    compactError,
+    compactResult,
+    displayModel: displayModelValue,
+    modelSwitching,
+    sessionStats,
+    slashCommands,
+    slashCommandsLoading,
+    queuedMessages,
+    goal,
+    updateSessionGoal,
+    notices,
+    extensionDialog,
+    extensionCustomUi,
+    extensionStatuses,
+    extensionWidgets,
+    respondToExtensionUi,
+    sendExtensionCustomInput,
+    addNotice,
+    setNoticePaused,
     isAutoModelSelection,
     agentPhase,
     isNew,
-    sessionIdRef, scrollContainerRef,
-    lastUserMsgRef, promptAnchorActive,
-    handleSend, handleAbort, handleFork, handleNavigate, handleModelChange,
+    sessionIdRef,
+    scrollContainerRef,
+    lastUserMsgRef,
+    promptAnchorActive,
+    handleSend,
+    handleAbort,
+    handleFork,
+    handleNavigate,
+    handleModelChange,
     ensureSessionForAttachments,
-    handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
+    handleCompact,
+    handleSteer,
+    handleFollowUp,
+    handlePromptWithStreamingBehavior,
+    handleAbortCompaction,
     handleRecallQueue,
     handleBuiltinSlashCommand,
-    handleToolPresetChange, handleThinkingLevelChange, handleSandboxChange, handleApprovalModeChange, loadSlashCommands, scrollUserMsgToTop,
-    loadSession, loadContext, activeLeafId, scrollToBottom, scrollToMessage,
+    handleToolsChange,
+    loadSessionTools,
+    handleThinkingLevelChange,
+    handleSandboxChange,
+    handleApprovalModeChange,
+    loadSlashCommands,
+    scrollUserMsgToTop,
+    loadSession,
+    loadContext,
+    activeLeafId,
+    scrollToBottom,
+    scrollToMessage,
   } = useAgentSession({
-    session, sessionRunning, newSessionCwd, newSessionProjectId, newSessionDraftKey,
+    session,
+    sessionRunning,
+    newSessionCwd,
+    newSessionProjectId,
+    newSessionDraftKey,
     newSessionSandbox,
-    onAgentEnd: wrappedOnAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked,
+    onAgentEnd: wrappedOnAgentEnd,
+    onAttentionNeeded,
+    onSessionCreated,
+    onSessionForked,
     onHandoffPrepared: (summary, visibleCommand) => {
       setHandoffError(null);
       setHandoffCommand(visibleCommand);
@@ -270,38 +488,59 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     onHandoffPreparingChange: setHandoffPreparing,
     onSideConversationRequested,
     onSubagentRequested,
-    modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
+    modelsRefreshKey,
+    chatInputRef,
+    onBranchDataChange,
+    onSystemPromptChange,
+    onSystemToolsChange,
+    onSystemInfoLoaderChange,
+    onSystemToolsUpdaterChange,
+    onSessionStatsPanelOpen,
     deferInitialScroll: Boolean(pendingScrollRestore),
   });
   const sessionBusy = agentRunning || bashRunning;
-  const confirmHandoff = useCallback(async (summary: string) => {
-    const sourceSessionId = sessionIdRef.current;
-    if (!sourceSessionId) return;
-    setHandoffBusy(true);
-    setHandoffError(null);
-    try {
-      const response = await fetch(`/api/sessions/${encodeURIComponent(sourceSessionId)}/handoff`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ summary, command: handoffCommand }),
-      });
-      const data = await response.json().catch(() => ({})) as { newSessionId?: string; started?: boolean; warning?: string; error?: string };
-      if (!response.ok || !data.newSessionId) throw new Error(data.error ?? `HTTP ${response.status}`);
-      await loadSession(sourceSessionId, true).catch(() => false);
-      setHandoffSummary(null);
-      if (data.warning) {
-        addNotice({
-          type: "warning",
-          message: `The handoff session was created but could not start automatically: ${data.warning}`,
-        });
+  const confirmHandoff = useCallback(
+    async (summary: string) => {
+      const sourceSessionId = sessionIdRef.current;
+      if (!sourceSessionId) return;
+      setHandoffBusy(true);
+      setHandoffError(null);
+      try {
+        const response = await fetch(
+          `/api/sessions/${encodeURIComponent(sourceSessionId)}/handoff`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ summary, command: handoffCommand }),
+          },
+        );
+        const data = (await response.json().catch(() => ({}))) as {
+          newSessionId?: string;
+          started?: boolean;
+          warning?: string;
+          error?: string;
+        };
+        if (!response.ok || !data.newSessionId)
+          throw new Error(data.error ?? `HTTP ${response.status}`);
+        await loadSession(sourceSessionId, true).catch(() => false);
+        setHandoffSummary(null);
+        if (data.warning) {
+          addNotice({
+            type: "warning",
+            message: `The handoff session was created but could not start automatically: ${data.warning}`,
+          });
+        }
+        onHandoffCreated?.(data.newSessionId);
+      } catch (handoffCause) {
+        setHandoffError(
+          handoffCause instanceof Error ? handoffCause.message : String(handoffCause),
+        );
+      } finally {
+        setHandoffBusy(false);
       }
-      onHandoffCreated?.(data.newSessionId);
-    } catch (handoffCause) {
-      setHandoffError(handoffCause instanceof Error ? handoffCause.message : String(handoffCause));
-    } finally {
-      setHandoffBusy(false);
-    }
-  }, [addNotice, handoffCommand, loadSession, onHandoffCreated, sessionIdRef]);
+    },
+    [addNotice, handoffCommand, loadSession, onHandoffCreated, sessionIdRef],
+  );
   const [quotedSelection, setQuotedSelection] = useState<{
     text: string;
     top: number;
@@ -328,7 +567,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     const selection = window.getSelection();
     const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
     const root = messageContentRef.current;
-    if (!selection || selection.isCollapsed || !range || !root || !root.contains(range.commonAncestorContainer)) {
+    if (
+      !selection ||
+      selection.isCollapsed ||
+      !range ||
+      !root ||
+      !root.contains(range.commonAncestorContainer)
+    ) {
       setQuotedSelection(null);
       return;
     }
@@ -338,17 +583,23 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       return;
     }
     const rect = range.getBoundingClientRect();
-    const ancestor = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
-      ? range.commonAncestorContainer as Element
-      : range.commonAncestorContainer.parentElement;
-    const start = range.startContainer.nodeType === Node.ELEMENT_NODE
-      ? range.startContainer as Element
-      : range.startContainer.parentElement;
-    const end = range.endContainer.nodeType === Node.ELEMENT_NODE
-      ? range.endContainer as Element
-      : range.endContainer.parentElement;
+    const ancestor =
+      range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+        ? (range.commonAncestorContainer as Element)
+        : range.commonAncestorContainer.parentElement;
+    const start =
+      range.startContainer.nodeType === Node.ELEMENT_NODE
+        ? (range.startContainer as Element)
+        : range.startContainer.parentElement;
+    const end =
+      range.endContainer.nodeType === Node.ELEMENT_NODE
+        ? (range.endContainer as Element)
+        : range.endContainer.parentElement;
     const sourceEntryId = [ancestor, start, end]
-      .map((element) => element?.closest<HTMLElement>("[data-message-role=\"assistant\"]")?.dataset.entryId)
+      .map(
+        (element) =>
+          element?.closest<HTMLElement>('[data-message-role="assistant"]')?.dataset.entryId,
+      )
       .find((entryId): entryId is string => Boolean(entryId));
     setQuotedSelection({
       text,
@@ -360,11 +611,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   useEffect(() => {
     if (!quoteInputOpen || !quotedSelection) return;
-    quoteChatInputRef.current?.insertIfEmpty(buildQuotedSelection(
-      quotedSelection.text,
-      t("chat.quoteIntro"),
-      t("chat.quoteQuestion"),
-    ));
+    quoteChatInputRef.current?.insertIfEmpty(
+      buildQuotedSelection(quotedSelection.text, t("chat.quoteIntro"), t("chat.quoteQuestion")),
+    );
   }, [quoteInputOpen, quotedSelection, t]);
 
   useLayoutEffect(() => {
@@ -395,7 +644,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   useEffect(() => {
     if (!quotedSelection) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!quoteInputOpen && !quotePopoverRef.current?.contains(event.target as Node)) closeQuotedSelection();
+      if (!quoteInputOpen && !quotePopoverRef.current?.contains(event.target as Node))
+        closeQuotedSelection();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing) return;
@@ -413,35 +663,47 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   const askSelectionHere = useCallback(() => {
     if (!quotedSelection) return;
-    chatInputRef?.current?.insertText(buildQuotedSelection(
-      quotedSelection.text,
-      t("chat.quoteIntro"),
-      t("chat.quoteQuestion"),
-    ));
+    chatInputRef?.current?.insertText(
+      buildQuotedSelection(quotedSelection.text, t("chat.quoteIntro"), t("chat.quoteQuestion")),
+    );
     window.getSelection()?.removeAllRanges();
     closeQuotedSelection();
   }, [chatInputRef, quotedSelection, closeQuotedSelection, t]);
 
-  const askSelectionInNewChat = useCallback(async (prompt: string) => {
-    const sourceSessionId = sessionIdRef.current ?? session?.id;
-    if (quoteSubmitting || !prompt.trim() || !quotedSelection?.sourceEntryId || !sourceSessionId || !onAskInNewChat) return;
-    setQuoteSubmitting(true);
-    setQuoteError(null);
-    unlockAudio?.();
-    try {
-      await onAskInNewChat(
-        prompt,
-        sourceSessionId,
-        quotedSelection.sourceEntryId,
-      );
-      closeQuotedSelection();
-    } catch (error) {
-      quoteChatInputRef.current?.restoreSubmission(prompt);
-      setQuoteError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setQuoteSubmitting(false);
-    }
-  }, [onAskInNewChat, quotedSelection, quoteSubmitting, session?.id, sessionIdRef, closeQuotedSelection, unlockAudio]);
+  const askSelectionInNewChat = useCallback(
+    async (prompt: string) => {
+      const sourceSessionId = sessionIdRef.current ?? session?.id;
+      if (
+        quoteSubmitting ||
+        !prompt.trim() ||
+        !quotedSelection?.sourceEntryId ||
+        !sourceSessionId ||
+        !onAskInNewChat
+      )
+        return;
+      setQuoteSubmitting(true);
+      setQuoteError(null);
+      unlockAudio?.();
+      try {
+        await onAskInNewChat(prompt, sourceSessionId, quotedSelection.sourceEntryId);
+        closeQuotedSelection();
+      } catch (error) {
+        quoteChatInputRef.current?.restoreSubmission(prompt);
+        setQuoteError(error instanceof Error ? error.message : String(error));
+      } finally {
+        setQuoteSubmitting(false);
+      }
+    },
+    [
+      onAskInNewChat,
+      quotedSelection,
+      quoteSubmitting,
+      session?.id,
+      sessionIdRef,
+      closeQuotedSelection,
+      unlockAudio,
+    ],
+  );
 
   const initialPromptSentRef = useRef(false);
   useEffect(() => {
@@ -453,10 +715,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   useEffect(() => {
     if (
-      !completionNotificationsEnabled
-      || !extensionDialog
-      || soundedExtensionDialogIdRef.current === extensionDialog.id
-    ) return;
+      !completionNotificationsEnabled ||
+      !extensionDialog ||
+      soundedExtensionDialogIdRef.current === extensionDialog.id
+    )
+      return;
     soundedExtensionDialogIdRef.current = extensionDialog.id;
     playDoneSoundRef.current();
   }, [completionNotificationsEnabled, extensionDialog]);
@@ -480,11 +743,12 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   pendingScrollRestoreRef.current = pendingScrollRestore;
   const [pendingSearchScroll, setPendingSearchScroll] = useState<Props["searchTarget"]>(null);
   const searchMessage = messages[entryIds.indexOf(pendingSearchScroll?.entryId ?? "")];
-  const searchBlock = searchMessage?.role === "assistant"
-    ? (pendingSearchScroll?.blockIndex === undefined
-      ? searchMessage.content.find((block) => block.type === "text")
-      : searchMessage.content[pendingSearchScroll.blockIndex])
-    : undefined;
+  const searchBlock =
+    searchMessage?.role === "assistant"
+      ? pendingSearchScroll?.blockIndex === undefined
+        ? searchMessage.content.find((block) => block.type === "text")
+        : searchMessage.content[pendingSearchScroll.blockIndex]
+      : undefined;
   const searchHistoryRef = useRef({ entryIds, historyCursor, hasEarlierMessages });
   searchHistoryRef.current = { entryIds, historyCursor, hasEarlierMessages };
 
@@ -539,14 +803,18 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       let hasMore = initialHistory.hasEarlierMessages;
       try {
         while (hasMore && before && !controller.signal.aborted) {
-          const context = await loadContext(sessionId, activeLeafId, before, { signal: controller.signal });
+          const context = await loadContext(sessionId, activeLeafId, before, {
+            signal: controller.signal,
+          });
           if (controller.signal.aborted) return;
           if (!context) {
             scrollToBottom("instant");
             setPendingScrollRestore(null);
             return;
           }
-          setVisibleCount((current) => current + Math.max(VISIBLE_PAGE_SIZE, context.messages.length * 2));
+          setVisibleCount(
+            (current) => current + Math.max(VISIBLE_PAGE_SIZE, context.messages.length * 2),
+          );
           if (context.entryIds.includes(position.anchorEntryId)) {
             setRestoreAnchorReady(true);
             return;
@@ -570,15 +838,24 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       // A branch change cancels restoration and must reveal the new context.
       setPendingScrollRestore(null);
     };
-  }, [activeLeafId, loadContext, loading, pendingScrollRestore, scrollToBottom, searchTarget, session?.id]);
+  }, [
+    activeLeafId,
+    loadContext,
+    loading,
+    pendingScrollRestore,
+    scrollToBottom,
+    searchTarget,
+    session?.id,
+  ]);
 
   useLayoutEffect(() => {
     const position = pendingScrollRestore;
     const content = messageContentRef.current;
     if (!position || !content || searchTarget) return;
-    const element = Array.from(content.children).find((candidate) => (
-      candidate instanceof HTMLElement && candidate.dataset.entryId === position.anchorEntryId
-    ));
+    const element = Array.from(content.children).find(
+      (candidate) =>
+        candidate instanceof HTMLElement && candidate.dataset.entryId === position.anchorEntryId,
+    );
     if (element instanceof HTMLElement) {
       scrollToMessage(element, position.anchorOffset);
       setPendingScrollRestore(null);
@@ -588,7 +865,15 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       scrollToBottom("instant");
       setPendingScrollRestore(null);
     }
-  }, [entryIds, pendingScrollRestore, restoreAnchorReady, scrollToBottom, scrollToMessage, searchTarget, visibleCount]);
+  }, [
+    entryIds,
+    pendingScrollRestore,
+    restoreAnchorReady,
+    scrollToBottom,
+    scrollToMessage,
+    searchTarget,
+    visibleCount,
+  ]);
 
   useEffect(() => {
     if (!searchTarget || loading) return;
@@ -607,15 +892,28 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         loadingOlderRef.current = false;
         prevScrollDistanceRef.current = null;
       }
-      if (!found && !sessionBusy && history.hasEarlierMessages && history.historyCursor && !loadingOlderRef.current) {
+      if (
+        !found &&
+        !sessionBusy &&
+        history.hasEarlierMessages &&
+        history.historyCursor &&
+        !loadingOlderRef.current
+      ) {
         paginationRef.current = controller;
         loadingOlderRef.current = true;
         let cursor = history.historyCursor;
         try {
           while (cursor && !controller.signal.aborted) {
             const container = scrollContainerRef.current;
-            if (container) prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
-            const context = await loadContext(searchTarget.sessionId, activeLeafId, cursor, { tail: 400, signal: controller.signal });
+            if (container)
+              prevScrollDistanceRef.current = captureScrollDistance(
+                container.scrollHeight,
+                container.scrollTop,
+              );
+            const context = await loadContext(searchTarget.sessionId, activeLeafId, cursor, {
+              tail: 400,
+              signal: controller.signal,
+            });
             if (controller.signal.aborted) return;
             if (!context) {
               prevScrollDistanceRef.current = null;
@@ -623,7 +921,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             }
             setVisibleCount((count) => count + context.messages.length);
             found = context.entryIds.includes(searchTarget.entryId);
-            if (found || !context.hasMore || !context.oldestEntryId || context.oldestEntryId === cursor) break;
+            if (
+              found ||
+              !context.hasMore ||
+              !context.oldestEntryId ||
+              context.oldestEntryId === cursor
+            )
+              break;
             cursor = context.oldestEntryId;
           }
         } finally {
@@ -644,43 +948,69 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       controller.abort();
       release();
     };
-  }, [searchTarget, loading, activeLeafId, sessionBusy, loadContext, onSearchTargetHandled, scrollContainerRef]);
+  }, [
+    searchTarget,
+    loading,
+    activeLeafId,
+    sessionBusy,
+    loadContext,
+    onSearchTargetHandled,
+    scrollContainerRef,
+  ]);
 
   useLayoutEffect(() => {
     if (!pendingSearchScroll || pendingSearchScroll !== searchTarget) return;
     const selector = `[data-entry-id="${CSS.escape(pendingSearchScroll.entryId)}"]`;
-    const element = scrollContainerRef.current?.querySelector<HTMLElement>(searchMessage?.role === "user" ? selector : `${selector} [data-search-target]`);
+    const element = scrollContainerRef.current?.querySelector<HTMLElement>(
+      searchMessage?.role === "user" ? selector : `${selector} [data-search-target]`,
+    );
     if (element) {
       scrollToMessage(element);
-      element.animate([
-        { backgroundColor: "var(--bg-selected)" },
-        { backgroundColor: "transparent" },
-      ], { duration: 2500 });
+      element.animate(
+        [{ backgroundColor: "var(--bg-selected)" }, { backgroundColor: "transparent" }],
+        { duration: 2500 },
+      );
     }
     setPendingSearchScroll(null);
     onSearchTargetHandled?.(pendingSearchScroll);
-  }, [pendingSearchScroll, searchTarget, searchMessage, scrollContainerRef, scrollToMessage, onSearchTargetHandled]);
+  }, [
+    pendingSearchScroll,
+    searchTarget,
+    searchMessage,
+    scrollContainerRef,
+    scrollToMessage,
+    onSearchTargetHandled,
+  ]);
 
-  useLayoutEffect(() => () => {
-    const controller = paginationRef.current;
-    if (!controller) return;
-    controller.abort();
-    paginationRef.current = null;
-    loadingOlderRef.current = false;
-    prevScrollDistanceRef.current = null;
-  }, [activeLeafId, session?.id]);
+  useLayoutEffect(
+    () => () => {
+      const controller = paginationRef.current;
+      if (!controller) return;
+      controller.abort();
+      paginationRef.current = null;
+      loadingOlderRef.current = false;
+      prevScrollDistanceRef.current = null;
+    },
+    [activeLeafId, session?.id],
+  );
 
   const loadEarlierMessages = useCallback(async () => {
     const container = scrollContainerRef.current;
     const sid = session?.id ?? sessionIdRef.current;
-    if (!container || !sid || loadingOlderRef.current || !hasEarlierMessages || !historyCursor) return;
+    if (!container || !sid || loadingOlderRef.current || !hasEarlierMessages || !historyCursor)
+      return;
 
     const controller = new AbortController();
     paginationRef.current = controller;
     loadingOlderRef.current = true;
-    prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+    prevScrollDistanceRef.current = captureScrollDistance(
+      container.scrollHeight,
+      container.scrollTop,
+    );
     try {
-      const context = await loadContext(sid, activeLeafId, historyCursor, { signal: controller.signal });
+      const context = await loadContext(sid, activeLeafId, historyCursor, {
+        signal: controller.signal,
+      });
       if (controller.signal.aborted) return;
       if (context?.messages.length) {
         setVisibleCount((current) => current + context.messages.length);
@@ -693,7 +1023,15 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         loadingOlderRef.current = false;
       }
     }
-  }, [activeLeafId, hasEarlierMessages, historyCursor, loadContext, scrollContainerRef, session?.id, sessionIdRef]);
+  }, [
+    activeLeafId,
+    hasEarlierMessages,
+    historyCursor,
+    loadContext,
+    scrollContainerRef,
+    session?.id,
+    sessionIdRef,
+  ]);
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
@@ -728,29 +1066,34 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // Compare scalar fields to avoid loops from new object identity each render.
   const statsKey = sessionStats
     ? [
-      sessionStats.sessionId,
-      sessionStats.sessionFile ?? "",
-      sessionStats.sessionName ?? "",
-      sessionStats.userMessages,
-      sessionStats.assistantMessages,
-      sessionStats.toolCalls,
-      sessionStats.toolResults,
-      sessionStats.totalMessages,
-      sessionStats.tokens.input,
-      sessionStats.tokens.output,
-      sessionStats.tokens.cacheRead,
-      sessionStats.tokens.cacheWrite,
-      sessionStats.tokens.total,
-      sessionStats.cost ?? 0,
-      sessionStats.totalActiveMs ?? 0,
-    ].join("|")
+        sessionStats.sessionId,
+        sessionStats.sessionFile ?? "",
+        sessionStats.sessionName ?? "",
+        sessionStats.userMessages,
+        sessionStats.assistantMessages,
+        sessionStats.toolCalls,
+        sessionStats.toolResults,
+        sessionStats.totalMessages,
+        sessionStats.tokens.input,
+        sessionStats.tokens.output,
+        sessionStats.tokens.cacheRead,
+        sessionStats.tokens.cacheWrite,
+        sessionStats.tokens.total,
+        sessionStats.cost ?? 0,
+        sessionStats.totalActiveMs ?? 0,
+      ].join("|")
     : null;
   const sessionStatsRef = useRef(sessionStats);
   sessionStatsRef.current = sessionStats;
   useEffect(() => {
     onSessionStatsChange?.(sessionStatsRef.current);
   }, [statsKey, onSessionStatsChange]);
-  useEffect(() => () => { onSessionStatsChange?.(null); }, [onSessionStatsChange]);
+  useEffect(
+    () => () => {
+      onSessionStatsChange?.(null);
+    },
+    [onSessionStatsChange],
+  );
 
   // Push context usage up to AppShell as well.
   const ctxKey = contextUsage
@@ -761,13 +1104,22 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   useEffect(() => {
     onContextUsageChange?.(contextUsageRef.current);
   }, [ctxKey, onContextUsageChange]);
-  useEffect(() => () => { onContextUsageChange?.(null); }, [onContextUsageChange]);
+  useEffect(
+    () => () => {
+      onContextUsageChange?.(null);
+    },
+    [onContextUsageChange],
+  );
 
-  const onDrop = useCallback((files: File[]) => {
-    chatInputRef?.current?.addFiles(files);
-  }, [chatInputRef]);
+  const onDrop = useCallback(
+    (files: File[]) => {
+      chatInputRef?.current?.addFiles(files);
+    },
+    [chatInputRef],
+  );
 
-  const { isDragOver, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } = useDragDrop(onDrop);
+  const { isDragOver, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } =
+    useDragDrop(onDrop);
 
   // Stable Map identity: `messages` doesn't change during streaming updates
   // (the streaming message lives in streamState), so memoized MessageViews
@@ -800,7 +1152,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [messages.length]);
 
   const isEmptyNew = isNew && messages.length === 0 && !streamState.isStreaming && !sessionBusy;
-  const isEmptySide = session?.relation?.kind === "side" && messages.length === 0 && !streamState.isStreaming && !sessionBusy;
+  const isEmptySide =
+    session?.relation?.kind === "side" &&
+    messages.length === 0 &&
+    !streamState.isStreaming &&
+    !sessionBusy;
   const hasStreamingContent = Boolean(streamState.streamingMessage?.content.length);
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
   const promptAnchorSpacerRef = useRef<HTMLDivElement | null>(null);
@@ -827,21 +1183,19 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     let disposed = false;
     const updatePromptAnchorSpacer = () => {
       if (
-        disposed
-        || scrollContainerRef.current !== container
-        || messageContentRef.current !== messageContent
-        || lastUserMsgRef.current !== userMessage
-        || promptAnchorSpacerRef.current !== spacer
-      ) return;
+        disposed ||
+        scrollContainerRef.current !== container ||
+        messageContentRef.current !== messageContent ||
+        lastUserMsgRef.current !== userMessage ||
+        promptAnchorSpacerRef.current !== spacer
+      )
+        return;
 
       const containerTop = container.getBoundingClientRect().top;
-      const userMessageTop = userMessage.getBoundingClientRect().top
-        - containerTop
-        + container.scrollTop;
+      const userMessageTop =
+        userMessage.getBoundingClientRect().top - containerTop + container.scrollTop;
       const targetTop = Math.max(0, userMessageTop - 16);
-      const contentEnd = spacer.getBoundingClientRect().top
-        - containerTop
-        + container.scrollTop;
+      const contentEnd = spacer.getBoundingClientRect().top - containerTop + container.scrollTop;
       const nextPromptAnchorSpacerHeight = getPromptAnchorSpacerHeight(
         targetTop,
         contentEnd,
@@ -849,15 +1203,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       );
 
       const isInitialMeasurement = !promptAnchorAdjustmentDoneRef.current;
-      const needsInitialAdjustment = isInitialMeasurement
-        && nextPromptAnchorSpacerHeight > 0;
+      const needsInitialAdjustment = isInitialMeasurement && nextPromptAnchorSpacerHeight > 0;
       if (isInitialMeasurement) promptAnchorAdjustmentDoneRef.current = true;
       if (nextPromptAnchorSpacerHeight === promptAnchorSpacerHeightRef.current) return;
 
       promptAnchorSpacerHeightRef.current = nextPromptAnchorSpacerHeight;
-      spacer.style.height = nextPromptAnchorSpacerHeight > 0
-        ? `${nextPromptAnchorSpacerHeight}px`
-        : "";
+      spacer.style.height =
+        nextPromptAnchorSpacerHeight > 0 ? `${nextPromptAnchorSpacerHeight}px` : "";
       if (needsInitialAdjustment) scrollUserMsgToTop();
     };
 
@@ -871,9 +1223,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     };
 
     updatePromptAnchorSpacer();
-    const observer = typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(schedulePromptAnchorMeasure);
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(schedulePromptAnchorMeasure);
     observer?.observe(container);
     observer?.observe(messageContent);
     observer?.observe(userMessage);
@@ -931,15 +1284,26 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       isCompacting={isCompacting}
       compactError={compactError}
       compactResult={compactResult}
-      toolPreset={toolPreset}
-      onToolPresetChange={session || isNew ? handleToolPresetChange : undefined}
+      tools={sessionTools}
+      toolsLoading={toolsLoading}
+      toolsChanging={toolsChanging}
+      onLoadTools={session || isNew ? loadSessionTools : undefined}
+      onToolsChange={
+        (session && session.relation?.kind !== "subagent") || isNew ? handleToolsChange : undefined
+      }
       sandbox={sandbox}
       sandboxChanging={sandboxChanging}
       sandboxError={sandboxError}
-      onSandboxChange={session && !session.transient && !session.relation ? handleSandboxChange : undefined}
+      onSandboxChange={
+        session && !session.transient && !session.relation ? handleSandboxChange : undefined
+      }
       approvalMode={approvalMode}
       approvalChanging={approvalChanging}
-      onApprovalModeChange={(session && !session.transient && !session.relation) || isNew ? handleApprovalModeChange : undefined}
+      onApprovalModeChange={
+        (session && !session.transient && !session.relation) || isNew
+          ? handleApprovalModeChange
+          : undefined
+      }
       thinkingLevel={thinkingLevel}
       onThinkingLevelChange={session || isNew ? handleThinkingLevelChange : undefined}
       availableThinkingLevels={availableThinkingLevels}
@@ -967,17 +1331,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center text-text-muted">
-         {t("chat.loadingSession")}
+        {t("chat.loadingSession")}
       </div>
     );
   }
 
   if (error) {
-    return (
-      <div className="flex h-full items-center justify-center text-red-400">
-        {error}
-      </div>
-    );
+    return <div className="flex h-full items-center justify-center text-red-400">{error}</div>;
   }
 
   return (
@@ -1014,21 +1374,47 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             ))}
           </div>
           <svg
-            width="280" height="280" viewBox="0 0 140 140" fill="none" xmlns="http://www.w3.org/2000/svg"
+            width="280"
+            height="280"
+            viewBox="0 0 140 140"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
             className="drop-shadow-[0_6px_18px_rgba(37,99,235,0.18)]"
           >
-            <rect x="28" y="44" width="84" height="60" rx="8" fill="rgba(37,99,235,0.08)" stroke="rgba(37,99,235,0.50)" strokeWidth="1.8"/>
-            <path d="M36 100 L54 72 L68 88 L80 74 L104 100Z" fill="rgba(37,99,235,0.16)" stroke="rgba(37,99,235,0.40)" strokeWidth="1.4" strokeLinejoin="round"/>
-            <circle cx="96" cy="58" r="8" fill="rgba(37,99,235,0.22)" stroke="rgba(37,99,235,0.55)" strokeWidth="1.6"/>
+            <rect
+              x="28"
+              y="44"
+              width="84"
+              height="60"
+              rx="8"
+              fill="rgba(37,99,235,0.08)"
+              stroke="rgba(37,99,235,0.50)"
+              strokeWidth="1.8"
+            />
+            <path
+              d="M36 100 L54 72 L68 88 L80 74 L104 100Z"
+              fill="rgba(37,99,235,0.16)"
+              stroke="rgba(37,99,235,0.40)"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            <circle
+              cx="96"
+              cy="58"
+              r="8"
+              fill="rgba(37,99,235,0.22)"
+              stroke="rgba(37,99,235,0.55)"
+              strokeWidth="1.6"
+            />
             <g stroke="rgba(37,99,235,0.45)" strokeWidth="1.4" strokeLinecap="round">
-              <line x1="96" y1="46" x2="96" y2="43"/>
-              <line x1="96" y1="70" x2="96" y2="73"/>
-              <line x1="84" y1="58" x2="81" y2="58"/>
-              <line x1="108" y1="58" x2="111" y2="58"/>
-              <line x1="87.5" y1="49.5" x2="85.4" y2="47.4"/>
-              <line x1="104.5" y1="66.5" x2="106.6" y2="68.6"/>
-              <line x1="104.5" y1="49.5" x2="106.6" y2="47.4"/>
-              <line x1="87.5" y1="66.5" x2="85.4" y2="68.6"/>
+              <line x1="96" y1="46" x2="96" y2="43" />
+              <line x1="96" y1="70" x2="96" y2="73" />
+              <line x1="84" y1="58" x2="81" y2="58" />
+              <line x1="108" y1="58" x2="111" y2="58" />
+              <line x1="87.5" y1="49.5" x2="85.4" y2="47.4" />
+              <line x1="104.5" y1="66.5" x2="106.6" y2="68.6" />
+              <line x1="104.5" y1="49.5" x2="106.6" y2="47.4" />
+              <line x1="87.5" y1="66.5" x2="85.4" y2="68.6" />
             </g>
           </svg>
         </div>
@@ -1053,365 +1439,590 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden [container-type:inline-size]">
         {extensionDialog && (
-          <ExtensionDialog key={extensionDialog.id} request={extensionDialog} onRespond={respondToExtensionUi} />
+          <ExtensionDialog
+            key={extensionDialog.id}
+            request={extensionDialog}
+            onRespond={respondToExtensionUi}
+          />
         )}
         {extensionCustomUi && (
-          <ExtensionCustomPanel key={extensionCustomUi.id} request={extensionCustomUi} onInput={sendExtensionCustomInput} />
+          <ExtensionCustomPanel
+            key={extensionCustomUi.id}
+            request={extensionCustomUi}
+            onInput={sendExtensionCustomInput}
+          />
         )}
         {isEmptySide && (
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, padding: 24, color: "var(--text-muted)", textAlign: "center" }}>
-            <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: "var(--accent)" }}>
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 10,
+              padding: 24,
+              color: "var(--text-muted)",
+              textAlign: "center",
+            }}
+          >
+            <svg
+              width="42"
+              height="42"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              style={{ color: "var(--accent)" }}
+            >
               <path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" />
               <path d="M12 8v6M9 11h6" />
             </svg>
             <strong style={{ color: "var(--text)", fontSize: 18 }}>{t("side.title")}</strong>
-            <span style={{ maxWidth: 340, fontSize: 12, lineHeight: 1.5 }}>{t("side.emptyDescription")}</span>
+            <span style={{ maxWidth: 340, fontSize: 12, lineHeight: 1.5 }}>
+              {t("side.emptyDescription")}
+            </span>
           </div>
         )}
-        {!isEmptyNew && !isEmptySide && <>
-        <div
-          ref={scrollContainerRef}
-          className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-4 [scrollbar-width:none]"
-          style={{ visibility: pendingScrollRestore ? "hidden" : undefined }}
-        >
-          <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
-            <div ref={messageContentRef} onPointerUp={captureQuotedSelection} style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
-            {(() => {
-              let lastUserIdx = -1;
-              for (let i = messages.length - 1; i >= 0; i--) {
-                if (messages[i].role === "user") { lastUserIdx = i; break; }
-              }
-              // Anchor for live-tail detection: the last user message, or a
-              // compaction summary when compaction has replaced it mid-turn.
-              // Computed independently from lastUserIdx (which is kept for the
-              // scroll-to-user ref) because a compaction summary can sit after
-              // the last user message and anchor the still-streaming segment.
-              let lastAnchorIdx = -1;
-              for (let i = messages.length - 1; i >= 0; i--) {
-                if (isMessageGroupAnchor(messages[i])) { lastAnchorIdx = i; break; }
-              }
-
-              const attachMessageRef = (idx: number) => (el: HTMLDivElement | null) => {
-                messageRefs.current[idx] = el;
-                if (idx === lastUserIdx) { (lastUserMsgRef as { current: HTMLDivElement | null }).current = el; }
-              };
-
-              const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[] } = {}): ReactNode => {
-                const msg = options.messageOverride ?? messages[idx];
-                const isVisible = isMessageGroupAnchor(msg) || msg.role === "assistant";
-                const keyPrefix = options.keyPrefix ?? "message";
-                const messageKey = entryIds[idx] ?? idx;
-                let showTimestamp = false;
-                if (msg.role === "assistant") {
-                  showTimestamp = true;
-                  for (let j = idx + 1; j < messages.length; j++) {
-                    const r = messages[j].role;
-                    if (r === "user") break;
-                    if (r === "assistant") { showTimestamp = false; break; }
-                  }
-                  // Hide on the currently-streaming tail (the streaming bubble owns the live timestamp)
-                  if (showTimestamp && streamState.isStreaming && idx === messages.length - 1) {
-                    showTimestamp = false;
-                  }
-                }
-                if (options.showTimestamp !== undefined) showTimestamp = options.showTimestamp;
-                const view = (
-                  <MessageView
-                    key={`${keyPrefix}-view-${messageKey}`}
-                    message={msg}
-                    toolResults={toolResultsMap}
-                    modelNames={modelNames}
-                    cwd={messageCwd}
-                    onOpenFile={onOpenFile}
-                    onOpenSession={onOpenSession}
-                    onSubagentAction={onSubagentAction}
-                    entryId={entryIds[idx]}
-                    searchBlock={entryIds[idx] === pendingSearchScroll?.entryId ? searchBlock : undefined}
-                    onFork={sessionBusy || isNew || session?.relation?.kind === "side" ? undefined : handleFork}
-                    forking={forkingEntryId === entryIds[idx]}
-                    onNavigate={sessionBusy || session?.relation?.kind === "side" ? undefined : handleNavigate}
-                    onEditContent={session?.relation?.kind === "side" ? undefined : handleEditContent}
-                    showTimestamp={showTimestamp}
-                    prevTimestamp={idx > 0 ? (messages[idx - 1] as AgentMessage & { timestamp?: number }).timestamp : undefined}
-                    sessionId={session?.id ?? sessionIdRef.current ?? undefined}
-                    writtenFiles={options.writtenFiles}
-                  />
-                );
-                if (!isVisible) return view;
-                return (
-                  <div key={`${keyPrefix}-${messageKey}`} data-entry-id={entryIds[idx]} ref={options.attachRef === false ? undefined : attachMessageRef(idx)}>
-                    {view}
-                  </div>
-                );
-              };
-
-              const rendered: ReactNode[] = [];
-              for (let idx = 0; idx < messages.length;) {
-                const msg = messages[idx];
-                if (!isMessageGroupAnchor(msg)) {
-                  rendered.push(renderMessage(idx));
-                  idx += 1;
-                  continue;
-                }
-
-                const userIdx = idx;
-                let endIdx = userIdx + 1;
-                while (endIdx < messages.length && !isMessageGroupAnchor(messages[endIdx])) endIdx += 1;
-
-                const finalAssistantIdx = findFinalAssistantIndex(messages, userIdx, endIdx);
-
-                if (finalAssistantIdx === -1) {
-                  for (let renderIdx = userIdx; renderIdx < endIdx; renderIdx++) {
-                    rendered.push(renderMessage(renderIdx));
-                  }
-                  idx = endIdx;
-                  continue;
-                }
-
-                const isLiveTail = (sessionBusy || streamState.isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
-                if (isLiveTail) {
-                  for (let renderIdx = userIdx; renderIdx < endIdx; renderIdx++) {
-                    rendered.push(renderMessage(renderIdx));
-                  }
-                  idx = endIdx;
-                  continue;
-                }
-
-                rendered.push(renderMessage(userIdx));
-
-                const finalAssistant = messages[finalAssistantIdx] as AssistantMessage;
-                const finalSplit = splitFinalAssistantBlocks(finalAssistant);
-                const finalAnswerMessage = finalSplit.answerBlocks.length > 0 || getAssistantErrorMessage(finalAssistant)
-                  ? withAssistantBlocks(finalAssistant, finalSplit.answerBlocks)
-                  : null;
-
-                const finalProcessEnd = finalAssistant.content.indexOf(finalSplit.answerBlocks[0]);
-                // Keep the original prefix so deferred thinking retains its stored block indices.
-                const finalProcessBlocks = finalAssistant.content.slice(0, finalProcessEnd < 0 ? undefined : finalProcessEnd);
-
-                const processViews: ReactNode[] = [];
-                let processToolCount = 0;
-                let containsToolError = false;
-                const runningSubagents = new Set<string>();
-                let revealProcess = false;
-
-                for (let processIdx = userIdx + 1; processIdx <= finalAssistantIdx; processIdx++) {
-                  const processMessage = messages[processIdx];
-                  if (processMessage.role === "custom") {
-                    revealProcess ||= Boolean(pendingSearchScroll && pendingSearchScroll.entryId === entryIds[processIdx]);
-                    processViews.push(renderMessage(processIdx, { attachRef: false, keyPrefix: "process" }));
-                    continue;
-                  }
-                  if (processMessage.role !== "assistant") continue;
-                  const message = processIdx === finalAssistantIdx
-                    ? withAssistantBlocks(processMessage, finalProcessBlocks, { omitUsage: Boolean(finalAnswerMessage) })
-                    : processMessage;
-                  const blocks = getDisplayableAssistantBlocks(message);
-                  if (blocks.length === 0) continue;
-                  processToolCount += countToolCallBlocks(blocks);
-                  for (const block of blocks) {
-                    if (block.type !== "toolCall") continue;
-                    const result = toolResultsMap.get(block.toolCallId);
-                    containsToolError ||= result?.isError === true;
-                    if (isSubagentToolDetails(result?.details) && runningSessionIds?.has(result.details.sessionId)) {
-                      runningSubagents.add(result.details.sessionId);
+        {!isEmptyNew && !isEmptySide && (
+          <>
+            <div
+              ref={scrollContainerRef}
+              className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-4 [scrollbar-width:none]"
+              style={{ visibility: pendingScrollRestore ? "hidden" : undefined }}
+            >
+              <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
+                <div
+                  ref={messageContentRef}
+                  onPointerUp={captureQuotedSelection}
+                  style={{
+                    width: "100%",
+                    minWidth: 0,
+                    maxWidth: "var(--chat-content-max-width, 820px)",
+                    margin: "0 auto",
+                  }}
+                >
+                  {(() => {
+                    let lastUserIdx = -1;
+                    for (let i = messages.length - 1; i >= 0; i--) {
+                      if (messages[i].role === "user") {
+                        lastUserIdx = i;
+                        break;
+                      }
                     }
-                  }
-                  revealProcess ||= Boolean(pendingSearchScroll && entryIds[processIdx] === pendingSearchScroll.entryId && (!searchBlock || blocks.includes(searchBlock)));
-                  processViews.push(renderMessage(processIdx, {
-                    attachRef: false,
-                    keyPrefix: "process",
-                    messageOverride: message,
-                    showTimestamp: false,
-                  }));
-                }
-
-                if (processViews.length > 0) {
-                  rendered.push(
-                    <div
-                      key={`process-group-${entryIds[userIdx] ?? userIdx}`}
-                    >
-                      <ProcessDetailsGroup
-                        messageCount={processViews.length}
-                        toolCallCount={processToolCount}
-                        runningSubagentCount={runningSubagents.size}
-                        containsToolError={containsToolError}
-                        defaultExpanded={!finalAnswerMessage || containsToolError}
-                        reveal={revealProcess}
-                        t={t}
-                      >
-                        {processViews}
-                      </ProcessDetailsGroup>
-                    </div>,
-                  );
-                }
-
-                if (finalAnswerMessage) {
-                  // Each tool call is stored as its own assistant entry, so the
-                  // final answer alone carries no record of what the turn wrote.
-                  // Gather the turn's assistant blocks and derive the file list
-                  // from the write/edit calls among them.
-                  const turnContent: AssistantContentBlock[] = [];
-                  for (let i = userIdx + 1; i <= finalAssistantIdx; i++) {
-                    const m = messages[i];
-                    if (m?.role === "assistant") {
-                      for (const b of (m as AssistantMessage).content ?? []) turnContent.push(b);
+                    // Anchor for live-tail detection: the last user message, or a
+                    // compaction summary when compaction has replaced it mid-turn.
+                    // Computed independently from lastUserIdx (which is kept for the
+                    // scroll-to-user ref) because a compaction summary can sit after
+                    // the last user message and anchor the still-streaming segment.
+                    let lastAnchorIdx = -1;
+                    for (let i = messages.length - 1; i >= 0; i--) {
+                      if (isMessageGroupAnchor(messages[i])) {
+                        lastAnchorIdx = i;
+                        break;
+                      }
                     }
-                  }
-                  const writtenFiles = extractTurnWrittenFiles(turnContent, toolResultsMap, messageCwd);
-                  rendered.push(renderMessage(finalAssistantIdx, {
-                    messageOverride: finalAnswerMessage,
-                    writtenFiles,
-                  }));
-                }
-                for (let renderIdx = finalAssistantIdx + 1; renderIdx < endIdx; renderIdx++) {
-                  rendered.push(renderMessage(renderIdx));
-                }
-                idx = endIdx;
-              }
-              const { startIndex } = getVisibleRenderWindow(rendered.length, visibleCount);
-              const hasMore = startIndex > 0 || hasEarlierMessages;
-              return (
-                <>
-                  {hasMore && (
-                     <div ref={sentinelRef} className="py-3 text-center text-xs text-text-muted">
-                       {t("chat.loadEarlier")}
+
+                    const attachMessageRef = (idx: number) => (el: HTMLDivElement | null) => {
+                      messageRefs.current[idx] = el;
+                      if (idx === lastUserIdx) {
+                        (lastUserMsgRef as { current: HTMLDivElement | null }).current = el;
+                      }
+                    };
+
+                    const renderMessage = (
+                      idx: number,
+                      options: {
+                        attachRef?: boolean;
+                        keyPrefix?: string;
+                        messageOverride?: AgentMessage;
+                        showTimestamp?: boolean;
+                        writtenFiles?: WrittenFile[];
+                      } = {},
+                    ): ReactNode => {
+                      const msg = options.messageOverride ?? messages[idx];
+                      const isVisible = isMessageGroupAnchor(msg) || msg.role === "assistant";
+                      const keyPrefix = options.keyPrefix ?? "message";
+                      const messageKey = entryIds[idx] ?? idx;
+                      let showTimestamp = false;
+                      if (msg.role === "assistant") {
+                        showTimestamp = true;
+                        for (let j = idx + 1; j < messages.length; j++) {
+                          const r = messages[j].role;
+                          if (r === "user") break;
+                          if (r === "assistant") {
+                            showTimestamp = false;
+                            break;
+                          }
+                        }
+                        // Hide on the currently-streaming tail (the streaming bubble owns the live timestamp)
+                        if (
+                          showTimestamp &&
+                          streamState.isStreaming &&
+                          idx === messages.length - 1
+                        ) {
+                          showTimestamp = false;
+                        }
+                      }
+                      if (options.showTimestamp !== undefined)
+                        showTimestamp = options.showTimestamp;
+                      const view = (
+                        <MessageView
+                          key={`${keyPrefix}-view-${messageKey}`}
+                          message={msg}
+                          toolResults={toolResultsMap}
+                          modelNames={modelNames}
+                          cwd={messageCwd}
+                          onOpenFile={onOpenFile}
+                          onOpenSession={onOpenSession}
+                          onSubagentAction={onSubagentAction}
+                          entryId={entryIds[idx]}
+                          searchBlock={
+                            entryIds[idx] === pendingSearchScroll?.entryId ? searchBlock : undefined
+                          }
+                          onFork={
+                            sessionBusy || isNew || session?.relation?.kind === "side"
+                              ? undefined
+                              : handleFork
+                          }
+                          forking={forkingEntryId === entryIds[idx]}
+                          onNavigate={
+                            sessionBusy || session?.relation?.kind === "side"
+                              ? undefined
+                              : handleNavigate
+                          }
+                          onEditContent={
+                            session?.relation?.kind === "side" ? undefined : handleEditContent
+                          }
+                          showTimestamp={showTimestamp}
+                          prevTimestamp={
+                            idx > 0
+                              ? (messages[idx - 1] as AgentMessage & { timestamp?: number })
+                                  .timestamp
+                              : undefined
+                          }
+                          sessionId={session?.id ?? sessionIdRef.current ?? undefined}
+                          writtenFiles={options.writtenFiles}
+                        />
+                      );
+                      if (!isVisible) return view;
+                      return (
+                        <div
+                          key={`${keyPrefix}-${messageKey}`}
+                          data-entry-id={entryIds[idx]}
+                          ref={options.attachRef === false ? undefined : attachMessageRef(idx)}
+                        >
+                          {view}
+                        </div>
+                      );
+                    };
+
+                    const rendered: ReactNode[] = [];
+                    for (let idx = 0; idx < messages.length;) {
+                      const msg = messages[idx];
+                      if (!isMessageGroupAnchor(msg)) {
+                        rendered.push(renderMessage(idx));
+                        idx += 1;
+                        continue;
+                      }
+
+                      const userIdx = idx;
+                      let endIdx = userIdx + 1;
+                      while (endIdx < messages.length && !isMessageGroupAnchor(messages[endIdx]))
+                        endIdx += 1;
+
+                      const finalAssistantIdx = findFinalAssistantIndex(messages, userIdx, endIdx);
+
+                      if (finalAssistantIdx === -1) {
+                        for (let renderIdx = userIdx; renderIdx < endIdx; renderIdx++) {
+                          rendered.push(renderMessage(renderIdx));
+                        }
+                        idx = endIdx;
+                        continue;
+                      }
+
+                      const isLiveTail =
+                        (sessionBusy || streamState.isStreaming) &&
+                        endIdx === messages.length &&
+                        userIdx === lastAnchorIdx;
+                      if (isLiveTail) {
+                        for (let renderIdx = userIdx; renderIdx < endIdx; renderIdx++) {
+                          rendered.push(renderMessage(renderIdx));
+                        }
+                        idx = endIdx;
+                        continue;
+                      }
+
+                      rendered.push(renderMessage(userIdx));
+
+                      const finalAssistant = messages[finalAssistantIdx] as AssistantMessage;
+                      const finalSplit = splitFinalAssistantBlocks(finalAssistant);
+                      const finalAnswerMessage =
+                        finalSplit.answerBlocks.length > 0 ||
+                        getAssistantErrorMessage(finalAssistant)
+                          ? withAssistantBlocks(finalAssistant, finalSplit.answerBlocks)
+                          : null;
+
+                      const finalProcessEnd = finalAssistant.content.indexOf(
+                        finalSplit.answerBlocks[0],
+                      );
+                      // Keep the original prefix so deferred thinking retains its stored block indices.
+                      const finalProcessBlocks = finalAssistant.content.slice(
+                        0,
+                        finalProcessEnd < 0 ? undefined : finalProcessEnd,
+                      );
+
+                      const processViews: ReactNode[] = [];
+                      let processToolCount = 0;
+                      let containsToolError = false;
+                      const runningSubagents = new Set<string>();
+                      let revealProcess = false;
+
+                      for (
+                        let processIdx = userIdx + 1;
+                        processIdx <= finalAssistantIdx;
+                        processIdx++
+                      ) {
+                        const processMessage = messages[processIdx];
+                        if (processMessage.role === "custom") {
+                          revealProcess ||= Boolean(
+                            pendingSearchScroll &&
+                            pendingSearchScroll.entryId === entryIds[processIdx],
+                          );
+                          processViews.push(
+                            renderMessage(processIdx, { attachRef: false, keyPrefix: "process" }),
+                          );
+                          continue;
+                        }
+                        if (processMessage.role !== "assistant") continue;
+                        const message =
+                          processIdx === finalAssistantIdx
+                            ? withAssistantBlocks(processMessage, finalProcessBlocks, {
+                                omitUsage: Boolean(finalAnswerMessage),
+                              })
+                            : processMessage;
+                        const blocks = getDisplayableAssistantBlocks(message);
+                        if (blocks.length === 0) continue;
+                        processToolCount += countToolCallBlocks(blocks);
+                        for (const block of blocks) {
+                          if (block.type !== "toolCall") continue;
+                          const result = toolResultsMap.get(block.toolCallId);
+                          containsToolError ||= result?.isError === true;
+                          if (
+                            isSubagentToolDetails(result?.details) &&
+                            runningSessionIds?.has(result.details.sessionId)
+                          ) {
+                            runningSubagents.add(result.details.sessionId);
+                          }
+                        }
+                        revealProcess ||= Boolean(
+                          pendingSearchScroll &&
+                          entryIds[processIdx] === pendingSearchScroll.entryId &&
+                          (!searchBlock || blocks.includes(searchBlock)),
+                        );
+                        processViews.push(
+                          renderMessage(processIdx, {
+                            attachRef: false,
+                            keyPrefix: "process",
+                            messageOverride: message,
+                            showTimestamp: false,
+                          }),
+                        );
+                      }
+
+                      if (processViews.length > 0) {
+                        rendered.push(
+                          <div key={`process-group-${entryIds[userIdx] ?? userIdx}`}>
+                            <ProcessDetailsGroup
+                              messageCount={processViews.length}
+                              toolCallCount={processToolCount}
+                              runningSubagentCount={runningSubagents.size}
+                              containsToolError={containsToolError}
+                              defaultExpanded={!finalAnswerMessage || containsToolError}
+                              reveal={revealProcess}
+                              t={t}
+                            >
+                              {processViews}
+                            </ProcessDetailsGroup>
+                          </div>,
+                        );
+                      }
+
+                      if (finalAnswerMessage) {
+                        // Each tool call is stored as its own assistant entry, so the
+                        // final answer alone carries no record of what the turn wrote.
+                        // Gather the turn's assistant blocks and derive the file list
+                        // from the write/edit calls among them.
+                        const turnContent: AssistantContentBlock[] = [];
+                        for (let i = userIdx + 1; i <= finalAssistantIdx; i++) {
+                          const m = messages[i];
+                          if (m?.role === "assistant") {
+                            for (const b of (m as AssistantMessage).content ?? [])
+                              turnContent.push(b);
+                          }
+                        }
+                        const writtenFiles = extractTurnWrittenFiles(
+                          turnContent,
+                          toolResultsMap,
+                          messageCwd,
+                        );
+                        rendered.push(
+                          renderMessage(finalAssistantIdx, {
+                            messageOverride: finalAnswerMessage,
+                            writtenFiles,
+                          }),
+                        );
+                      }
+                      for (let renderIdx = finalAssistantIdx + 1; renderIdx < endIdx; renderIdx++) {
+                        rendered.push(renderMessage(renderIdx));
+                      }
+                      idx = endIdx;
+                    }
+                    const { startIndex } = getVisibleRenderWindow(rendered.length, visibleCount);
+                    const hasMore = startIndex > 0 || hasEarlierMessages;
+                    return (
+                      <>
+                        {hasMore && (
+                          <div
+                            ref={sentinelRef}
+                            className="py-3 text-center text-xs text-text-muted"
+                          >
+                            {t("chat.loadEarlier")}
+                          </div>
+                        )}
+                        {rendered.slice(startIndex)}
+                      </>
+                    );
+                  })()}
+                  {streamState.isStreaming &&
+                    hasStreamingContent &&
+                    streamState.streamingMessage && (
+                      <MessageView
+                        message={streamState.streamingMessage as AgentMessage}
+                        toolResults={toolResultsMap}
+                        isStreaming
+                        modelNames={modelNames}
+                        cwd={messageCwd}
+                        onOpenFile={onOpenFile}
+                        onOpenSession={onOpenSession}
+                        onSubagentAction={onSubagentAction}
+                      />
+                    )}
+
+                  {handoffPreparing && (
+                    <div className="break-words py-2 text-[13px] text-text-muted">
+                      <span className="animate-[pulse_1.5s_infinite]">
+                        {t("chat.preparingHandoff")}
+                      </span>
                     </div>
                   )}
-                  {rendered.slice(startIndex)}
-                </>
-              );
-            })()}
-            {streamState.isStreaming && hasStreamingContent && streamState.streamingMessage && (
-              <MessageView message={streamState.streamingMessage as AgentMessage} toolResults={toolResultsMap} isStreaming modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} onSubagentAction={onSubagentAction} />
-            )}
 
-            {handoffPreparing && (
-              <div className="break-words py-2 text-[13px] text-text-muted">
-                <span className="animate-[pulse_1.5s_infinite]">{t("chat.preparingHandoff")}</span>
+                  {agentRunning && !handoffPreparing && !hasStreamingContent && agentPhase && (
+                    <div className="break-words py-2 text-[13px] text-text-muted">
+                      <span className="animate-[pulse_1.5s_infinite]">
+                        {phaseLabel(agentPhase, t)}
+                      </span>
+                    </div>
+                  )}
+
+                  {bashRunning && !pendingBash && (
+                    <div className="py-2 text-[13px] text-text-muted">
+                      <span className="animate-[pulse_1.5s_infinite]">
+                        {t("chat.runningCommand")}
+                      </span>
+                    </div>
+                  )}
+
+                  {pendingBash && (
+                    <MessageView
+                      message={
+                        {
+                          role: "bashExecution",
+                          command: pendingBash.command,
+                          output: "",
+                          excludeFromContext: pendingBash.excludeFromContext,
+                        } as BashExecutionMessage
+                      }
+                      sessionId={session?.id ?? sessionIdRef.current ?? undefined}
+                      onOpenSession={onOpenSession}
+                    />
+                  )}
+
+                  <div ref={promptAnchorSpacerRef} aria-hidden="true" />
+                </div>
               </div>
-            )}
-
-            {agentRunning && !handoffPreparing && !hasStreamingContent && agentPhase && (
-              <div className="break-words py-2 text-[13px] text-text-muted">
-                <span className="animate-[pulse_1.5s_infinite]">{phaseLabel(agentPhase, t)}</span>
-              </div>
-            )}
-
-            {bashRunning && !pendingBash && (
-              <div className="py-2 text-[13px] text-text-muted">
-                 <span className="animate-[pulse_1.5s_infinite]">{t("chat.runningCommand")}</span>
-              </div>
-            )}
-
-            {pendingBash && (
-              <MessageView
-                message={{
-                  role: "bashExecution",
-                  command: pendingBash.command,
-                  output: "",
-                  excludeFromContext: pendingBash.excludeFromContext,
-                } as BashExecutionMessage}
-                sessionId={session?.id ?? sessionIdRef.current ?? undefined}
-                onOpenSession={onOpenSession}
+            </div>
+            {isMobile || pendingScrollRestore ? null : (
+              <ChatMinimap
+                messages={messages}
+                entryIds={entryIds}
+                scrollContainer={scrollContainerRef}
+                messageRefs={messageRefs}
+                onRevealHistory={revealHistoryForMinimap}
+                onLoadEarlier={hasEarlierMessages ? loadEarlierMessages : undefined}
               />
             )}
-
-            <div ref={promptAnchorSpacerRef} aria-hidden="true" />
-            </div>
-          </div>
-        </div>
-        {isMobile || pendingScrollRestore ? null : (
-          <ChatMinimap
-            messages={messages}
-            entryIds={entryIds}
-            scrollContainer={scrollContainerRef}
-            messageRefs={messageRefs}
-            onRevealHistory={revealHistoryForMinimap}
-            onLoadEarlier={hasEarlierMessages ? loadEarlierMessages : undefined}
-          />
+          </>
         )}
-        </>}
       </div>
 
-      {quoteSelectionEnabled && quotedSelection && createPortal(
-        <div
-          ref={quotePopoverRef}
-          role={quoteInputOpen ? "dialog" : "toolbar"}
-          aria-label={t(quoteInputOpen ? "chat.newQuoteChat" : "chat.askSelection")}
-          style={{
-            position: "fixed",
-            top: quotedSelection.top,
-            left: quotedSelection.left,
-            zIndex: 130,
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 3,
-            width: quoteInputOpen ? "min(420px, calc(100vw - 16px))" : undefined,
-            maxWidth: "calc(100vw - 16px)",
-            maxHeight: "calc(var(--app-viewport-height, 100dvh) - 16px)",
-            overflowY: "auto",
-            padding: quoteInputOpen ? 12 : 3,
-            border: "1px solid var(--border)",
-            borderRadius: 6,
-            background: "var(--bg)",
-            boxShadow: "0 2px 10px rgba(0,0,0,0.12)",
-          }}
-        >
-          {quoteInputOpen ? (
-            <fieldset
-              disabled={quoteSubmitting}
-              aria-busy={quoteSubmitting}
-              style={{ width: "100%", minWidth: 0, margin: 0, padding: 0, border: "none", display: "flex", flexDirection: "column", gap: 10 }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600 }}>{t("chat.askInNewChat")}</span>
-                <button type="button" className="file-viewer-icon-button" title={t("i18n.close")} aria-label={t("i18n.close")} disabled={quoteSubmitting} onClick={closeQuotedSelection} style={{ border: "none" }}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
-                </button>
-              </div>
-              <ChatInput
-                ref={quoteChatInputRef}
-                compact
-                onSend={askSelectionInNewChat}
-                onAbort={closeQuotedSelection}
-                isStreaming={false}
-              />
-              {quoteError && <div role="alert" style={{ color: "#dc2626", fontSize: 12, overflowWrap: "anywhere" }}>{quoteError}</div>}
-            </fieldset>
-          ) : <>
-          <button
-            type="button"
-            className="file-viewer-icon-button"
-            title={t("chat.askInCurrent")}
-            aria-label={t("chat.askInCurrent")}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={askSelectionHere}
-            style={{ width: "auto", height: 35, flex: "0 0 auto", gap: 5, padding: "0 10px", border: "none", fontSize: 12, fontWeight: 500 }}
+      {quoteSelectionEnabled &&
+        quotedSelection &&
+        createPortal(
+          <div
+            ref={quotePopoverRef}
+            role={quoteInputOpen ? "dialog" : "toolbar"}
+            aria-label={t(quoteInputOpen ? "chat.newQuoteChat" : "chat.askSelection")}
+            style={{
+              position: "fixed",
+              top: quotedSelection.top,
+              left: quotedSelection.left,
+              zIndex: 130,
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 3,
+              width: quoteInputOpen ? "min(420px, calc(100vw - 16px))" : undefined,
+              maxWidth: "calc(100vw - 16px)",
+              maxHeight: "calc(var(--app-viewport-height, 100dvh) - 16px)",
+              overflowY: "auto",
+              padding: quoteInputOpen ? 12 : 3,
+              border: "1px solid var(--border)",
+              borderRadius: 6,
+              background: "var(--bg)",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.12)",
+            }}
           >
-            <span aria-hidden="true" style={{ fontSize: 15 }}>@</span>
-            <span>{t("chat.askInCurrent")}</span>
-          </button>
-          {onAskInNewChat && quotedSelection.sourceEntryId && !sessionBusy && (
-            <button
-              type="button"
-              className="file-viewer-icon-button"
-              title={t("chat.askInNewChat")}
-              aria-label={t("chat.askInNewChat")}
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={() => { setQuoteInputOpen(true); window.getSelection()?.removeAllRanges(); }}
-              style={{ width: "auto", height: 35, flex: "0 0 auto", gap: 5, padding: "0 10px", border: "none", fontSize: 12, fontWeight: 500 }}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M6 3v12M18 9a9 9 0 0 1-9 9" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" />
-              </svg>
-              <span>{t("chat.askInNewChat")}</span>
-            </button>
-          )}
-          </>}
-        </div>,
-        document.body,
-      )}
+            {quoteInputOpen ? (
+              <fieldset
+                disabled={quoteSubmitting}
+                aria-busy={quoteSubmitting}
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  margin: 0,
+                  padding: 0,
+                  border: "none",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600 }}>
+                    {t("chat.askInNewChat")}
+                  </span>
+                  <button
+                    type="button"
+                    className="file-viewer-icon-button"
+                    title={t("i18n.close")}
+                    aria-label={t("i18n.close")}
+                    disabled={quoteSubmitting}
+                    onClick={closeQuotedSelection}
+                    style={{ border: "none" }}
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 6 12 12M18 6 6 18" />
+                    </svg>
+                  </button>
+                </div>
+                <ChatInput
+                  ref={quoteChatInputRef}
+                  compact
+                  onSend={askSelectionInNewChat}
+                  onAbort={closeQuotedSelection}
+                  isStreaming={false}
+                />
+                {quoteError && (
+                  <div
+                    role="alert"
+                    style={{ color: "#dc2626", fontSize: 12, overflowWrap: "anywhere" }}
+                  >
+                    {quoteError}
+                  </div>
+                )}
+              </fieldset>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="file-viewer-icon-button"
+                  title={t("chat.askInCurrent")}
+                  aria-label={t("chat.askInCurrent")}
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={askSelectionHere}
+                  style={{
+                    width: "auto",
+                    height: 35,
+                    flex: "0 0 auto",
+                    gap: 5,
+                    padding: "0 10px",
+                    border: "none",
+                    fontSize: 12,
+                    fontWeight: 500,
+                  }}
+                >
+                  <span aria-hidden="true" style={{ fontSize: 15 }}>
+                    @
+                  </span>
+                  <span>{t("chat.askInCurrent")}</span>
+                </button>
+                {onAskInNewChat && quotedSelection.sourceEntryId && !sessionBusy && (
+                  <button
+                    type="button"
+                    className="file-viewer-icon-button"
+                    title={t("chat.askInNewChat")}
+                    aria-label={t("chat.askInNewChat")}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setQuoteInputOpen(true);
+                      window.getSelection()?.removeAllRanges();
+                    }}
+                    style={{
+                      width: "auto",
+                      height: 35,
+                      flex: "0 0 auto",
+                      gap: 5,
+                      padding: "0 10px",
+                      border: "none",
+                      fontSize: 12,
+                      fontWeight: 500,
+                    }}
+                  >
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M6 3v12M18 9a9 9 0 0 1-9 9" />
+                      <circle cx="18" cy="6" r="3" />
+                      <circle cx="6" cy="18" r="3" />
+                    </svg>
+                    <span>{t("chat.askInNewChat")}</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>,
+          document.body,
+        )}
 
       <div className="relative shrink-0">
         {goal && session?.relation?.kind !== "side" && (
@@ -1431,7 +2042,15 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 const NOTICE_MAX_HEIGHT_PX = 500;
 const NOTICE_TEXT_MAX_HEIGHT_PX = NOTICE_MAX_HEIGHT_PX - 30;
 
-function NoticeShelf({ notices, floating = false, onPauseChange }: { notices: NoticeItem[]; floating?: boolean; onPauseChange?: (id: string | null) => void }) {
+function NoticeShelf({
+  notices,
+  floating = false,
+  onPauseChange,
+}: {
+  notices: NoticeItem[];
+  floating?: boolean;
+  onPauseChange?: (id: string | null) => void;
+}) {
   if (notices.length === 0) return null;
   return (
     <div
@@ -1444,13 +2063,14 @@ function NoticeShelf({ notices, floating = false, onPauseChange }: { notices: No
       }}
     >
       {notices.map((notice, index) => {
-        const color = notice.type === "error"
-          ? "#ef4444"
-          : notice.type === "warning"
-            ? "#d97706"
-            : notice.type === "success"
-              ? "#10b981"
-              : "var(--accent)";
+        const color =
+          notice.type === "error"
+            ? "#ef4444"
+            : notice.type === "warning"
+              ? "#d97706"
+              : notice.type === "success"
+                ? "#10b981"
+                : "var(--accent)";
         return (
           <div
             key={notice.id}
@@ -1516,7 +2136,16 @@ function NoticeShelf({ notices, floating = false, onPauseChange }: { notices: No
                 content taller than the cap scrolls inside the text area */}
             <span
               tabIndex={0}
-              style={{ padding: "14px 0", minWidth: 0, maxWidth: "100%", maxHeight: NOTICE_TEXT_MAX_HEIGHT_PX, overflowY: "auto", scrollbarWidth: "thin", whiteSpace: "pre-line", wordBreak: "break-word" }}
+              style={{
+                padding: "14px 0",
+                minWidth: 0,
+                maxWidth: "100%",
+                maxHeight: NOTICE_TEXT_MAX_HEIGHT_PX,
+                overflowY: "auto",
+                scrollbarWidth: "thin",
+                whiteSpace: "pre-line",
+                wordBreak: "break-word",
+              }}
             >
               {notice.message}
             </span>
@@ -1527,17 +2156,28 @@ function NoticeShelf({ notices, floating = false, onPauseChange }: { notices: No
   );
 }
 
-type ExtensionDialogRequest = Extract<ExtensionUiRequest, { method: "select" | "confirm" | "input" | "editor" }>;
+type ExtensionDialogRequest = Extract<
+  ExtensionUiRequest,
+  { method: "select" | "confirm" | "input" | "editor" }
+>;
 
 function getExtensionDialogTitle(request: ExtensionDialogRequest): string {
-  return request.title.split("\n").find((line) => line.trim())?.trim() || request.title;
+  return (
+    request.title
+      .split("\n")
+      .find((line) => line.trim())
+      ?.trim() || request.title
+  );
 }
 
 function getExtensionDialogDetails(request: ExtensionDialogRequest): string | undefined {
   if (request.method !== "select") return undefined;
   const lines = request.title.split("\n");
   const firstContentLine = lines.findIndex((line) => line.trim());
-  const details = lines.slice(firstContentLine + 1).join("\n").trim();
+  const details = lines
+    .slice(firstContentLine + 1)
+    .join("\n")
+    .trim();
   return details || undefined;
 }
 
@@ -1555,19 +2195,23 @@ function ExtensionDialog({
   onRespond,
 }: {
   request: ExtensionDialogRequest;
-  onRespond: (request: ExtensionDialogRequest, response: { value: string } | { confirmed: boolean } | { cancelled: true }) => void;
+  onRespond: (
+    request: ExtensionDialogRequest,
+    response: { value: string } | { confirmed: boolean } | { cancelled: true },
+  ) => void;
 }) {
   const { t } = useI18n();
-  const [value, setValue] = useState(request.method === "editor" ? request.prefill ?? "" : "");
+  const [value, setValue] = useState(request.method === "editor" ? (request.prefill ?? "") : "");
   const [collapsed, setCollapsed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const focusFirstOption = useCallback((element: HTMLDivElement | null) => element?.focus(), []);
   const summary = getExtensionDialogSummary(request);
   const displayTitle = getExtensionDialogTitle(request);
   const details = getExtensionDialogDetails(request);
-  const remainingSeconds = request.expiresAt === undefined
-    ? null
-    : Math.max(0, Math.ceil((request.expiresAt - now) / 1000));
+  const remainingSeconds =
+    request.expiresAt === undefined
+      ? null
+      : Math.max(0, Math.ceil((request.expiresAt - now) / 1000));
 
   useEffect(() => {
     if (request.expiresAt === undefined) return;
@@ -1634,11 +2278,31 @@ function ExtensionDialog({
           <span style={{ fontSize: 11, fontWeight: 650, color: "var(--accent)", flexShrink: 0 }}>
             {t("chat.extensionPending")}
           </span>
-          <span style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
+          <span
+            style={{
+              fontSize: 13,
+              fontWeight: 600,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+              flex: 1,
+              minWidth: 0,
+            }}
+          >
             {displayTitle}
           </span>
           {summary && (
-            <span style={{ fontSize: 12, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "34%", flexShrink: 1 }}>
+            <span
+              style={{
+                fontSize: 12,
+                color: "var(--text-dim)",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                maxWidth: "34%",
+                flexShrink: 1,
+              }}
+            >
               {summary}
             </span>
           )}
@@ -1648,213 +2312,278 @@ function ExtensionDialog({
           </span>
         </button>
       ) : (
-      <div
-        role="dialog"
-        aria-label={displayTitle}
-        style={{
-          pointerEvents: "auto",
-          width: "min(560px, 100%)",
-          maxHeight: "min(760px, 100%)",
-          display: "flex",
-          flexDirection: "column",
-          border: "1px solid var(--border)",
-          borderRadius: 8,
-          background: "var(--bg)",
-          boxShadow: "0 20px 60px rgba(0,0,0,0.28)",
-          overflow: "hidden",
-        }}
-      >
-        <div style={{ flexShrink: 0, display: "flex", alignItems: "flex-start", gap: 8, padding: "12px 14px", borderBottom: "1px solid var(--border)" }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ color: "var(--text)", fontSize: 14, fontWeight: 650 }}>{displayTitle}</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 3, color: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
-              <span>{t("chat.extensionRequest")}</span>
-              {countdown}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setCollapsed(true)}
-            aria-expanded={true}
-            title={t("chat.extensionCollapse")}
-            aria-label={t("chat.extensionCollapse")}
-            style={{
-              display: "grid",
-              placeItems: "center",
-              width: 28,
-              height: 28,
-              borderRadius: 6,
-              border: "1px solid var(--border)",
-              background: "var(--bg-panel)",
-              color: "var(--text-muted)",
-              cursor: "pointer",
-              flexShrink: 0,
-            }}
-          >
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polyline points="2 3.5 5 6.5 8 3.5" />
-            </svg>
-          </button>
-        </div>
-
         <div
+          role="dialog"
+          aria-label={displayTitle}
           style={{
-            padding: 14,
-            flex: "1 1 auto", minHeight: 0, overflowY: "auto",
+            pointerEvents: "auto",
+            width: "min(560px, 100%)",
+            maxHeight: "min(760px, 100%)",
+            display: "flex",
+            flexDirection: "column",
+            border: "1px solid var(--border)",
+            borderRadius: 8,
+            background: "var(--bg)",
+            boxShadow: "0 20px 60px rgba(0,0,0,0.28)",
+            overflow: "hidden",
           }}
         >
-          {request.method === "confirm" && (
-            <MarkdownBody>{request.message}</MarkdownBody>
-          )}
-          {request.method === "select" && (
-            <div
-              onKeyDown={(event) => {
-                if (!["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"].includes(event.key)) return;
-                const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("[data-extension-option]"));
-                const index = buttons.indexOf(event.target as HTMLElement);
-                if (index < 0) return;
-                event.preventDefault();
-                const next = event.key === "Home" ? 0
-                  : event.key === "End" ? buttons.length - 1
-                  : (index + (event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
-                buttons[next].focus({ preventScroll: true });
-                buttons[next].scrollIntoView({ block: "nearest" });
-              }}
-              style={{ display: "grid", gap: 8 }}
-            >
-              {details && (
-                <div style={{ marginBottom: 4, color: "var(--text-muted)", fontSize: 13, lineHeight: 1.5 }}>
-                  <MarkdownBody>{details}</MarkdownBody>
-                </div>
-              )}
-              {request.options.map((option, index) => (
-                <div
-                  key={option}
-                  role="button"
-                  tabIndex={0}
-                  data-extension-option
-                  aria-label={option}
-                  ref={index === 0 ? focusFirstOption : undefined}
-                  onClick={() => onRespond(request, { value: option })}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    onRespond(request, { value: option });
-                  }}
-                  style={{
-                    width: "100%",
-                    padding: "9px 10px",
-                    borderRadius: 7,
-                    border: "1px solid var(--border)",
-                    background: "var(--bg-panel)",
-                    color: "var(--text)",
-                    cursor: "pointer",
-                    textAlign: "left",
-                    fontSize: 13,
-                    overflowWrap: "anywhere",
-                    scrollMarginBlock: 4,
-                  }}
-                >
-                  <div inert>
-                    <MarkdownBody>{option}</MarkdownBody>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {request.method === "input" && (
-            <input
-              autoFocus
-              value={value}
-              placeholder={request.placeholder}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) submitValue();
-              }}
-              style={{
-                width: "100%",
-                padding: "9px 10px",
-                borderRadius: 7,
-                border: "1px solid var(--border)",
-                background: "var(--bg-panel)",
-                color: "var(--text)",
-                outline: "none",
-                fontSize: 13,
-              }}
-            />
-          )}
-          {request.method === "editor" && (
-            <textarea
-              autoFocus
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.nativeEvent.isComposing) submitValue();
-              }}
-              style={{
-                width: "100%",
-                minHeight: 220,
-                padding: 10,
-                borderRadius: 7,
-                border: "1px solid var(--border)",
-                background: "var(--bg-panel)",
-                color: "var(--text)",
-                outline: "none",
-                resize: "vertical",
-                fontSize: 13,
-                lineHeight: 1.55,
-                fontFamily: "var(--font-mono)",
-              }}
-            />
-          )}
-        </div>
-
-        <div style={{ flexShrink: 0, display: "flex", justifyContent: "flex-end", gap: 8, padding: "10px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-panel)" }}>
-          <button
-            autoFocus={request.method === "confirm" || (request.method === "select" && request.options.length === 0)}
-            onClick={() => onRespond(request, { cancelled: true })}
+          <div
             style={{
-              padding: "6px 10px",
-              borderRadius: 6,
-              border: "1px solid var(--border)",
-              background: "var(--bg)",
-              color: "var(--text-muted)",
-              cursor: "pointer",
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 8,
+              padding: "12px 14px",
+              borderBottom: "1px solid var(--border)",
             }}
           >
-             {t("chat.cancel")}
-          </button>
-          {request.method === "confirm" ? (
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ color: "var(--text)", fontSize: 14, fontWeight: 650 }}>
+                {displayTitle}
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  marginTop: 3,
+                  color: "var(--text-dim)",
+                  fontSize: 11,
+                  fontFamily: "var(--font-mono)",
+                }}
+              >
+                <span>{t("chat.extensionRequest")}</span>
+                {countdown}
+              </div>
+            </div>
             <button
-              onClick={submitValue}
+              type="button"
+              onClick={() => setCollapsed(true)}
+              aria-expanded={true}
+              title={t("chat.extensionCollapse")}
+              aria-label={t("chat.extensionCollapse")}
+              style={{
+                display: "grid",
+                placeItems: "center",
+                width: 28,
+                height: 28,
+                borderRadius: 6,
+                border: "1px solid var(--border)",
+                background: "var(--bg-panel)",
+                color: "var(--text-muted)",
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              <svg
+                width="10"
+                height="10"
+                viewBox="0 0 10 10"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="2 3.5 5 6.5 8 3.5" />
+              </svg>
+            </button>
+          </div>
+
+          <div
+            style={{
+              padding: 14,
+              flex: "1 1 auto",
+              minHeight: 0,
+              overflowY: "auto",
+            }}
+          >
+            {request.method === "confirm" && <MarkdownBody>{request.message}</MarkdownBody>}
+            {request.method === "select" && (
+              <div
+                onKeyDown={(event) => {
+                  if (
+                    !["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"].includes(
+                      event.key,
+                    )
+                  )
+                    return;
+                  const buttons = Array.from(
+                    event.currentTarget.querySelectorAll<HTMLElement>("[data-extension-option]"),
+                  );
+                  const index = buttons.indexOf(event.target as HTMLElement);
+                  if (index < 0) return;
+                  event.preventDefault();
+                  const next =
+                    event.key === "Home"
+                      ? 0
+                      : event.key === "End"
+                        ? buttons.length - 1
+                        : (index +
+                            (event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1) +
+                            buttons.length) %
+                          buttons.length;
+                  buttons[next].focus({ preventScroll: true });
+                  buttons[next].scrollIntoView({ block: "nearest" });
+                }}
+                style={{ display: "grid", gap: 8 }}
+              >
+                {details && (
+                  <div
+                    style={{
+                      marginBottom: 4,
+                      color: "var(--text-muted)",
+                      fontSize: 13,
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    <MarkdownBody>{details}</MarkdownBody>
+                  </div>
+                )}
+                {request.options.map((option, index) => (
+                  <div
+                    key={option}
+                    role="button"
+                    tabIndex={0}
+                    data-extension-option
+                    aria-label={option}
+                    ref={index === 0 ? focusFirstOption : undefined}
+                    onClick={() => onRespond(request, { value: option })}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      onRespond(request, { value: option });
+                    }}
+                    style={{
+                      width: "100%",
+                      padding: "9px 10px",
+                      borderRadius: 7,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg-panel)",
+                      color: "var(--text)",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      fontSize: 13,
+                      overflowWrap: "anywhere",
+                      scrollMarginBlock: 4,
+                    }}
+                  >
+                    <div inert>
+                      <MarkdownBody>{option}</MarkdownBody>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {request.method === "input" && (
+              <input
+                autoFocus
+                value={value}
+                placeholder={request.placeholder}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) submitValue();
+                }}
+                style={{
+                  width: "100%",
+                  padding: "9px 10px",
+                  borderRadius: 7,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-panel)",
+                  color: "var(--text)",
+                  outline: "none",
+                  fontSize: 13,
+                }}
+              />
+            )}
+            {request.method === "editor" && (
+              <textarea
+                autoFocus
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.nativeEvent.isComposing)
+                    submitValue();
+                }}
+                style={{
+                  width: "100%",
+                  minHeight: 220,
+                  padding: 10,
+                  borderRadius: 7,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-panel)",
+                  color: "var(--text)",
+                  outline: "none",
+                  resize: "vertical",
+                  fontSize: 13,
+                  lineHeight: 1.55,
+                  fontFamily: "var(--font-mono)",
+                }}
+              />
+            )}
+          </div>
+
+          <div
+            style={{
+              flexShrink: 0,
+              display: "flex",
+              justifyContent: "flex-end",
+              gap: 8,
+              padding: "10px 14px",
+              borderTop: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+            }}
+          >
+            <button
+              autoFocus={
+                request.method === "confirm" ||
+                (request.method === "select" && request.options.length === 0)
+              }
+              onClick={() => onRespond(request, { cancelled: true })}
               style={{
                 padding: "6px 10px",
                 borderRadius: 6,
-                border: "1px solid var(--accent)",
-                background: "var(--accent)",
-                color: "var(--accent-contrast)",
+                border: "1px solid var(--border)",
+                background: "var(--bg)",
+                color: "var(--text-muted)",
                 cursor: "pointer",
               }}
             >
-               {t("chat.confirm")}
+              {t("chat.cancel")}
             </button>
-          ) : request.method !== "select" ? (
-            <button
-              onClick={submitValue}
-              style={{
-                padding: "6px 10px",
-                borderRadius: 6,
-                border: "1px solid var(--accent)",
-                background: "var(--accent)",
-                color: "var(--accent-contrast)",
-                cursor: "pointer",
-              }}
-            >
-               {t("chat.submit")}
-            </button>
-          ) : null}
+            {request.method === "confirm" ? (
+              <button
+                onClick={submitValue}
+                style={{
+                  padding: "6px 10px",
+                  borderRadius: 6,
+                  border: "1px solid var(--accent)",
+                  background: "var(--accent)",
+                  color: "var(--accent-contrast)",
+                  cursor: "pointer",
+                }}
+              >
+                {t("chat.confirm")}
+              </button>
+            ) : request.method !== "select" ? (
+              <button
+                onClick={submitValue}
+                style={{
+                  padding: "6px 10px",
+                  borderRadius: 6,
+                  border: "1px solid var(--accent)",
+                  background: "var(--accent)",
+                  color: "var(--accent-contrast)",
+                  cursor: "pointer",
+                }}
+              >
+                {t("chat.submit")}
+              </button>
+            ) : null}
+          </div>
         </div>
-      </div>
       )}
     </div>
   );
@@ -1918,11 +2647,31 @@ function ExtensionCustomPanel({
           <span style={{ fontSize: 11, fontWeight: 650, color: "var(--accent)", flexShrink: 0 }}>
             {t("chat.extensionPending")}
           </span>
-          <span style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
+          <span
+            style={{
+              fontSize: 13,
+              fontWeight: 600,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+              flex: 1,
+              minWidth: 0,
+            }}
+          >
             {t("chat.extensionPanel")}
           </span>
           {summary && (
-            <span style={{ fontSize: 12, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "34%", flexShrink: 1 }}>
+            <span
+              style={{
+                fontSize: 12,
+                color: "var(--text-dim)",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                maxWidth: "34%",
+                flexShrink: 1,
+              }}
+            >
               {summary}
             </span>
           )}
@@ -1931,133 +2680,155 @@ function ExtensionCustomPanel({
           </span>
         </button>
       ) : (
-      <div
-        role="dialog"
-        onClick={(event) => {
-          if (!(event.target as HTMLElement).closest("button")) inputRef.current?.focus();
-        }}
-        style={{
-          pointerEvents: "auto",
-          position: "relative",
-          width: "min(920px, 100%)",
-          maxHeight: "min(760px, 100%)",
-          display: "flex",
-          flexDirection: "column",
-          border: "1px solid var(--border)",
-          borderRadius: 8,
-          background: "var(--bg)",
-          boxShadow: "0 20px 60px rgba(0,0,0,0.28)",
-          overflow: "hidden",
-          outline: "none",
-        }}
-      >
-        <textarea
-          ref={inputRef}
-           aria-label={t("chat.extensionInput")}
-          autoCapitalize="off"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          onKeyDown={(event) => {
-            if (composingRef.current || event.nativeEvent.isComposing) return;
-            const data = toTerminalKeyData(event);
-            if (!data) return;
-            event.preventDefault();
-            event.stopPropagation();
-            onInput(request, data);
-          }}
-          onInput={(event) => {
-            if (composingRef.current || event.nativeEvent.isComposing) return;
-            const text = event.currentTarget.value;
-            event.currentTarget.value = "";
-            if (text) onInput(request, text);
-          }}
-          onCompositionStart={() => {
-            composingRef.current = true;
-          }}
-          onCompositionEnd={(event) => {
-            composingRef.current = false;
-            const input = event.currentTarget;
-            queueMicrotask(() => {
-              const text = input.value;
-              input.value = "";
-              if (text) onInput(request, text);
-            });
-          }}
-          onPaste={(event) => {
-            event.preventDefault();
-            const text = event.clipboardData.getData("text");
-            if (text) onInput(request, asBracketedPaste(text));
+        <div
+          role="dialog"
+          onClick={(event) => {
+            if (!(event.target as HTMLElement).closest("button")) inputRef.current?.focus();
           }}
           style={{
-            position: "absolute",
-            width: 1,
-            height: 1,
-            padding: 0,
-            border: 0,
-            opacity: 0,
-            pointerEvents: "none",
-          }}
-        />
-        <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "10px 12px", borderBottom: "1px solid var(--border)" }}>
-           <div style={{ color: "var(--text)", fontSize: 13, fontWeight: 650 }}>{t("chat.extensionPanel")}</div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <button
-              type="button"
-              onClick={() => setCollapsed(true)}
-              aria-expanded={true}
-              title={t("chat.extensionCollapse")}
-              aria-label={t("chat.extensionCollapse")}
-              style={{
-                display: "grid",
-                placeItems: "center",
-                width: 28,
-                height: 28,
-                borderRadius: 6,
-                border: "1px solid var(--border)",
-                background: "var(--bg-panel)",
-                color: "var(--text-muted)",
-                cursor: "pointer",
-                flexShrink: 0,
-              }}
-            >
-              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <polyline points="2 3.5 5 6.5 8 3.5" />
-              </svg>
-            </button>
-            <button
-              onClick={() => onInput(request, "\x03")}
-              style={{
-                padding: "5px 9px",
-                borderRadius: 6,
-                border: "1px solid var(--border)",
-                background: "var(--bg-panel)",
-                color: "var(--text-muted)",
-                cursor: "pointer",
-                fontSize: 12,
-              }}
-            >
-               {t("chat.close")}
-            </button>
-          </div>
-        </div>
-        <pre
-          style={{
-            margin: 0,
-            padding: 14,
-            minHeight: 0,
-            overflow: "auto",
-            background: "var(--bg-panel)",
-            color: "var(--text)",
-            fontFamily: "var(--font-mono)",
-            fontSize: 13,
-            lineHeight: 1.45,
-            whiteSpace: "pre",
+            pointerEvents: "auto",
+            position: "relative",
+            width: "min(920px, 100%)",
+            maxHeight: "min(760px, 100%)",
+            display: "flex",
+            flexDirection: "column",
+            border: "1px solid var(--border)",
+            borderRadius: 8,
+            background: "var(--bg)",
+            boxShadow: "0 20px 60px rgba(0,0,0,0.28)",
+            overflow: "hidden",
+            outline: "none",
           }}
         >
-          <AnsiText text={displayLines.join("\n")} />
-        </pre>
-      </div>
+          <textarea
+            ref={inputRef}
+            aria-label={t("chat.extensionInput")}
+            autoCapitalize="off"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            onKeyDown={(event) => {
+              if (composingRef.current || event.nativeEvent.isComposing) return;
+              const data = toTerminalKeyData(event);
+              if (!data) return;
+              event.preventDefault();
+              event.stopPropagation();
+              onInput(request, data);
+            }}
+            onInput={(event) => {
+              if (composingRef.current || event.nativeEvent.isComposing) return;
+              const text = event.currentTarget.value;
+              event.currentTarget.value = "";
+              if (text) onInput(request, text);
+            }}
+            onCompositionStart={() => {
+              composingRef.current = true;
+            }}
+            onCompositionEnd={(event) => {
+              composingRef.current = false;
+              const input = event.currentTarget;
+              queueMicrotask(() => {
+                const text = input.value;
+                input.value = "";
+                if (text) onInput(request, text);
+              });
+            }}
+            onPaste={(event) => {
+              event.preventDefault();
+              const text = event.clipboardData.getData("text");
+              if (text) onInput(request, asBracketedPaste(text));
+            }}
+            style={{
+              position: "absolute",
+              width: 1,
+              height: 1,
+              padding: 0,
+              border: 0,
+              opacity: 0,
+              pointerEvents: "none",
+            }}
+          />
+          <div
+            style={{
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              padding: "10px 12px",
+              borderBottom: "1px solid var(--border)",
+            }}
+          >
+            <div style={{ color: "var(--text)", fontSize: 13, fontWeight: 650 }}>
+              {t("chat.extensionPanel")}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => setCollapsed(true)}
+                aria-expanded={true}
+                title={t("chat.extensionCollapse")}
+                aria-label={t("chat.extensionCollapse")}
+                style={{
+                  display: "grid",
+                  placeItems: "center",
+                  width: 28,
+                  height: 28,
+                  borderRadius: 6,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-panel)",
+                  color: "var(--text-muted)",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                <svg
+                  width="10"
+                  height="10"
+                  viewBox="0 0 10 10"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="2 3.5 5 6.5 8 3.5" />
+                </svg>
+              </button>
+              <button
+                onClick={() => onInput(request, "\x03")}
+                style={{
+                  padding: "5px 9px",
+                  borderRadius: 6,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-panel)",
+                  color: "var(--text-muted)",
+                  cursor: "pointer",
+                  fontSize: 12,
+                }}
+              >
+                {t("chat.close")}
+              </button>
+            </div>
+          </div>
+          <pre
+            style={{
+              margin: 0,
+              padding: 14,
+              minHeight: 0,
+              overflow: "auto",
+              background: "var(--bg-panel)",
+              color: "var(--text)",
+              fontFamily: "var(--font-mono)",
+              fontSize: 13,
+              lineHeight: 1.45,
+              whiteSpace: "pre",
+            }}
+          >
+            <AnsiText text={displayLines.join("\n")} />
+          </pre>
+        </div>
       )}
     </div>
   );

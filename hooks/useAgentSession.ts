@@ -26,16 +26,10 @@ import { isBlockingExtensionUiRequest } from "@/lib/browser-notifications";
 import { normalizeToolCalls } from "@/lib/normalize";
 import { isPromptRejectedError, sendAgentCommand } from "@/lib/agent-client";
 import { clearDraft, rekeyDraft, restoreDraftSubmission } from "@/lib/draft-store";
-import {
-  getPresetFromToolNames,
-  getToolNamesForPreset,
-  type ToolEntry,
-  type ToolPreset,
-} from "@/lib/tool-presets";
+import type { ToolEntry } from "@/lib/tool-types";
 import {
   DEFAULT_SESSION_APPROVAL_MODE,
   DEFAULT_SESSION_THINKING_LEVEL,
-  DEFAULT_SESSION_TOOL_PRESET,
 } from "@/lib/session-defaults";
 import type { SessionStatsInfo } from "@/lib/pi-types";
 import type { SessionGoal, SessionGoalAction } from "@/lib/session-goal";
@@ -209,8 +203,11 @@ export interface UseAgentSessionOptions {
   onSystemToolsChange?: (tools: ToolEntry[] | null) => void;
   /** Registers an action that lazily starts the session and loads its prompt and tools. */
   onSystemInfoLoaderChange?: (loader: (() => Promise<void>) | null) => void;
+  /** Registers an action that updates the active tools for the current session. */
+  onSystemToolsUpdaterChange?: (
+    updater: ((toolNames: string[] | null) => Promise<void>) | null,
+  ) => void;
   onSessionStatsPanelOpen?: () => void;
-  setToolPreset?: (preset: ToolPreset) => void;
   deferInitialScroll?: boolean;
 }
 
@@ -349,6 +346,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     onSystemPromptChange,
     onSystemToolsChange,
     onSystemInfoLoaderChange,
+    onSystemToolsUpdaterChange,
     onSessionStatsPanelOpen,
   } = opts;
 
@@ -382,7 +380,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   >({});
   const [newSessionModel, setNewSessionModel] = useState<SelectedModel | null>(null);
   const [newSessionDefaultModel, setNewSessionDefaultModel] = useState<SelectedModel | null>(null);
-  const [toolPreset, setToolPreset] = useState<ToolPreset>(DEFAULT_SESSION_TOOL_PRESET);
+  const [sessionTools, setSessionTools] = useState<ToolEntry[] | null>(null);
+  const [toolsLoading, setToolsLoading] = useState(false);
+  const [toolsChanging, setToolsChanging] = useState(false);
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelOption>(
     isNew ? DEFAULT_SESSION_THINKING_LEVEL : "auto",
   );
@@ -499,13 +499,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     });
   }
 
-  const setToolPresetState = opts.setToolPreset ?? setToolPreset;
   const existingSessionId = session?.id;
 
   useLayoutEffect(() => {
     if (!existingSessionId && (!isNew || sessionIdRef.current)) return;
-    setToolPresetState(DEFAULT_SESSION_TOOL_PRESET);
-  }, [existingSessionId, isNew, setToolPresetState]);
+    setSessionTools(null);
+    onSystemToolsChange?.(null);
+  }, [existingSessionId, isNew, onSystemToolsChange]);
 
   useEffect(() => {
     setSandboxError(null);
@@ -668,9 +668,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setEntryIds(visibleContext.entryIds);
         setHistoryCursor(session?.relation?.kind === "side" ? null : d.context.oldestEntryId);
         setHasEarlierMessages(session?.relation?.kind === "side" ? false : d.context.hasMore);
-        setToolPresetState(
-          d.toolNames !== undefined ? getPresetFromToolNames(d.toolNames) : "default",
-        );
         setApprovalMode(d.approvalMode ?? "ask");
         setCurrentModelOverride((current) => (modelSwitchPendingRef.current ? current : null));
         setError(null);
@@ -723,7 +720,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (showLoading && !messagesLoaded) setLoading(false);
       }
     },
-    [session?.relation?.kind, setToolPresetState, syncLiveModel],
+    [session?.relation?.kind, syncLiveModel],
   );
 
   const loadContext = useCallback(
@@ -783,19 +780,21 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const loadTools = useCallback(
     async (sid: string) => {
+      setToolsLoading(true);
       try {
         const tools = await sendAgentCommand<ToolEntry[]>(sid, { type: "get_tools" });
         if (!tools || !sessionHookMountedRef.current || sessionIdRef.current !== sid) return null;
-        const { getPresetFromTools } = await import("@/lib/tool-presets");
-        setToolPresetState(getPresetFromTools(tools));
+        setSessionTools(tools);
         onSystemToolsChange?.(tools);
         return tools;
       } catch (e) {
         console.error("Failed to load tools:", e);
         return null;
+      } finally {
+        if (sessionHookMountedRef.current) setToolsLoading(false);
       }
     },
-    [onSystemToolsChange, setToolPresetState],
+    [onSystemToolsChange],
   );
 
   const promoteNewSession = useCallback(
@@ -848,14 +847,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       const selectedModel = newSessionModelOverrideRef.current;
       const selectedThinkingLevel = thinkingLevelOverrideRef.current;
       if (selectedModel) setPendingModel(selectedModel);
-      const toolNames = getToolNamesForPreset(toolPreset);
       const res = await fetch("/api/agent/new", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           cwd: newSessionCwd,
           type: "ensure_session",
-          toolNames,
           ...(newSessionProjectId !== undefined ? { projectId: newSessionProjectId } : {}),
           ...(selectedModel
             ? { provider: selectedModel.provider, modelId: selectedModel.modelId }
@@ -887,7 +884,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } finally {
       ensuringNewSessionRef.current = null;
     }
-  }, [isNew, newSessionCwd, newSessionProjectId, toolPreset]);
+  }, [isNew, newSessionCwd, newSessionProjectId]);
+
+  const loadSessionTools = useCallback(async () => {
+    const sid = sessionIdRef.current ?? (await ensureNewSession());
+    if (!sid) return null;
+    return loadTools(sid);
+  }, [ensureNewSession, loadTools]);
 
   // Opening the System or Tools panel may initialize an otherwise dormant
   // session. This is deliberately a non-prompt command: it creates no message
@@ -2554,49 +2557,42 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     [ensureNewSession],
   );
 
-  const handleToolPresetChange = useCallback(
-    async (preset: ToolPreset) => {
-      const toolNames = getToolNamesForPreset(preset);
-      setToolPresetState(preset);
-      const sid = sessionIdRef.current ?? (await ensuringNewSessionRef.current);
-      if (!sid) return;
+  const handleToolsChange = useCallback(
+    async (toolNames: string[] | null) => {
+      setToolsChanging(true);
+      if (toolNames !== null) {
+        const nextActive = new Set(toolNames);
+        setSessionTools((current) => {
+          if (!current) return current;
+          const updated = current.map((tool) => ({ ...tool, active: nextActive.has(tool.name) }));
+          onSystemToolsChange?.(updated);
+          return updated;
+        });
+      }
       try {
-        const result = await sendAgentCommand<{ sessionId?: string; recreated?: boolean }>(sid, {
+        const sid = sessionIdRef.current ?? (await ensureNewSession());
+        if (!sid) return;
+        await sendAgentCommand<{ sessionId?: string; recreated?: boolean }>(sid, {
           type: "set_tools",
           toolNames,
         });
-        const activeSessionId = result?.sessionId ?? sid;
-        if (activeSessionId !== sid || result?.recreated) {
-          cancelEventStreamGrace();
-          closeEvents();
-          sessionIdRef.current = activeSessionId;
-          if (result?.recreated && sessionPropIdRef.current === activeSessionId) {
-            maintainEventsConnected(activeSessionId);
-          }
-        }
-        setSlashCommands([]);
-        setExtensionStatuses([]);
-        setExtensionWidgets([]);
         const [state] = await Promise.all([
-          sendAgentCommand<AgentStateResponse>(activeSessionId, { type: "get_state" }),
-          loadTools(activeSessionId),
+          sendAgentCommand<AgentStateResponse>(sid, { type: "get_state" }),
+          loadTools(sid),
         ]);
-        if (sessionHookMountedRef.current && sessionIdRef.current === activeSessionId) {
+        if (sessionHookMountedRef.current && sessionIdRef.current === sid) {
           setSystemPrompt(state.systemPrompt ?? "");
           syncLiveModel(state);
         }
       } catch (e) {
         console.error("Failed to set tools:", e);
+        const sid = sessionIdRef.current;
+        if (sid) await loadTools(sid);
+      } finally {
+        if (sessionHookMountedRef.current) setToolsChanging(false);
       }
     },
-    [
-      cancelEventStreamGrace,
-      closeEvents,
-      loadTools,
-      maintainEventsConnected,
-      setToolPresetState,
-      syncLiveModel,
-    ],
+    [ensureNewSession, loadTools, onSystemToolsChange, syncLiveModel],
   );
 
   const scrollToMessage = useCallback((element: HTMLElement, viewportOffset = 16) => {
@@ -2745,6 +2741,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [loadSystemInfo, onSystemInfoLoaderChange]);
 
   useEffect(() => {
+    onSystemToolsUpdaterChange?.(handleToolsChange);
+    return () => onSystemToolsUpdaterChange?.(null);
+  }, [handleToolsChange, onSystemToolsUpdaterChange]);
+
+  useEffect(() => {
     if (!onBranchDataChange) return;
     onBranchDataChange(data?.tree ?? [], activeLeafId, handleLeafChange);
   }, [data?.tree, activeLeafId, handleLeafChange, onBranchDataChange]);
@@ -2872,7 +2873,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     modelThinkingLevels,
     modelThinkingLevelMaps,
     newSessionModel,
-    toolPreset,
+    sessionTools,
+    toolsLoading,
+    toolsChanging,
     thinkingLevel,
     sandbox,
     sandboxChanging,
@@ -2928,7 +2931,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     handleBuiltinSlashCommand,
     addNotice,
     setNoticePaused: setPausedNoticeId,
-    handleToolPresetChange,
+    handleToolsChange,
+    loadSessionTools,
     handleThinkingLevelChange,
     handleSandboxChange,
     handleApprovalModeChange,

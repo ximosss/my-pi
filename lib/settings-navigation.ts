@@ -3,6 +3,7 @@ export const SETTINGS_SECTION_VALUES = [
   "connections",
   "models",
   "scheduled",
+  "tools",
   "skills",
   "agents",
   "plugins",
@@ -12,7 +13,7 @@ export type SettingsSection = (typeof SETTINGS_SECTION_VALUES)[number];
 export type SettingsDetailSection = Exclude<SettingsSection, "general">;
 
 const STORAGE_KEY = "pi-web:settings-navigation";
-const PROJECT_SECTIONS = new Set<SettingsSection>(["skills", "agents", "plugins"]);
+const PROJECT_SECTIONS = new Set<SettingsSection>(["tools", "skills", "agents", "plugins"]);
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -34,8 +35,7 @@ function getBrowserStorage(): StorageLike | null {
 }
 
 function isSettingsSection(value: unknown): value is SettingsSection {
-  return typeof value === "string"
-    && SETTINGS_SECTION_VALUES.includes(value as SettingsSection);
+  return typeof value === "string" && SETTINGS_SECTION_VALUES.includes(value as SettingsSection);
 }
 
 function readState(storage: StorageLike): SettingsNavigationState {
@@ -47,11 +47,12 @@ function readState(storage: StorageLike): SettingsNavigationState {
     const state = parsed as SettingsNavigationState;
     return {
       section: typeof state.section === "string" ? state.section : undefined,
-      selections: state.selections !== null
-        && typeof state.selections === "object"
-        && !Array.isArray(state.selections)
-        ? state.selections
-        : undefined,
+      selections:
+        state.selections !== null &&
+        typeof state.selections === "object" &&
+        !Array.isArray(state.selections)
+          ? state.selections
+          : undefined,
     };
   } catch {
     return {};

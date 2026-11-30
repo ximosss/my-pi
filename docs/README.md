@@ -24,6 +24,7 @@ Central index of project documentation, architecture decisions, operations runbo
 | [0006-subagent-command-ui.md](./adr/0006-subagent-command-ui.md)                                   | User-launched subagent command and UI controls                                          |
 | [0007-project-and-chat-sandbox.md](./adr/0007-project-and-chat-sandbox.md)                         | Fail-closed Bubblewrap/Seatbelt Project and Chat sandbox boundaries                     |
 | [0008-ssh-remote-my-pi-connections.md](./adr/0008-ssh-remote-my-pi-connections.md)                 | SSH remote My pi backend connections                                                    |
+| [0009-unified-tool-control-layer.md](./adr/0009-unified-tool-control-layer.md)                     | Unified Global/Project/Session tool control layer for built-in and plugin tools         |
 
 ## Feature & Subsystem Guides
 

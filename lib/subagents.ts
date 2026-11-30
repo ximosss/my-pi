@@ -6,14 +6,17 @@ import { basename, dirname, join, resolve } from "path";
 import { parseFrontmatter } from "./frontmatter";
 import { writePrivateFileAtomicSync } from "./atomic-file";
 import { isExistingPathWithinRoots } from "./path-security";
-import { PRESET_READ_ONLY } from "./tool-presets";
 import type { SessionEntry, SubagentSessionStatus } from "./types";
 
 export const SUBAGENT_META_TYPE = "pi-web:subagent";
 export const SUBAGENT_STATUS_TYPE = "pi-web:subagent-status";
 export const SUBAGENT_RESUME_TYPE = "pi-web:subagent-resume";
 export const SUBAGENT_RESULT_TYPE = "pi-web:subagent-result";
-export const SUBAGENT_CONTROL_TOOL_NAMES = ["Agent", "get_subagent_result", "steer_subagent"] as const;
+export const SUBAGENT_CONTROL_TOOL_NAMES = [
+  "Agent",
+  "get_subagent_result",
+  "steer_subagent",
+] as const;
 
 export type SubagentStatus = SubagentSessionStatus;
 
@@ -131,9 +134,18 @@ export interface SubagentRunInfo {
 }
 
 const DEFAULT_TOOLS = ["read", "bash", "edit", "write", "grep", "find", "ls"];
+const READ_ONLY_TOOLS = ["read", "grep", "find", "ls"];
 const BUILTIN_TOOLS = new Set(DEFAULT_TOOLS);
 const SUBAGENT_CONTROL_TOOLS = new Set<string>(SUBAGENT_CONTROL_TOOL_NAMES);
-const THINKING_LEVELS = new Set<ThinkingLevel>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+const THINKING_LEVELS = new Set<ThinkingLevel>([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
 
 /**
  * Frontmatter keys the web UI owns. Everything else in a profile file belongs to
@@ -174,7 +186,8 @@ const BUILTIN_PROFILES: SubagentProfile[] = [
     name: "general-purpose",
     displayName: "General purpose",
     description: "Handle a focused implementation or investigation task",
-    systemPrompt: "Work autonomously on the delegated task. Keep the final answer concise and include important files, decisions, and remaining risks.",
+    systemPrompt:
+      "Work autonomously on the delegated task. Keep the final answer concise and include important files, decisions, and remaining risks.",
     tools: DEFAULT_TOOLS,
     loadSkills: false,
     loadExtensions: false,
@@ -188,8 +201,9 @@ const BUILTIN_PROFILES: SubagentProfile[] = [
     name: "explore",
     displayName: "Explore",
     description: "Quickly inspect a codebase without modifying it",
-    systemPrompt: "Explore the codebase to answer the delegated question. Do not modify files. Report concrete findings with file paths and relevant symbols.",
-    tools: [...PRESET_READ_ONLY],
+    systemPrompt:
+      "Explore the codebase to answer the delegated question. Do not modify files. Report concrete findings with file paths and relevant symbols.",
+    tools: [...READ_ONLY_TOOLS],
     loadSkills: false,
     loadExtensions: false,
     promptMode: "append",
@@ -202,8 +216,9 @@ const BUILTIN_PROFILES: SubagentProfile[] = [
     name: "plan",
     displayName: "Plan",
     description: "Design an implementation plan without modifying files",
-    systemPrompt: "Produce an implementation-ready plan for the delegated task. Inspect the repository as needed, do not modify files, and call out dependencies, risks, and verification steps.",
-    tools: [...PRESET_READ_ONLY],
+    systemPrompt:
+      "Produce an implementation-ready plan for the delegated task. Inspect the repository as needed, do not modify files, and call out dependencies, risks, and verification steps.",
+    tools: [...READ_ONLY_TOOLS],
     loadSkills: false,
     loadExtensions: false,
     promptMode: "append",
@@ -228,11 +243,7 @@ function resourceBoolean(value: unknown, fallback: boolean): boolean {
 }
 
 function stringList(value: unknown): string[] {
-  const values = Array.isArray(value)
-    ? value
-    : typeof value === "string"
-      ? value.split(",")
-      : [];
+  const values = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
   return values.map((item) => String(item).trim()).filter(Boolean);
 }
 
@@ -294,9 +305,10 @@ function syncFlagAlias(
   storedValue: unknown,
   flag: boolean,
 ): void {
-  const owned = storedValue === undefined
-    || typeof storedValue === "boolean"
-    || (typeof storedValue === "string" && OWNED_ALIAS_VALUES.has(storedValue.trim().toLowerCase()));
+  const owned =
+    storedValue === undefined ||
+    typeof storedValue === "boolean" ||
+    (typeof storedValue === "string" && OWNED_ALIAS_VALUES.has(storedValue.trim().toLowerCase()));
   if (owned) frontmatter[alias] = flag;
 }
 function parseProfileFile(filePath: string, scope: SubagentScope): SubagentProfile | null {
@@ -306,12 +318,16 @@ function parseProfileFile(filePath: string, scope: SubagentScope): SubagentProfi
     const name = stringValue(data?.name) ?? basename(filePath, ".md");
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return null;
     const thinkingValue = stringValue(data?.thinking) as ThinkingLevel | undefined;
-    const maxTurnsValue = typeof data?.max_turns === "number" ? Math.floor(data.max_turns) : undefined;
+    const maxTurnsValue =
+      typeof data?.max_turns === "number" ? Math.floor(data.max_turns) : undefined;
     const tools = parseTools(data?.tools, DEFAULT_TOOLS);
     const disallowedTools = new Set(parseTools(data?.disallowed_tools, []));
-    const disallowedExtensionTools = new Set(parseExtensionToolSelectors(data?.disallowed_tools).map((tool) => tool.toLowerCase()));
-    const extensionTools = parseExtensionToolSelectors(data?.tools)
-      .filter((tool) => !disallowedExtensionTools.has(tool.toLowerCase()));
+    const disallowedExtensionTools = new Set(
+      parseExtensionToolSelectors(data?.disallowed_tools).map((tool) => tool.toLowerCase()),
+    );
+    const extensionTools = parseExtensionToolSelectors(data?.tools).filter(
+      (tool) => !disallowedExtensionTools.has(tool.toLowerCase()),
+    );
     return {
       name,
       displayName: stringValue(data?.display_name) ?? name,
@@ -320,7 +336,10 @@ function parseProfileFile(filePath: string, scope: SubagentScope): SubagentProfi
       tools: tools.filter((tool) => !disallowedTools.has(tool)),
       ...(extensionTools.length > 0 ? { extensionTools } : {}),
       loadSkills: resourceBoolean(data?.load_skills ?? data?.skills, false),
-      loadExtensions: resourceBoolean(data?.load_extensions ?? data?.extensions, extensionTools.length > 0),
+      loadExtensions: resourceBoolean(
+        data?.load_extensions ?? data?.extensions,
+        extensionTools.length > 0,
+      ),
       ...(stringValue(data?.model) ? { model: stringValue(data?.model) } : {}),
       ...(thinkingValue && THINKING_LEVELS.has(thinkingValue) ? { thinking: thinkingValue } : {}),
       ...(maxTurnsValue && maxTurnsValue > 0 ? { maxTurns: maxTurnsValue } : {}),
@@ -328,8 +347,12 @@ function parseProfileFile(filePath: string, scope: SubagentScope): SubagentProfi
       runInBackground: booleanValue(data?.run_in_background, false),
       promptMode: data?.prompt_mode === "replace" ? "replace" : "append",
       ...(stringValue(data?.color) ? { color: stringValue(data?.color) } : {}),
-      ...(data?.isolation === "worktree" || data?.isolation === "off" ? { isolation: data.isolation } : {}),
-      ...(typeof data?.persist_session === "boolean" ? { persistSession: data.persist_session } : {}),
+      ...(data?.isolation === "worktree" || data?.isolation === "off"
+        ? { isolation: data.isolation }
+        : {}),
+      ...(typeof data?.persist_session === "boolean"
+        ? { persistSession: data.persist_session }
+        : {}),
       enabled: booleanValue(data?.enabled, true),
       scope,
       filePath,
@@ -370,15 +393,23 @@ export function listSubagentProfileSources(cwd: string): SubagentProfile[] {
 }
 
 export function listSubagentProfiles(cwd: string): SubagentProfile[] {
-  const byName = new Map(BUILTIN_PROFILES.map((profile) => [profile.name.toLowerCase(), { ...profile, tools: [...profile.tools] }]));
+  const byName = new Map(
+    BUILTIN_PROFILES.map((profile) => [
+      profile.name.toLowerCase(),
+      { ...profile, tools: [...profile.tools] },
+    ]),
+  );
   for (const [dir, scope] of profileDirectories(cwd)) {
-    for (const profile of readProfileDirectory(dir, scope, cwd)) byName.set(profile.name.toLowerCase(), profile);
+    for (const profile of readProfileDirectory(dir, scope, cwd))
+      byName.set(profile.name.toLowerCase(), profile);
   }
   return [...byName.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
 }
 
 export function resolveSubagentProfile(cwd: string, name: string): SubagentProfile | undefined {
-  return listSubagentProfiles(cwd).find((profile) => profile.name.toLowerCase() === name.trim().toLowerCase() && profile.enabled);
+  return listSubagentProfiles(cwd).find(
+    (profile) => profile.name.toLowerCase() === name.trim().toLowerCase() && profile.enabled,
+  );
 }
 
 function assertProfileName(name: string): string {
@@ -402,7 +433,8 @@ function assertWritableProfileDirectory(cwd: string, scope: SubagentWritableScop
   let existingAncestor = dir;
   while (!existsSync(existingAncestor)) {
     const parent = dirname(existingAncestor);
-    if (parent === existingAncestor) throw new Error("Agent profile directory is outside the project root");
+    if (parent === existingAncestor)
+      throw new Error("Agent profile directory is outside the project root");
     existingAncestor = parent;
   }
   if (!isProjectProfilePathAllowed(cwd, existingAncestor)) {
@@ -422,12 +454,14 @@ export function saveSubagentProfile(
   if (profile.thinking && !THINKING_LEVELS.has(profile.thinking)) {
     throw new Error(`Invalid thinking level: ${profile.thinking}`);
   }
-  if (profile.maxTurns !== undefined && (!Number.isFinite(profile.maxTurns) || profile.maxTurns < 0)) {
+  if (
+    profile.maxTurns !== undefined &&
+    (!Number.isFinite(profile.maxTurns) || profile.maxTurns < 0)
+  ) {
     throw new Error("Max turns must be a non-negative number");
   }
-  const maxTurns = profile.maxTurns && profile.maxTurns > 0
-    ? Math.floor(profile.maxTurns)
-    : undefined;
+  const maxTurns =
+    profile.maxTurns && profile.maxTurns > 0 ? Math.floor(profile.maxTurns) : undefined;
   const displayName = profile.displayName.trim() || name;
   const description = profile.description.trim() || name;
   const systemPrompt = profile.systemPrompt.trim();
@@ -489,13 +523,20 @@ export function saveSubagentProfile(
   };
 }
 
-export function deleteSubagentProfile(cwd: string, scope: SubagentWritableScope, name: string): void {
+export function deleteSubagentProfile(
+  cwd: string,
+  scope: SubagentWritableScope,
+  name: string,
+): void {
   const safeName = assertProfileName(name);
   const filePath = join(assertWritableProfileDirectory(cwd, scope), `${safeName}.md`);
   if (existsSync(filePath)) unlinkSync(filePath);
 }
 
-export function saveProjectSubagentProfile(cwd: string, profile: Omit<SubagentProfile, "scope" | "filePath">): SubagentProfile {
+export function saveProjectSubagentProfile(
+  cwd: string,
+  profile: Omit<SubagentProfile, "scope" | "filePath">,
+): SubagentProfile {
   return saveSubagentProfile(cwd, "project", profile);
 }
 
@@ -514,10 +555,17 @@ type ValidSubagentMetadataData = Record<string, unknown> & {
 };
 
 function subagentMetadataData(entries: readonly SessionEntry[]): ValidSubagentMetadataData | null {
-  const metaEntry = entries.find((entry) => entry.type === "custom" && entry.customType === SUBAGENT_META_TYPE);
+  const metaEntry = entries.find(
+    (entry) => entry.type === "custom" && entry.customType === SUBAGENT_META_TYPE,
+  );
   if (!metaEntry || metaEntry.type !== "custom" || !isRecord(metaEntry.data)) return null;
   const data = metaEntry.data;
-  if (data.version !== 1 || typeof data.parentSessionId !== "string" || typeof data.parentSessionPath !== "string") return null;
+  if (
+    data.version !== 1 ||
+    typeof data.parentSessionId !== "string" ||
+    typeof data.parentSessionPath !== "string"
+  )
+    return null;
   return data as ValidSubagentMetadataData;
 }
 
@@ -531,16 +579,17 @@ export function readSubagentSessionResources(
   const loadSkills = isRecord(snapshot) && snapshot.loadSkills === true;
   const loadExtensions = isRecord(snapshot) && snapshot.loadExtensions === true;
   if (
-    isRecord(snapshot)
-    && snapshot.version === 1
-    && Array.isArray(snapshot.appendSystemPrompt)
-    && snapshot.appendSystemPrompt.every((item) => typeof item === "string")
-    && Array.isArray(snapshot.tools)
-    && snapshot.tools.every((item) =>
-      typeof item === "string"
-      && item.length > 0
-      && !SUBAGENT_CONTROL_TOOLS.has(item)
-      && (BUILTIN_TOOLS.has(item) || loadExtensions)
+    isRecord(snapshot) &&
+    snapshot.version === 1 &&
+    Array.isArray(snapshot.appendSystemPrompt) &&
+    snapshot.appendSystemPrompt.every((item) => typeof item === "string") &&
+    Array.isArray(snapshot.tools) &&
+    snapshot.tools.every(
+      (item) =>
+        typeof item === "string" &&
+        item.length > 0 &&
+        !SUBAGENT_CONTROL_TOOLS.has(item) &&
+        (BUILTIN_TOOLS.has(item) || loadExtensions),
     )
   ) {
     return {
@@ -548,7 +597,9 @@ export function readSubagentSessionResources(
       tools: [...new Set(snapshot.tools)],
       loadSkills,
       loadExtensions,
-      ...(typeof snapshot.exactSystemPrompt === "string" ? { exactSystemPrompt: snapshot.exactSystemPrompt } : {}),
+      ...(typeof snapshot.exactSystemPrompt === "string"
+        ? { exactSystemPrompt: snapshot.exactSystemPrompt }
+        : {}),
     };
   }
   return null;
@@ -558,14 +609,20 @@ export function withSubagentExtensionTools(
   profileTools: readonly string[],
   extensionToolNames: Iterable<string>,
 ): string[] {
-  return [...new Set([
-    ...profileTools,
-    ...[...extensionToolNames].filter((name) => !SUBAGENT_CONTROL_TOOLS.has(name)),
-  ])];
+  return [
+    ...new Set([
+      ...profileTools,
+      ...[...extensionToolNames].filter((name) => !SUBAGENT_CONTROL_TOOLS.has(name)),
+    ]),
+  ];
 }
 
 export function selectSubagentExtensionTools(
-  extensions: Iterable<{ path: string; sourceInfo?: { source?: string }; tools: Map<string, unknown> }>,
+  extensions: Iterable<{
+    path: string;
+    sourceInfo?: { source?: string };
+    tools: Map<string, unknown>;
+  }>,
   selectors: readonly string[],
 ): string[] {
   const wanted = selectors.map((selector) => selector.slice(4).toLowerCase());
@@ -579,62 +636,107 @@ export function selectSubagentExtensionTools(
       return extensionNames.has(extensionName) && (!toolName || extension.tools.has(toolName));
     });
     if (!selected) return [];
-    return [...extension.tools.keys()].filter((toolName) => wanted.some((selector) => {
-      if (selector === "*" || selector.endsWith("/*")) return selector === "*" || extensionNames.has(selector.slice(0, -2));
-      const [extensionName, selectedTool] = selector.split("/", 2);
-      return extensionNames.has(extensionName) && (!selectedTool || selectedTool === toolName);
-    }));
+    return [...extension.tools.keys()].filter((toolName) =>
+      wanted.some((selector) => {
+        if (selector === "*" || selector.endsWith("/*"))
+          return selector === "*" || extensionNames.has(selector.slice(0, -2));
+        const [extensionName, selectedTool] = selector.split("/", 2);
+        return extensionNames.has(extensionName) && (!selectedTool || selectedTool === toolName);
+      }),
+    );
   });
 }
 
-export function readSubagentRun(entries: readonly SessionEntry[], sessionId: string, sessionPath: string): SubagentRunInfo | null {
+export function readSubagentRun(
+  entries: readonly SessionEntry[],
+  sessionId: string,
+  sessionPath: string,
+): SubagentRunInfo | null {
   const data = subagentMetadataData(entries);
   if (!data) return null;
-  const resumeEntry = [...entries].reverse().find((entry) => entry.type === "custom" && entry.customType === SUBAGENT_RESUME_TYPE);
-  const resume = resumeEntry?.type === "custom" && isRecord(resumeEntry.data)
-    && resumeEntry.data.version === 1
-    && typeof resumeEntry.data.task === "string"
-    && typeof resumeEntry.data.description === "string"
-    && typeof resumeEntry.data.runInBackground === "boolean"
-    ? resumeEntry.data
-    : undefined;
-  const lifecycleEntry = [...entries].reverse().find((entry) =>
-    entry.type === "custom" && (entry.customType === SUBAGENT_RESULT_TYPE || entry.customType === SUBAGENT_STATUS_TYPE)
-  );
-  const resultEntry = lifecycleEntry?.type === "custom" && lifecycleEntry.customType === SUBAGENT_RESULT_TYPE
-    ? lifecycleEntry
-    : undefined;
-  const result = resultEntry?.type === "custom" && isRecord(resultEntry.data) ? resultEntry.data : undefined;
-  const statusEntry = lifecycleEntry?.type === "custom" && lifecycleEntry.customType === SUBAGENT_STATUS_TYPE
-    ? lifecycleEntry
-    : undefined;
-  const statusData = statusEntry?.type === "custom" && isRecord(statusEntry.data) ? statusEntry.data : undefined;
-  const persistedActiveStatus = statusData?.version === 1 && (statusData.status === "queued" || statusData.status === "running")
-    ? statusData.status
-    : undefined;
+  const resumeEntry = [...entries]
+    .reverse()
+    .find((entry) => entry.type === "custom" && entry.customType === SUBAGENT_RESUME_TYPE);
+  const resume =
+    resumeEntry?.type === "custom" &&
+    isRecord(resumeEntry.data) &&
+    resumeEntry.data.version === 1 &&
+    typeof resumeEntry.data.task === "string" &&
+    typeof resumeEntry.data.description === "string" &&
+    typeof resumeEntry.data.runInBackground === "boolean"
+      ? resumeEntry.data
+      : undefined;
+  const lifecycleEntry = [...entries]
+    .reverse()
+    .find(
+      (entry) =>
+        entry.type === "custom" &&
+        (entry.customType === SUBAGENT_RESULT_TYPE || entry.customType === SUBAGENT_STATUS_TYPE),
+    );
+  const resultEntry =
+    lifecycleEntry?.type === "custom" && lifecycleEntry.customType === SUBAGENT_RESULT_TYPE
+      ? lifecycleEntry
+      : undefined;
+  const result =
+    resultEntry?.type === "custom" && isRecord(resultEntry.data) ? resultEntry.data : undefined;
+  const statusEntry =
+    lifecycleEntry?.type === "custom" && lifecycleEntry.customType === SUBAGENT_STATUS_TYPE
+      ? lifecycleEntry
+      : undefined;
+  const statusData =
+    statusEntry?.type === "custom" && isRecord(statusEntry.data) ? statusEntry.data : undefined;
+  const persistedActiveStatus =
+    statusData?.version === 1 && (statusData.status === "queued" || statusData.status === "running")
+      ? statusData.status
+      : undefined;
   const liveStatus = globalThis.__piSubagentActiveStatuses?.get(sessionId);
-  const persistedStatus = result && (result.status === "completed" || result.status === "failed" || result.status === "aborted")
-    ? result.status
-    : persistedActiveStatus && (liveStatus === "queued" || liveStatus === "running" || liveStatus === "starting")
-      ? liveStatus
-      : "interrupted";
+  const persistedStatus =
+    result &&
+    (result.status === "completed" || result.status === "failed" || result.status === "aborted")
+      ? result.status
+      : persistedActiveStatus &&
+          (liveStatus === "queued" || liveStatus === "running" || liveStatus === "starting")
+        ? liveStatus
+        : "interrupted";
   return {
     sessionId,
     sessionPath,
     parentSessionId: data.parentSessionId,
-    parentToolCallId: typeof resume?.parentToolCallId === "string" ? resume.parentToolCallId : typeof data.parentToolCallId === "string" ? data.parentToolCallId : "",
+    parentToolCallId:
+      typeof resume?.parentToolCallId === "string"
+        ? resume.parentToolCallId
+        : typeof data.parentToolCallId === "string"
+          ? data.parentToolCallId
+          : "",
     profile: typeof data.profile === "string" ? data.profile : "general-purpose",
-    description: typeof resume?.description === "string" ? resume.description : typeof data.description === "string" ? data.description : "Subagent",
-    task: typeof resume?.task === "string" ? resume.task : typeof data.task === "string" ? data.task : "",
-    runInBackground: typeof resume?.runInBackground === "boolean" ? resume.runInBackground : data.runInBackground === true,
+    description:
+      typeof resume?.description === "string"
+        ? resume.description
+        : typeof data.description === "string"
+          ? data.description
+          : "Subagent",
+    task:
+      typeof resume?.task === "string"
+        ? resume.task
+        : typeof data.task === "string"
+          ? data.task
+          : "",
+    runInBackground:
+      typeof resume?.runInBackground === "boolean"
+        ? resume.runInBackground
+        : data.runInBackground === true,
     status: persistedStatus,
     createdAt: typeof data.createdAt === "string" ? data.createdAt : "",
     ...(typeof data.parentGoalId === "string" ? { parentGoalId: data.parentGoalId } : {}),
-    ...(result && typeof result.completedAt === "string" ? { completedAt: result.completedAt } : {}),
+    ...(result && typeof result.completedAt === "string"
+      ? { completedAt: result.completedAt }
+      : {}),
     ...(result && typeof result.result === "string" ? { result: result.result } : {}),
     ...(result && typeof result.error === "string" ? { error: result.error } : {}),
     ...(typeof data.worktreePath === "string" ? { worktreePath: data.worktreePath } : {}),
     ...(typeof data.worktreeBranch === "string" ? { worktreeBranch: data.worktreeBranch } : {}),
-    ...(result && typeof result.worktreeCleanupError === "string" ? { worktreeCleanupError: result.worktreeCleanupError } : {}),
+    ...(result && typeof result.worktreeCleanupError === "string"
+      ? { worktreeCleanupError: result.worktreeCleanupError }
+      : {}),
   };
 }

@@ -39,8 +39,8 @@ test("renders extension confirmation and options as markdown", () => {
 });
 
 test("resets collapse state when a new extension request arrives", () => {
-  assert.match(source, /<ExtensionDialog key=\{extensionDialog.id\}/);
-  assert.match(source, /<ExtensionCustomPanel key=\{extensionCustomUi.id\}/);
+  assert.match(source, /<ExtensionDialog\s+key=\{extensionDialog\.id\}/);
+  assert.match(source, /<ExtensionCustomPanel\s+key=\{extensionCustomUi\.id\}/);
   assert.match(
     customSource,
     /if \(!collapsed\) inputRef.current\?\.focus\(\);\s*}, \[collapsed\]\)/,
