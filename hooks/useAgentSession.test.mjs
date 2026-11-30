@@ -49,7 +49,7 @@ test("keeps the session event stream open through the idle grace window", () => 
   assert.match(source, /const EVENT_STREAM_IDLE_GRACE_MS = 30_000/);
   assert.match(
     graceSource,
-    /setTimeout\(\(\) => void checkServerIdle\(\), EVENT_STREAM_IDLE_GRACE_MS\)/,
+    /setTimeout\(\s*\(\) => void checkServerIdle\(\),\s*EVENT_STREAM_IDLE_GRACE_MS,?\s*\)/,
   );
   assert.match(graceSource, /fetch\(`\/api\/agent\/\$\{encodeURIComponent\(sid\)\}`\)/);
   assert.match(graceSource, /closeEvents\(\)/);
@@ -104,7 +104,7 @@ test("opening System or Tools lazily starts a dormant session without sending a 
     source.indexOf("  useEffect(() => {\n    if (!onBranchDataChange) return;"),
   );
 
-  assert.match(loadSystemInfoSource, /sessionIdRef\.current \?\? await ensureNewSession\(\)/);
+  assert.match(loadSystemInfoSource, /sessionIdRef\.current \?\? \(await ensureNewSession\(\)\)/);
   assert.doesNotMatch(loadSystemInfoSource, /promoteNewSession\(\)/);
   assert.match(
     loadSystemInfoSource,
@@ -137,9 +137,9 @@ test("new-session promotion rekeys drafts before publishing the real session", (
   assert.match(promoteSource, /input\.rekeyDraft\(provisionalDraftKey, sid\)/);
   assert.ok(
     promoteSource.indexOf("input.rekeyDraft(provisionalDraftKey, sid)") <
-      promoteSource.indexOf("onSessionCreated?.({"),
+      promoteSource.indexOf("onSessionCreated?.("),
   );
-  assert.match(promoteSource, /}, provisionalDraftKey\)/);
+  assert.match(promoteSource, /\},\s*provisionalDraftKey,?\s*\)/);
   assert.match(
     chatWindowSource,
     /draftKey=\{session\?\.id \?\? newSessionDraftKey \?\? undefined\}/,
@@ -159,7 +159,7 @@ test("the composer identifies the active Project", () => {
 
 test("Sandbox controls are available and styled consistently before the first prompt", () => {
   assert.match(source, /isNew && newSessionCwd[\s\S]*?override: "inherit"/);
-  assert.match(source, /sessionIdRef\.current \?\? await ensureNewSession\(\)/);
+  assert.match(source, /sessionIdRef\.current \?\? \(await ensureNewSession\(\)\)/);
   assert.match(chatWindowSource, /newSessionSandbox/);
   assert.match(chatInputSource, /sandboxDropdownOpen/);
   assert.match(chatInputSource, /<path d="M12 3 20 6v5/);
@@ -171,7 +171,7 @@ test("handoff prepares a summary before creating its successor", () => {
   assert.match(source, /type: "prepare_handoff"/);
   assert.match(source, /onHandoffPreparingChange\?\.\(true\)/);
   assert.match(source, /visibleCommand = args \? `\/handoff/);
-  assert.match(source, /setMessages\(\(previous\) => \[\.\.\.previous/);
+  assert.match(source, /setMessages\(\(previous\) => \[\s*\.\.\.previous/);
   assert.match(source, /commandName === "handoff"\) onHandoffPreparingChange\?\.\(false\)/);
   assert.match(
     source,
@@ -247,7 +247,7 @@ test("fresh sessions use the global default while persisted and live sessions re
     /d\.toolNames !== undefined \? getPresetFromToolNames\(d\.toolNames\) : "default"/,
   );
   assert.doesNotMatch(changeSource, /setPreferredToolPreset/);
-  assert.match(changeSource, /\(sid, \{ type: "set_tools", toolNames \}\)/);
+  assert.match(changeSource, /\(sid,\s*\{\s*type: "set_tools",\s*toolNames,?\s*\}\)/);
   assert.match(changeSource, /activeSessionId !== sid \|\| result\?\.recreated/);
   assert.match(
     changeSource,
@@ -278,17 +278,17 @@ test("an empty persisted session displays the model it will use on first send", 
     source,
     /currentModel \?\? \(data\?\.context\.messages\.length === 0 \? newSessionDefaultModel : null\)/,
   );
-  assert.match(source, /setNewSessionDefaultModel\(displayDefaultModel/);
+  assert.match(source, /setNewSessionDefaultModel\(\s*displayDefaultModel/);
 });
 
 test("the selector prefers the live wrapper model over persisted response metadata", () => {
   assert.match(source, /model\?: \{ provider: string; id: string \}/);
   assert.match(
     source,
-    /const currentModel = currentModelOverride \?\? liveModel \?\? data\?\.context\.model \?\? pendingModel \?\? null/,
+    /const currentModel =\s*currentModelOverride \?\? liveModel \?\? data\?\.context\.model \?\? pendingModel \?\? null/,
   );
   assert.match(source, /syncLiveModel\(liveState\)/);
-  assert.match(source, /syncLiveModel\(state\);[\s\S]*?const busy = data\.running/);
+  assert.match(source, /syncLiveModel\(state\);[\s\S]*?const busy =\s*data\.running/);
 });
 
 test("existing-session prompts rely on the persisted tool selection", () => {
@@ -517,6 +517,8 @@ test("keeps one reducer-owned assistant partial and consumes Pi JSON deltas", ()
   );
   assert.doesNotMatch(streamSource, /case "message_delta"/);
   assert.match(messageEndSource, /const completed = event\.message as AgentMessage/);
+  assert.match(messageEndSource, /if \(isNonRenderedSystemMessage\(completed\)\) break;/);
+  assert.match(messageEndSource, /reconcileDeliveredUserMessage\(prev, delivered, optimisticKey\)/);
   assert.match(messageEndSource, /normalizeToolCalls\(completed\)/);
   assert.match(messageEndSource, /dispatch\(\{ type: "end" \}\)/);
   assert.doesNotMatch(messageEndSource, /streamState\.streamingMessage/);
@@ -690,7 +692,7 @@ test("restores an in-page session viewport without the default tail jump", () =>
     source,
     /const scrollToMessage = useCallback\(\(element: HTMLElement, viewportOffset = 16\)/,
   );
-  assert.match(source, /container\.scrollTop\s+- viewportOffset/);
+  assert.match(source, /container\.scrollTop -\s+viewportOffset/);
   assert.match(chatWindowSource, /deferInitialScroll: Boolean\(pendingScrollRestore\)/);
   assert.match(
     chatWindowSource,
@@ -721,7 +723,10 @@ test("keeps a newly sent user message at the top while its response starts", () 
     source.indexOf("// Load model list"),
   );
 
-  assert.match(streamUpdateSource, /!pendingScrollToUserRef\.current && isNearBottomRef\.current/);
+  assert.match(
+    streamUpdateSource,
+    /!pendingScrollToUserRef\.current &&\s*isNearBottomRef\.current/,
+  );
   assert.match(source, /const \[promptAnchorActive, setPromptAnchorActive\] = useState\(false\)/);
   assert.match(source, /pendingScrollToUserRef\.current = true;\s*setPromptAnchorActive\(true\)/);
   assert.match(

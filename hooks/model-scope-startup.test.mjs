@@ -28,10 +28,7 @@ test("new-session startup adopts server state only while explicit overrides are 
   );
   assert.match(ensureSource, /setPendingModel\(result\.model\)/);
   assert.match(ensureSource, /setNewSessionDefaultModel\(result\.model\)/);
-  assert.match(
-    ensureSource,
-    /thinkingLevelOverrideRef\.current === selectedThinkingLevel/,
-  );
+  assert.match(ensureSource, /thinkingLevelOverrideRef\.current === selectedThinkingLevel/);
   assert.match(ensureSource, /setThinkingLevel\(result\.thinkingLevel\)/);
 });
 
@@ -42,10 +39,7 @@ test("model-list refresh applies pins or the medium default only before a user s
   );
 
   assert.match(loadModelsSource, /if \(isNew && !sessionIdRef\.current\)/);
-  assert.match(
-    loadModelsSource,
-    /!thinkingLevelUserSelectedRef\.current/,
-  );
-  assert.match(loadModelsSource, /\?\? DEFAULT_SESSION_THINKING_LEVEL/);
+  assert.match(loadModelsSource, /!thinkingLevelUserSelectedRef\.current/);
+  assert.match(loadModelsSource, /\?\?\s*DEFAULT_SESSION_THINKING_LEVEL/);
   assert.match(loadModelsSource, /thinkingLevelOverrideRef\.current = startupThinkingLevel/);
 });

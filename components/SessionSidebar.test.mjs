@@ -4,22 +4,33 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true });
-const { getSessionListIndices, isRemoteProjectSelection, parseStoredProjectIds } = await jiti.import("./SessionSidebar.tsx");
+const { getSessionListIndices, isRemoteProjectSelection, parseStoredProjectIds } =
+  await jiti.import("./SessionSidebar.tsx");
 
 const source = await readFile(new URL("./SessionSidebar.tsx", import.meta.url), "utf8");
 const sessionItemSource = source.slice(source.indexOf("function SessionItem("));
-const moveChatDialogSource = await readFile(new URL("./MoveChatDialog.tsx", import.meta.url), "utf8");
+const moveChatDialogSource = await readFile(
+  new URL("./MoveChatDialog.tsx", import.meta.url),
+  "utf8",
+);
 
 test("scrolling keeps the focused session and the viewport mounted without expanding the whole window", () => {
-  for (const [scrollTop, focusedIndex] of [[0, 1999], [10000, 0]]) {
+  for (const [scrollTop, focusedIndex] of [
+    [0, 1999],
+    [10000, 0],
+  ]) {
     const indices = getSessionListIndices(2000, scrollTop, 335, focusedIndex);
     const firstVisible = Math.floor(scrollTop / 54);
     const lastVisible = Math.ceil((scrollTop + 335) / 54) - 1;
-    for (let index = firstVisible; index <= lastVisible; index++) assert.ok(indices.includes(index));
+    for (let index = firstVisible; index <= lastVisible; index++)
+      assert.ok(indices.includes(index));
     assert.ok(indices.includes(focusedIndex));
     assert.equal(indices.length, 24);
     assert.equal(new Set(indices).size, indices.length);
-    assert.deepEqual(indices, [...indices].sort((a, b) => a - b));
+    assert.deepEqual(
+      indices,
+      [...indices].sort((a, b) => a - b),
+    );
   }
   assert.equal(getSessionListIndices(2000, 0, 335, 3).length, 23);
   const blurred = getSessionListIndices(2000, 10000, 335);
@@ -70,10 +81,13 @@ test("auxiliary session completion stays silent and never becomes unread", () =>
     /completedWithNotifications = completedInBackground\.filter\([\s\S]*?!previousSuppressedCompletionSessionIdsRef\.current\.has\(id\)[\s\S]*?!silentAuxiliarySessionIds\.has\(id\)/,
   );
   assert.match(source, /completedWithNotifications\.forEach\(\(id\) => next\.add\(id\)\)/);
-  assert.match(source, /if \(completedWithNotifications\.length > 0\) \{\s*onBackgroundTaskDone\?\.\(\)/);
   assert.match(
     source,
-    /filter\(\(session\) => session\.relation\?\.kind !== "subagent" && session\.relation\?\.kind !== "side"\)[\s\S]*?unreadEligibleIds\.has\(id\)/,
+    /if \(completedWithNotifications\.length > 0\) \{\s*onBackgroundTaskDone\?\.\(\)/,
+  );
+  assert.match(
+    source,
+    /filter\(\s*\(session\) => session\.relation\?\.kind !== "subagent" && session\.relation\?\.kind !== "side",\s*\)[\s\S]*?unreadEligibleIds\.has\(id\)/,
   );
 });
 
@@ -102,7 +116,10 @@ test("does not persist an unchanged fallback title ending in whitespace", () => 
 });
 
 test("offers the downstream context-menu hook only on a normal session row", () => {
-  assert.match(sessionItemSource, /const handleContextMenu[\s\S]*?dispatchSessionRowContextMenu\(\{/);
+  assert.match(
+    sessionItemSource,
+    /const handleContextMenu[\s\S]*?dispatchSessionRowContextMenu\(\{/,
+  );
   assert.match(
     sessionItemSource,
     /onContextMenu=\{confirmDelete \|\| renaming \? undefined : handleContextMenu\}/,
@@ -113,8 +130,14 @@ test("lifecycle refreshes bypass the cache while cross-window polling reuses it"
   assert.match(source, /force \? "\/api\/sessions\?force=1" : "\/api\/sessions"/);
   assert.match(source, /cache: "no-store"/);
   assert.match(source, /loadSessions\(isFirst, !isFirst\)/);
-  assert.match(source, /data\.sessionListVersion !== sessionListVersionRef\.current[\s\S]*?await loadSessions\(\)/);
-  assert.doesNotMatch(source, /sessionRefreshDone|sessionRefreshTimerRef|title=\{t\("sidebar\.refresh"\)\}/);
+  assert.match(
+    source,
+    /data\.sessionListVersion !== sessionListVersionRef\.current[\s\S]*?await loadSessions\(\)/,
+  );
+  assert.doesNotMatch(
+    source,
+    /sessionRefreshDone|sessionRefreshTimerRef|title=\{t\("sidebar\.refresh"\)\}/,
+  );
   assert.match(source, /loadSessions\(false, true\);[\s\S]*?onBackgroundTaskDone/);
 });
 
@@ -144,12 +167,18 @@ test("renders explicit Projects and Recents from session membership", () => {
   assert.match(source, /fetch\("\/api\/projects"/);
   assert.match(source, /family\.root\.projectId === project\.id/);
   assert.match(source, /family\.root\.projectId === null/);
-  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), project\.primaryRoot, project\.id\)/);
+  assert.match(
+    source,
+    /onNewSession\?\.\(makeTemporarySessionId\(\), project\.primaryRoot, project\.id\)/,
+  );
   assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), cwd, null\)/);
 });
 
 test("project collapse state is stored as collapsed ids and survives project refreshes", () => {
-  assert.deepEqual([...parseStoredProjectIds('["project-a","project-b","project-a",3,null]')], ["project-a", "project-b"]);
+  assert.deepEqual(
+    [...parseStoredProjectIds('["project-a","project-b","project-a",3,null]')],
+    ["project-a", "project-b"],
+  );
   assert.deepEqual([...parseStoredProjectIds("invalid")], []);
   assert.match(source, /COLLAPSED_PROJECT_IDS_STORAGE_KEY = "pi-web:collapsed-project-ids:v1"/);
   assert.match(source, /const expanded = !collapsedProjectIds\.has\(project\.id\)/);
@@ -158,33 +187,49 @@ test("project collapse state is stored as collapsed ids and survives project ref
 });
 
 test("top-level New creates only local unassigned Recents chats", () => {
-  const projects = [{
-    primaryRoot: "/home/ximo/remote-project",
-    additionalRoots: [],
-    remote: true,
-  }, {
-    primaryRoot: "/Users/nximo/Local/project",
-    additionalRoots: [],
-  }];
+  const projects = [
+    {
+      primaryRoot: "/home/ximo/remote-project",
+      additionalRoots: [],
+      remote: true,
+    },
+    {
+      primaryRoot: "/Users/nximo/Local/project",
+      additionalRoots: [],
+    },
+  ];
   assert.equal(
-    isRemoteProjectSelection(projects, "/home/ximo/remote-project-worktrees/fix", "/home/ximo/remote-project"),
+    isRemoteProjectSelection(
+      projects,
+      "/home/ximo/remote-project-worktrees/fix",
+      "/home/ximo/remote-project",
+    ),
     true,
   );
   assert.equal(
     isRemoteProjectSelection(projects, "/Users/nximo/Local/project", "/Users/nximo/Local/project"),
     false,
   );
-  const handler = source.slice(source.indexOf("  const handleNewSession ="), source.indexOf("  const handleNewProjectSession ="));
+  const handler = source.slice(
+    source.indexOf("  const handleNewSession ="),
+    source.indexOf("  const handleNewProjectSession ="),
+  );
   assert.match(handler, /const cwd = await requestDefaultCwd\(\)/);
   assert.doesNotMatch(handler, /if \(!selectedCwd\)|projectFor\(|isRemoteProjectSelection\(/);
   assert.doesNotMatch(source, /onClick=\{handleNewSession\}\s*disabled=\{!selectedCwd\}/);
   assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), cwd, null\)/);
-  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), project\.primaryRoot, project\.id\)/);
+  assert.match(
+    source,
+    /onNewSession\?\.\(makeTemporarySessionId\(\), project\.primaryRoot, project\.id\)/,
+  );
 });
 
 test("hides subagent rows and aggregates their state into the main session row", () => {
   assert.match(source, /const allSessionFamilies = listSessionFamilies\(allSessions\)/);
   assert.match(source, /familySessions\.some\(\(session\) => session\.id === selectedSessionId\)/);
-  assert.match(source, /familySessions\.some\(\(session\) => runningSessionIds\.has\(session\.id\)\)/);
+  assert.match(
+    source,
+    /familySessions\.some\(\(session\) => runningSessionIds\.has\(session\.id\)\)/,
+  );
   assert.doesNotMatch(source, /function SessionTreeItem/);
 });

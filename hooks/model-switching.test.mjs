@@ -26,13 +26,16 @@ test("existing-session model changes are optimistic and serialized", () => {
 test("session reloads cannot clear an in-flight optimistic model", () => {
   assert.match(
     loadSessionSource,
-    /setCurrentModelOverride\(\(current\) => modelSwitchPendingRef\.current \? current : null\)/,
+    /setCurrentModelOverride\(\(current\) =>\s*\(modelSwitchPendingRef\.current \? current : null\),?\s*\)/,
   );
 });
 
 test("a completed model switch reloads canonical session state and reports failures", () => {
   assert.match(switchSource, /modelSwitchPendingRef\.current = false;\s*await loadSession\(sid\)/);
-  assert.match(switchSource, /setCurrentModelOverride\(previousOverride\)[\s\S]*?await loadSession\(sid, false, true\)/);
+  assert.match(
+    switchSource,
+    /setCurrentModelOverride\(previousOverride\)[\s\S]*?await loadSession\(sid, false, true\)/,
+  );
   assert.match(switchSource, /setCurrentModelOverride\(previousOverride\)/);
   assert.match(switchSource, /Failed to switch model:/);
 });

@@ -12,12 +12,18 @@ const themeOptionsSource = await readFile(new URL("../lib/theme.ts", import.meta
 const enSource = await readFile(new URL("../lib/i18n/messages/en.ts", import.meta.url), "utf8");
 const zhSource = await readFile(new URL("../lib/i18n/messages/zh-CN.ts", import.meta.url), "utf8");
 const loginSource = await readFile(new URL("../app/login/page.tsx", import.meta.url), "utf8");
-const connectionsSource = await readFile(new URL("./ConnectionsConfig.tsx", import.meta.url), "utf8");
+const connectionsSource = await readFile(
+  new URL("./ConnectionsConfig.tsx", import.meta.url),
+  "utf8",
+);
 
 test("selects SSH config hosts and keeps transport details secondary", () => {
   assert.match(connectionsSource, /\/api\/connections\/ssh-hosts/);
   assert.match(connectionsSource, /connections-host-option/);
-  assert.match(connectionsSource, /<ConfigCollapsible label=\{t\("connections\.advanced"\)\} open=\{advancedOpen\} onOpenChange=\{setAdvancedOpen\}>/);
+  assert.match(
+    connectionsSource,
+    /<ConfigCollapsible label=\{t\("connections\.advanced"\)\} open=\{advancedOpen\} onOpenChange=\{setAdvancedOpen\}>/,
+  );
   assert.match(connectionsSource, /<ConfigSaveBar[\s\S]*?visible=\{Boolean\(editDirty\)\}/);
   assert.match(connectionsSource, /fetchConnections\(false\)/);
   assert.doesNotMatch(connectionsSource, /connections\.open/);
@@ -26,18 +32,27 @@ test("selects SSH config hosts and keeps transport details secondary", () => {
 
 test("fills and centers the Connections layout without horizontal detail scrolling", () => {
   assert.match(panelSource, /settings-section-\$\{id\}/);
-  assert.match(cssSource, /\.settings-section-connections > \.config-split-view \{[\s\S]*?height: 100%/);
+  assert.match(
+    cssSource,
+    /\.settings-section-connections > \.config-split-view \{[\s\S]*?height: 100%/,
+  );
   assert.match(cssSource, /\.config-detail \{[\s\S]*?overflow-x: hidden;[\s\S]*?overflow-y: auto/);
   assert.match(cssSource, /\.config-empty-state \{[\s\S]*?flex: 1;[\s\S]*?place-items: center/);
 });
 
 test("opens one settings panel from the header and session Skills action", () => {
   assert.match(shellSource, /<SettingsPanel/);
-  assert.match(shellSource, /onClick=\{\(\) => setSettingsSection\(getLastSettingsSection\(projectTrustCwd\)\)\}/);
+  assert.match(
+    shellSource,
+    /onClick=\{\(\) => setSettingsSection\(getLastSettingsSection\(projectTrustCwd\)\)\}/,
+  );
   assert.match(shellSource, /initialSection=\{settingsSection\}/);
   assert.match(shellSource, /translate\("common\.settings"\)/);
   assert.match(shellSource, /id="chat-session-actions"[\s\S]*?setSettingsSection\("skills"\)/);
-  assert.doesNotMatch(shellSource, /setModelsConfigOpen|setSkillsConfigOpen|setAgentsConfigOpen|setPluginsConfigOpen/);
+  assert.doesNotMatch(
+    shellSource,
+    /setModelsConfigOpen|setSkillsConfigOpen|setAgentsConfigOpen|setPluginsConfigOpen/,
+  );
 });
 
 test("keeps every requested configuration surface inside the settings panel", () => {
@@ -99,7 +114,12 @@ test("groups chat display controls together without row backgrounds", () => {
   assert.match(chatSection, /className="settings-chat-options"/);
   assert.equal((chatSection.match(/className="settings-chat-option(?: |")/g) ?? []).length, 4);
   assert.equal((chatSection.match(/<ConfigSwitch/g) ?? []).length, 2);
-  for (const key of ["thinkingExpandedDefault", "chatContentWidth", "chatContentFontSize", "quoteSelection"]) {
+  for (const key of [
+    "thinkingExpandedDefault",
+    "chatContentWidth",
+    "chatContentFontSize",
+    "quoteSelection",
+  ]) {
     assert.match(chatSection, new RegExp(`t\\("settings\\.${key}"\\)`));
   }
   assert.doesNotMatch(panelSource, /ThinkingIcon|settings-thinking-/);
@@ -112,13 +132,22 @@ test("orders General settings in responsive horizontal bands", () => {
   assert.match(cssSource, /\.settings-section-general \{[\s\S]*?overflow-y: auto/);
   assert.match(cssSource, /\.settings-general \{[^}]*min-height: 100%[^}]*margin-inline: auto/);
   assert.match(cssSource, /\.settings-general-flow \{[^}]*display: grid/);
-  assert.match(cssSource, /@media \(max-width: 760px\) \{\s*\.settings-general-section \{\s*grid-template-columns: minmax\(0, 1fr\)/);
-  assert.match(panelSource, /settings-general-flow"[\s\S]*?settings\.appearance[\s\S]*?settings\.chat[\s\S]*?common\.language[\s\S]*?settings\.pushPermission[\s\S]*?settings\.about/);
+  assert.match(
+    cssSource,
+    /@media \(max-width: 760px\) \{\s*\.settings-general-section \{\s*grid-template-columns: minmax\(0, 1fr\)/,
+  );
+  assert.match(
+    panelSource,
+    /settings-general-flow"[\s\S]*?settings\.appearance[\s\S]*?settings\.chat[\s\S]*?common\.language[\s\S]*?settings\.pushPermission[\s\S]*?settings\.about/,
+  );
 });
 
 test("keeps General free of divider rows", () => {
   assert.match(panelSource, /className="settings-dialog-header"/);
-  assert.match(cssSource, /\.settings-dialog-header \{[\s\S]*?display: flex[\s\S]*?align-items: center[\s\S]*?min-height: 50px/);
+  assert.match(
+    cssSource,
+    /\.settings-dialog-header \{[\s\S]*?display: flex[\s\S]*?align-items: center[\s\S]*?min-height: 50px/,
+  );
   assert.doesNotMatch(panelSource, /sections\.find\(\(item\) => item\.id === section\)/);
   assert.doesNotMatch(panelSource, /<section style=\{\{[^}]*borderBottom/);
   assert.doesNotMatch(panelSource, /borderLeft: index > 0/);
@@ -129,14 +158,26 @@ test("uses top navigation on desktop and one compact section picker on mobile", 
   assert.match(panelSource, /className="settings-section-tabs"/);
   assert.match(panelSource, /className="settings-section-tab"/);
   assert.match(cssSource, /\.settings-section-tabs \{[\s\S]*?gap: 4px/);
-  assert.match(cssSource, /\.settings-section-tab \{[\s\S]*?flex: 0 0 auto;[\s\S]*?width: auto;[\s\S]*?padding: 0 10px/);
+  assert.match(
+    cssSource,
+    /\.settings-section-tab \{[\s\S]*?flex: 0 0 auto;[\s\S]*?width: auto;[\s\S]*?padding: 0 10px/,
+  );
   assert.match(cssSource, /\.settings-section-icon \{[\s\S]*?flex-shrink: 0/);
   assert.match(cssSource, /\.settings-section-tab::after \{[\s\S]*?width: 24px/);
   assert.match(cssSource, /\.settings-section-tab\[aria-current="page"\]::after/);
   assert.match(cssSource, /\.settings-section-tab:focus-visible:not\(\[aria-current="page"\]\)/);
-  assert.match(cssSource, /\.settings-section-tab:focus-visible\[aria-current="page"\][\s\S]*?outline: none/);
-  assert.match(cssSource, /@media \(max-width: 640px\)[\s\S]*?\.settings-section-tabs \{[\s\S]*?display: none/);
-  assert.match(cssSource, /@media \(max-width: 640px\)[\s\S]*?\.settings-mobile-section-picker \{[\s\S]*?display: block/);
+  assert.match(
+    cssSource,
+    /\.settings-section-tab:focus-visible\[aria-current="page"\][\s\S]*?outline: none/,
+  );
+  assert.match(
+    cssSource,
+    /@media \(max-width: 640px\)[\s\S]*?\.settings-section-tabs \{[\s\S]*?display: none/,
+  );
+  assert.match(
+    cssSource,
+    /@media \(max-width: 640px\)[\s\S]*?\.settings-mobile-section-picker \{[\s\S]*?display: block/,
+  );
   assert.doesNotMatch(panelSource, /width: isMobile \? "100%" : 188/);
   assert.match(panelSource, /<main className="settings-dialog-main">/);
   assert.doesNotMatch(panelSource, /<style>/);
@@ -154,7 +195,7 @@ test("shares modern line icons across Settings and the project sidebar", () => {
   assert.match(panelSource, /general: "settings", connections: "server", models: "model"/);
   assert.match(panelSource, /skills: "skill", agents: "agent", plugins: "plugin"/);
   assert.match(panelSource, /return <UiIcon name=\{icons\[section\]\}/);
-  assert.match(sidebarSource, /<UiIcon name=\{project\.remote \? "server" : "folder"\}/);
+  assert.match(sidebarSource, /<UiIcon\s+name=\{project\.remote \? "server" : "folder"\}/);
   assert.match(sidebarSource, /<UiIcon name="agent"/);
 });
 test("keeps password authentication to one login field and one settings action", () => {
@@ -164,6 +205,12 @@ test("keeps password authentication to one login field and one settings action",
   assert.match(loginSource, /!destination\.startsWith\("\/\/"\)/);
   assert.match(panelSource, /fetch\("\/api\/web-auth", \{ method: "DELETE" \}\)/);
   assert.match(panelSource, /t\("auth\.logOut"\)/);
-  assert.match(loginSource, /className="web-login-composer"[\s\S]*?type="password"[\s\S]*?<button type="submit"/);
-  assert.match(globalCssSource, /\.web-login-composer \{[\s\S]*?display: flex;[\s\S]*?border-radius: 14px/);
+  assert.match(
+    loginSource,
+    /className="web-login-composer"[\s\S]*?type="password"[\s\S]*?<button type="submit"/,
+  );
+  assert.match(
+    globalCssSource,
+    /\.web-login-composer \{[\s\S]*?display: flex;[\s\S]*?border-radius: 14px/,
+  );
 });
