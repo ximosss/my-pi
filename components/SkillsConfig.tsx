@@ -13,6 +13,7 @@ import {
   getLastSettingsSelection,
   setLastSettingsSelection,
 } from "@/lib/settings-navigation";
+import { UiIcon } from "./UiIcon";
 import {
   ConfigBanner,
   ConfigButton,
@@ -24,12 +25,13 @@ import {
   ConfigDisclosure,
   ConfigEmptyState,
   ConfigField,
-  ConfigFooter,
-  ConfigListAction,
   ConfigPanelShell,
+  ConfigSaveBar,
   ConfigSegmented,
   ConfigSidebar,
   ConfigSidebarGroupLabel,
+  ConfigSidebarHeader,
+  ConfigSidebarIconButton,
   ConfigSidebarItem,
   ConfigSidebarList,
   ConfigSidebarText,
@@ -773,6 +775,33 @@ export function SkillsConfig({
         <ConfigSplitView>
           {/* Left: skill list */}
           <ConfigSidebar>
+            <ConfigSidebarHeader
+              title={t("common.skills")}
+              actions={(
+                <>
+                  {skills.some((skill) => Boolean(skill.install)) && (
+                    <ConfigSidebarIconButton
+                      disabled={checkingAll || updatingSkill !== null}
+                      title={checkingAll ? t("i18n.checking") : t("i18n.checkUpdates")}
+                      aria-label={checkingAll ? t("i18n.checking") : t("i18n.checkUpdates")}
+                      onClick={() => void checkForUpdates()}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 19V5M5 12l7-7 7 7" />
+                      </svg>
+                    </ConfigSidebarIconButton>
+                  )}
+                  <ConfigSidebarIconButton
+                    active={addMode}
+                    title={t("i18n.addSkill")}
+                    aria-label={t("i18n.addSkill")}
+                    onClick={() => setAddMode(true)}
+                  >
+                    <UiIcon name="plus" size={14} />
+                  </ConfigSidebarIconButton>
+                </>
+              )}
+            />
             <ConfigSidebarList>
               {loading ? (
                 <div className="config-sidebar-message">
@@ -878,96 +907,80 @@ export function SkillsConfig({
                 })()
               )}
             </ConfigSidebarList>
-            {/* Add skill button */}
-            <ConfigListAction
-                onClick={() => setAddMode(true)}
-                active={addMode}
-              >
-                 {t("i18n.addSkill")}
-            </ConfigListAction>
           </ConfigSidebar>
 
           {/* Right: detail or add panel */}
-          <ConfigDetail>
-            <ConfigDetailStack className="is-fill">
-              {addMode ? (
-              <AddSkillPanel
-                cwd={cwd}
-                projectResourcesLoaded={projectResourcesLoaded}
-                installedPackages={{
-                  global: new Set(
-                    skills
-                      .filter((skill) => skill.install?.scope === "global")
-                      .map((skill) => skill.install!.package),
-                  ),
-                  project: new Set(
-                    skills
-                      .filter((skill) => skill.install?.scope === "project")
-                      .map((skill) => skill.install!.package),
-                  ),
-                }}
-                onInstalled={() => {
-                  void loadSkills();
-                }}
-              />
-            ) : loading ? null : selectedSkill ? (
-              <SkillDetail
-                key={selectedSkill.filePath}
-                skill={selectedSkill}
-                cwd={cwd}
-                projectRoot={projectRoot}
-                onPolicyChange={changePolicy}
-                onToggle={toggle}
-                toggling={toggling.has(selectedSkill.filePath)}
-                saveError={saveError}
-                updateStatus={
-                  updateKey(selectedSkill)
-                    ? updateStatuses[updateKey(selectedSkill)!]
-                    : undefined
-                }
-                checkingUpdate={
-                  updateKey(selectedSkill)
-                    ? checkingUpdates.has(updateKey(selectedSkill)!)
-                    : false
-                }
-                updating={updatingSkill === updateKey(selectedSkill)}
-                updateError={updateError}
-                onCheckUpdate={() => void checkForUpdates(selectedSkill)}
-                onUpdate={() => void updateInstalledSkill(selectedSkill)}
-              />
-              ) : (
-                <ConfigEmptyState>{t("i18n.selectSkill")}</ConfigEmptyState>
-              )}
-            </ConfigDetailStack>
-          </ConfigDetail>
-        </ConfigSplitView>
-
-        {/* Footer */}
-        <ConfigFooter status={
-            Object.values(updateStatuses).filter(
-              (status) => status.state === "update-available",
-            ).length > 0 && (
-              <span className="config-status-warning">
-                {
-                  Object.values(updateStatuses).filter(
+          <div className="config-detail-pane-host">
+            <ConfigDetail>
+              <ConfigDetailStack className="is-fill">
+                {(() => {
+                  const updateCount = Object.values(updateStatuses).filter(
                     (status) => status.state === "update-available",
-                  ).length
-                }{" "}
-                {Object.values(updateStatuses).filter(
-                  (status) => status.state === "update-available",
-                ).length === 1
-                   ? t("i18n.update")
-                   : t("i18n.updates")}
-              </span>
+                  ).length;
+                  return updateCount > 0 ? (
+                    <ConfigBanner tone="warning">
+                      {updateCount} {updateCount === 1 ? t("i18n.update") : t("i18n.updates")}
+                    </ConfigBanner>
+                  ) : null;
+                })()}
+                {addMode ? (
+                <AddSkillPanel
+                  cwd={cwd}
+                  projectResourcesLoaded={projectResourcesLoaded}
+                  installedPackages={{
+                    global: new Set(
+                      skills
+                        .filter((skill) => skill.install?.scope === "global")
+                        .map((skill) => skill.install!.package),
+                    ),
+                    project: new Set(
+                      skills
+                        .filter((skill) => skill.install?.scope === "project")
+                        .map((skill) => skill.install!.package),
+                    ),
+                  }}
+                  onInstalled={() => {
+                    void loadSkills();
+                  }}
+                />
+              ) : loading ? null : selectedSkill ? (
+                <SkillDetail
+                  key={selectedSkill.filePath}
+                  skill={selectedSkill}
+                  cwd={cwd}
+                  projectRoot={projectRoot}
+                  onPolicyChange={changePolicy}
+                  onToggle={toggle}
+                  toggling={toggling.has(selectedSkill.filePath)}
+                  saveError={saveError}
+                  updateStatus={
+                    updateKey(selectedSkill)
+                      ? updateStatuses[updateKey(selectedSkill)!]
+                      : undefined
+                  }
+                  checkingUpdate={
+                    updateKey(selectedSkill)
+                      ? checkingUpdates.has(updateKey(selectedSkill)!)
+                      : false
+                  }
+                  updating={updatingSkill === updateKey(selectedSkill)}
+                  updateError={updateError}
+                  onCheckUpdate={() => void checkForUpdates(selectedSkill)}
+                  onUpdate={() => void updateInstalledSkill(selectedSkill)}
+                />
+                ) : (
+                  <ConfigEmptyState>{t("i18n.selectSkill")}</ConfigEmptyState>
+                )}
+              </ConfigDetailStack>
+            </ConfigDetail>
+
+            {!embedded && (
+              <ConfigSaveBar visible>
+                <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>
+              </ConfigSaveBar>
             )}
-        >
-          {!embedded && <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>}
-          {skills.some((skill) => Boolean(skill.install)) && (
-            <ConfigButton variant="secondary" onClick={() => void checkForUpdates()} disabled={checkingAll || updatingSkill !== null}>
-              {checkingAll ? t("i18n.checking") : t("i18n.checkUpdates")}
-            </ConfigButton>
-          )}
-        </ConfigFooter>
+          </div>
+        </ConfigSplitView>
     </ConfigPanelShell>
   );
 }

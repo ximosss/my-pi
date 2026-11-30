@@ -34,13 +34,14 @@ import {
   ConfigEmptyState,
   ConfigField,
   ConfigInput,
-  ConfigSelect,
-  ConfigFooter,
-  ConfigListAction,
   ConfigPanelShell,
+  ConfigSaveBar,
   ConfigSectionTitle,
+  ConfigSelect,
   ConfigSidebar,
   ConfigSidebarGroupLabel,
+  ConfigSidebarHeader,
+  ConfigSidebarIconButton,
   ConfigSidebarItem,
   ConfigSidebarList,
   ConfigSidebarText,
@@ -2028,6 +2029,19 @@ export function ModelsConfig({ onClose, embedded = false }: { onClose: () => voi
 
           {/* Left: tree */}
           <ConfigSidebar>
+            <ConfigSidebarHeader
+              title={t("common.models")}
+              actions={(
+                <ConfigSidebarIconButton
+                  active={pickerOpen}
+                  title={t("i18n.addProvider")}
+                  aria-label={t("i18n.addProvider")}
+                  onClick={() => setPickerOpen(true)}
+                >
+                  <UiIcon name="plus" size={14} />
+                </ConfigSidebarIconButton>
+              )}
+            />
             <ConfigSidebarList>
               {(activeOAuth.length > 0 || activeApiKey.length > 0) && (
                 <ConfigSidebarGroupLabel>{t("models.connectedProviders")}</ConfigSidebarGroupLabel>
@@ -2065,7 +2079,7 @@ export function ModelsConfig({ onClose, embedded = false }: { onClose: () => voi
               {providers.length > 0 && <ConfigSidebarGroupLabel>{t("models.customProviders")}</ConfigSidebarGroupLabel>}
               {/* Custom providers */}
               {loading ? (
-                 <div style={{ padding: "10px 8px", fontSize: 12, color: "var(--text-muted)" }}>{t("i18n.loading")}</div>
+                 <div className="config-sidebar-message">{t("i18n.loading")}</div>
               ) : providers.map(([pName, pData]) => {
                 const isProviderSelected = selection?.type === "provider" && selection.name === pName;
                 const models = pData.models ?? [];
@@ -2112,41 +2126,43 @@ export function ModelsConfig({ onClose, embedded = false }: { onClose: () => voi
                 );
               })}
             </ConfigSidebarList>
-
-            {/* Add provider */}
-            <ConfigListAction onClick={() => setPickerOpen(true)}>{t("i18n.addProvider")}</ConfigListAction>
           </ConfigSidebar>
 
           {/* Right: detail */}
-          <ConfigDetail>
-            <ConfigDetailStack className="is-fill">
-              {loading ? null : detailContent ?? (
-                <ConfigEmptyState>{t("i18n.selectProviderModel")}</ConfigEmptyState>
-              )}
-            </ConfigDetailStack>
-          </ConfigDetail>
-        </ConfigSplitView>
+          <div className="config-detail-pane-host">
+            <ConfigDetail>
+              <ConfigDetailStack className="is-fill">
+                {loading ? null : detailContent ?? (
+                  <ConfigEmptyState>{t("i18n.selectProviderModel")}</ConfigEmptyState>
+                )}
+              </ConfigDetailStack>
+            </ConfigDetail>
 
-        {(showConfigSave || hasDraft || !embedded) && <ConfigFooter status={
-          showConfigSave && saveError ? <span className="config-status-error" role="alert">{saveError}</span>
-            : hasDraft ? <span role="status">{t("models.unsavedChanges")}</span> : undefined
-        }>
-          {!embedded && <ConfigButton onClick={onClose}>{t("i18n.cancel")}</ConfigButton>}
-          {showConfigSave && <ConfigButton
-            variant="primary"
-            onClick={handleSave}
-            disabled={saving || !hasDraft}
-            className={savedOk && !hasDraft ? "is-success" : undefined}
-          >
-            {savedOk && !hasDraft && (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"
-                className="config-button-success-icon">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            )}
-             <span>{savedOk && !hasDraft ? t("i18n.saved") : saving ? t("i18n.saving") : t("models.saveChanges")}</span>
-          </ConfigButton>}
-        </ConfigFooter>}
+            <ConfigSaveBar
+              visible={Boolean(hasDraft || !embedded || (showConfigSave && (saveError || savedOk)))}
+              status={
+                showConfigSave && saveError ? <span className="config-status-error" role="alert">{saveError}</span>
+                  : hasDraft ? <span role="status">{t("models.unsavedChanges")}</span> : undefined
+              }
+            >
+              {!embedded && <ConfigButton onClick={onClose}>{t("i18n.cancel")}</ConfigButton>}
+              {showConfigSave && <ConfigButton
+                variant="primary"
+                onClick={handleSave}
+                disabled={saving || !hasDraft}
+                className={savedOk && !hasDraft ? "is-success" : undefined}
+              >
+                {savedOk && !hasDraft && (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"
+                    className="config-button-success-icon">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                )}
+                 <span>{savedOk && !hasDraft ? t("i18n.saved") : saving ? t("i18n.saving") : t("models.saveChanges")}</span>
+              </ConfigButton>}
+            </ConfigSaveBar>
+          </div>
+        </ConfigSplitView>
     </ConfigPanelShell>
     {pickerOpen && (
       <AddProviderPicker

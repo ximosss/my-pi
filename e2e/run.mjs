@@ -126,7 +126,15 @@ async function checkSettingsActions(page, settings, artifacts) {
   const removeConnection = connections.getByRole("button", { name: "Remove connection" });
   const saveConnection = connections.getByRole("button", { name: "Save SSH settings" });
   await removeConnection.waitFor();
-  assert.equal(await saveConnection.isDisabled(), true);
+  assert.equal(await saveConnection.count(), 0);
+  await connections.getByRole("button", { name: "Advanced settings", exact: true }).click();
+  const sshPort = connections.getByRole("textbox", { name: "SSH port", exact: true });
+  await sshPort.fill("2222");
+  await saveConnection.waitFor();
+  assert.equal(await saveConnection.isEnabled(), true);
+  await connections.locator(".config-save-bar").getByRole("button", { name: "Cancel", exact: true }).click();
+  await saveConnection.waitFor({ state: "hidden" });
+  assert.equal(await sshPort.inputValue(), "22");
   await removeConnection.click();
   const confirm = page.getByRole("dialog", { name: "Remove settings-host?" });
   await confirm.waitFor();

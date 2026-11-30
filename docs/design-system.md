@@ -121,25 +121,26 @@ All Settings surfaces live inside `SettingsPanel` (`components/SettingsPanel.tsx
 ### 3.2 Two Content Layouts
 1. **Band Layout (General Settings)**:
    - Centered flow (`max-width: 960px`) of horizontal two-column band cards (`minmax(160px, 1fr) minmax(0, 2.4fr)`), collapsing to single column at `<= 760px`.
-   - Each card uses `--bg-panel`, `1px solid var(--border)`, `--radius-md`, consistent padding (`16px 18px`).
-   - Option cards inside bands (Theme, Language) share identical height (`38px`), border, radius (`--radius-sm`), selected accent highlight, and keyboard focus styling.
+   - Each card uses `--bg-panel`, `1px solid var(--border)`, `--ui-radius-lg`, consistent padding (`18px 20px`).
+   - Option cards inside bands (Theme visual palette swatches, Language radio cards) share consistent surface, border, selected accent ring, and keyboard focus styling.
 2. **Master-Detail Split Layout (Connections, Models, Scheduled, Skills, Sub-agents, Plugins)**:
-   - `ConfigSplitView`: Left `ConfigSidebar` (`clamp(180px, 26%, 228px)` inside Settings, `240px` standalone) + Right `ConfigDetail`.
-   - Sidebar rows (`ConfigSidebarItem`): Fixed `30px` height (`33px` min-height inside Settings), `--radius-sm`, single-line ellipsis via `ConfigSidebarText`, `ConfigStatusDot` on left, optional muted status/count on right.
-   - Primary sidebar creation action: Bottom-pinned `ConfigListAction` separated by `1px solid var(--border)`.
-   - Detail pane (`ConfigDetail`): `20px` padding (`14px` on mobile), `ConfigDetailStack` with `16px` vertical rhythm.
-   - Detail header (`ConfigDetailHeader`): Left identity (`ConfigDetailTitle` + optional `ConfigBadge` / status) + right-aligned `ConfigDetailActions` (secondary actions, danger action, then primary `ConfigSwitch`). Separated by `1px solid var(--border)`.
-   - Detail footer (`ConfigFooter`): Sticky bottom bar (`52px` min-height), left status/error feedback, right-aligned action buttons (`min-width: 96px` for default buttons; primary save on the far right).
+   - `ConfigSplitView`: Left `ConfigSidebar` (`248px` on `--bg-panel`) + Right `ConfigDetail` (on `--bg`).
+   - **Master Header (`ConfigSidebarHeader`)**: Left section title / filter + right-aligned `ConfigSidebarIconButton` actions (the single unified `+` add action plus optional `Refresh` / `Check updates` icon buttons). No bottom-pinned `+ Add xxx` bar.
+   - **Sidebar Rows (`ConfigSidebarItem`)**: Single-line (`min-height: 34px`) for compact items (`Models`, `Skills`, `Sub-agents`) or `multiline` (`min-height: 50px`) for title + subtitle items (`Connections`, `Plugins`, `Scheduled`). Active item displays `--accent-subtle` fill + left accent indicator bar.
+   - **Detail Pane (`ConfigDetail`)**: `20px` padding (`14px` on mobile), `ConfigDetailStack` capped at `max-width: 760px` with `16px` vertical rhythm.
+   - **Detail Header (`ConfigDetailHeader`)**: Left identity (`ConfigDetailTitle` + `ConfigBadge` / status) + right-aligned `ConfigDetailActions`. Separated by `1px solid var(--border)`.
+   - **On-Demand Save Bar (`ConfigSaveBar`)**: Never renders an empty footer bar. Appears only when there are unsaved changes (`dirty`), active creation, or an inline error. Reload notices use `ConfigBanner` with an inline action button.
+   - **Destructive Confirmation (`ConfigConfirmDialog`)**: Every delete/remove action across all sections uses `ConfigConfirmDialog` (never `window.confirm()`).
 
 ### 3.3 Shared Primitives (`components/SettingsUi.tsx`)
 
 | Primitive | Purpose |
 |---|---|
-| `ConfigPanelShell`, `ConfigSplitView`, `ConfigSidebar`, `ConfigSidebarList`, `ConfigSidebarGroupLabel`, `ConfigSidebarItem`, `ConfigSidebarText`, `ConfigListAction` | Master-detail container & navigation |
-| `ConfigDetail`, `ConfigDetailStack`, `ConfigDetailHeader`, `ConfigDetailHeaderInfo`, `ConfigDetailActions`, `ConfigDetailTitle`, `ConfigSectionTitle`, `ConfigEmptyState`, `ConfigFooter` | Detail pane structure |
+| `ConfigPanelShell`, `ConfigSplitView`, `ConfigSidebar`, `ConfigSidebarHeader`, `ConfigSidebarIconButton`, `ConfigSidebarList`, `ConfigSidebarGroupLabel`, `ConfigSidebarItem`, `ConfigSidebarText` | Master-detail container, unified top-right `+` header & 34px/50px list rows |
+| `ConfigDetail`, `ConfigDetailStack`, `ConfigDetailHeader`, `ConfigDetailHeaderInfo`, `ConfigDetailActions`, `ConfigDetailTitle`, `ConfigSectionTitle`, `ConfigSectionCard`, `ConfigEmptyState`, `ConfigSaveBar` | Detail pane structure & on-demand dirty save bar |
 | `ConfigField`, `ConfigInput`, `ConfigTextarea`, `ConfigSelect`, `ConfigCheckbox`, `ConfigSwitch`, `ConfigSegmented` | Standardized form controls with unified height, border, hover, disabled, and focus ring |
 | `ConfigButton` | `primary` / `secondary` / `danger` / `ghost` × `default` (`32px`) / `small` (`28px`) |
-| `ConfigBadge`, `ConfigStatusDot`, `ConfigBanner`, `ConfigDisclosure`, `ConfigConfirmDialog` | Status indicators, alerts, disclosures, and destructive confirmations |
+| `ConfigBadge`, `ConfigStatusDot`, `ConfigBanner`, `ConfigCollapsible`, `ConfigDisclosure`, `ConfigConfirmDialog` | Status indicators, actionable banners, collapsible cards, and destructive confirmations |
 
 ---
 

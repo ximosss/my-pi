@@ -4,7 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { UiIcon } from "./UiIcon";
 import { useI18n } from "@/hooks/useI18n";
 import {
+  ConfigBadge,
+  ConfigBanner,
   ConfigButton,
+  ConfigCollapsible,
   ConfigConfirmDialog,
   ConfigDetail,
   ConfigDetailActions,
@@ -14,8 +17,12 @@ import {
   ConfigDetailTitle,
   ConfigEmptyState,
   ConfigField,
-  ConfigFooter,
+  ConfigInput,
+  ConfigSaveBar,
+  ConfigSectionCard,
   ConfigSidebar,
+  ConfigSidebarHeader,
+  ConfigSidebarIconButton,
   ConfigSidebarItem,
   ConfigSidebarList,
   ConfigSidebarText,
@@ -217,128 +224,195 @@ export function ConnectionsConfig() {
   return (
     <ConfigSplitView>
       <ConfigSidebar>
-        <div className="connections-sidebar-header">
-          <strong>{t("connections.title")}</strong>
-          <ConfigButton size="small" variant="ghost" title={t("connections.add")} aria-label={t("connections.add")} onClick={() => setSelectedId("new")}><UiIcon name="plus" size={15} /></ConfigButton>
-        </div>
+        <ConfigSidebarHeader
+          title={t("connections.title")}
+          actions={(
+            <ConfigSidebarIconButton
+              active={selectedId === "new"}
+              title={t("connections.add")}
+              aria-label={t("connections.add")}
+              onClick={() => setSelectedId("new")}
+            >
+              <UiIcon name="plus" size={14} />
+            </ConfigSidebarIconButton>
+          )}
+        />
         <ConfigSidebarList>
           {connections.map((connection) => {
             const connectionStatus = statuses[connection.id]?.state ?? "disconnected";
-            return <ConfigSidebarItem key={connection.id} active={selectedId === connection.id} onClick={() => setSelectedId(connection.id)}>
-              <span className={`connections-status-dot is-${connectionStatus}`} />
-              <ConfigSidebarText><strong>{connection.host}</strong><small>{t(`connections.status.${connectionStatus}`)}</small></ConfigSidebarText>
-            </ConfigSidebarItem>;
+            return (
+              <ConfigSidebarItem
+                key={connection.id}
+                multiline
+                active={selectedId === connection.id}
+                onClick={() => setSelectedId(connection.id)}
+              >
+                <span className={`connections-status-dot is-${connectionStatus}`} />
+                <ConfigSidebarText className="is-grow">
+                  <strong>{connection.host}</strong>
+                  <small>{t(`connections.status.${connectionStatus}`)}</small>
+                </ConfigSidebarText>
+              </ConfigSidebarItem>
+            );
           })}
         </ConfigSidebarList>
       </ConfigSidebar>
 
-      <ConfigDetailStack>
-        {selectedId === "new" ? <ConfigDetail>
-          <ConfigDetailHeader>
-            <ConfigDetailHeaderInfo>
-              <div className="connections-heading-copy">
-                <ConfigDetailTitle>{t("connections.chooseHost")}</ConfigDetailTitle>
-                <span className="connections-detail-subtitle">{t("connections.chooseHostDescription")}</span>
-              </div>
-            </ConfigDetailHeaderInfo>
-          </ConfigDetailHeader>
-          <div className="connections-host-picker">
-            {sshHosts.filter((host) => !connections.some((item) => item.host === host)).map((host) => (
-              <button key={host} type="button" className="connections-host-option" disabled={busyHost !== null} onClick={() => void addConnection(host)}>
-                <span className="connections-host-icon"><UiIcon name="server" size={16} /></span>
-                <span><strong>{host}</strong></span>
-                <span>{busyHost === host ? t("connections.connecting") : <UiIcon name="plus" size={15} />}</span>
-              </button>
-            ))}
-            {sshHosts.length === 0 && <span className="connections-no-hosts">{t("connections.noSshHosts")}</span>}
-            <button type="button" className="connections-custom-toggle" aria-expanded={customOpen} onClick={() => setCustomOpen((open) => !open)}>{t("connections.customHost")}</button>
-            {customOpen && <div className="connections-custom-host">
-              <input value={customHost} onChange={(event) => setCustomHost(event.target.value)} placeholder="server.example.com" />
-              <ConfigButton disabled={!customHost.trim() || busyHost !== null} onClick={() => void addConnection(customHost)}>{t("connections.connect")}</ConfigButton>
-            </div>}
-            {error && <span className="config-status-error">{error}</span>}
-          </div>
-        </ConfigDetail> : !selected ? <ConfigEmptyState>
-          <div className="connections-empty-state">
-            <span className="connections-empty-icon"><UiIcon name="server" size={23} /></span>
-            <strong>{t("connections.emptyTitle")}</strong>
-            <span>{t("connections.empty")}</span>
-            <ConfigButton onClick={() => setSelectedId("new")}>{t("connections.add")}</ConfigButton>
-          </div>
-        </ConfigEmptyState> : <ConfigDetail className="connections-detail">
-          <ConfigDetailHeader>
-            <ConfigDetailHeaderInfo>
-              <div className="connections-heading-copy">
-                <div className="connections-title-line">
-                  <ConfigDetailTitle>{selected.host}</ConfigDetailTitle>
-                  {status && <span className={`connections-status is-${status.state}`}>{t(`connections.status.${status.state}`)}</span>}
-                </div>
-                {status?.handshake?.hostname && status.handshake.hostname !== selected.host && (
-                  <span className="connections-detail-subtitle">{status.handshake.hostname}</span>
+      <div className="config-detail-pane-host">
+        {selectedId === "new" ? (
+          <ConfigDetail>
+            <ConfigDetailStack>
+              <ConfigDetailHeader>
+                <ConfigDetailHeaderInfo>
+                  <div className="connections-heading-copy">
+                    <ConfigDetailTitle>{t("connections.chooseHost")}</ConfigDetailTitle>
+                    <span className="connections-detail-subtitle">{t("connections.chooseHostDescription")}</span>
+                  </div>
+                </ConfigDetailHeaderInfo>
+              </ConfigDetailHeader>
+              <div className="connections-host-picker">
+                {sshHosts.filter((host) => !connections.some((item) => item.host === host)).map((host) => (
+                  <button key={host} type="button" className="connections-host-option" disabled={busyHost !== null} onClick={() => void addConnection(host)}>
+                    <span className="connections-host-icon"><UiIcon name="server" size={16} /></span>
+                    <span><strong>{host}</strong></span>
+                    <span>{busyHost === host ? t("connections.connecting") : <UiIcon name="plus" size={15} />}</span>
+                  </button>
+                ))}
+                {sshHosts.length === 0 && <span className="connections-no-hosts">{t("connections.noSshHosts")}</span>}
+                <button type="button" className="connections-custom-toggle" aria-expanded={customOpen} onClick={() => setCustomOpen((open) => !open)}>{t("connections.customHost")}</button>
+                {customOpen && (
+                  <div className="connections-custom-host">
+                    <ConfigInput value={customHost} onChange={(event) => setCustomHost(event.target.value)} placeholder="server.example.com" />
+                    <ConfigButton variant="primary" disabled={!customHost.trim() || busyHost !== null} onClick={() => void addConnection(customHost)}>{t("connections.connect")}</ConfigButton>
+                  </div>
                 )}
+                {error && <ConfigBanner tone="danger">{error}</ConfigBanner>}
               </div>
-            </ConfigDetailHeaderInfo>
-            <ConfigDetailActions>
-              {status?.state === "connected" && <ConfigButton variant="secondary" disabled={busy} onClick={() => void action("disconnect")}>{t("connections.disconnect")}</ConfigButton>}
-              <ConfigButton variant="secondary" disabled={busy} onClick={() => void action(status?.state === "connected" ? "reconnect" : "connect")}>
-                {status?.state === "connected" ? t("connections.reconnect") : t("connections.connect")}
-              </ConfigButton>
-              <ConfigButton variant="danger" disabled={busy} onClick={() => { setRemoveError(""); setConfirmRemove(true); }}>
-                {t("connections.removeConnection")}
-              </ConfigButton>
-            </ConfigDetailActions>
-          </ConfigDetailHeader>
-
-          {status?.error && <div className="connections-error">{status.error}</div>}
-
-          <section className="connections-projects-section">
-            <div className="connections-section-heading">
-              <strong>{t("connections.remoteProjects")}</strong>
+            </ConfigDetailStack>
+          </ConfigDetail>
+        ) : !selected ? (
+          <ConfigEmptyState>
+            <div className="connections-empty-state">
+              <span className="connections-empty-icon"><UiIcon name="server" size={23} /></span>
+              <strong>{t("connections.emptyTitle")}</strong>
+              <span>{t("connections.empty")}</span>
+              <ConfigButton variant="primary" onClick={() => setSelectedId("new")}>{t("connections.add")}</ConfigButton>
             </div>
-            {status?.state !== "connected" ? <div className="connections-project-placeholder">{t("connections.connectToViewProjects")}</div> : (
-              <div className="connections-project-list">
-                {projects.map((project) => <div key={project.id}>
-                  <span className="connections-project-copy"><strong>{project.name}</strong><code>{project.primaryRoot}</code></span>
-                  {project.linkedProjectId
-                    ? <span className="connections-project-linked">✓ {t("connections.projectsLinked")}</span>
-                    : <ConfigButton size="small" variant="secondary" disabled={busy} onClick={() => void linkProject(project.id)}>{t("connections.projectsLink")}</ConfigButton>}
-                </div>)}
-                {projects.length === 0 && <div className="connections-project-placeholder">{t("connections.noRemoteProjects")}</div>}
-              </div>
+          </ConfigEmptyState>
+        ) : (
+          <>
+            <ConfigDetail>
+              <ConfigDetailStack>
+                <ConfigDetailHeader>
+                  <ConfigDetailHeaderInfo>
+                    <div className="connections-heading-copy">
+                      <div className="connections-title-line">
+                        <ConfigDetailTitle>{selected.host}</ConfigDetailTitle>
+                        {status && (
+                          <ConfigBadge
+                            variant={
+                              status.state === "connected"
+                                ? "success"
+                                : status.state === "connecting"
+                                  ? "warning"
+                                  : status.state === "error"
+                                    ? "danger"
+                                    : "default"
+                            }
+                          >
+                            {t(`connections.status.${status.state}`)}
+                          </ConfigBadge>
+                        )}
+                      </div>
+                      {status?.handshake?.hostname && status.handshake.hostname !== selected.host && (
+                        <span className="connections-detail-subtitle">{status.handshake.hostname}</span>
+                      )}
+                    </div>
+                  </ConfigDetailHeaderInfo>
+                  <ConfigDetailActions>
+                    {status?.state === "connected" && (
+                      <ConfigButton size="small" variant="secondary" disabled={busy} onClick={() => void action("disconnect")}>
+                        {t("connections.disconnect")}
+                      </ConfigButton>
+                    )}
+                    <ConfigButton size="small" variant="secondary" disabled={busy} onClick={() => void action(status?.state === "connected" ? "reconnect" : "connect")}>
+                      {status?.state === "connected" ? t("connections.reconnect") : t("connections.connect")}
+                    </ConfigButton>
+                    <ConfigButton size="small" variant="danger" disabled={busy} onClick={() => { setRemoveError(""); setConfirmRemove(true); }}>
+                      {t("connections.removeConnection")}
+                    </ConfigButton>
+                  </ConfigDetailActions>
+                </ConfigDetailHeader>
+
+                {status?.error && <ConfigBanner tone="danger">{status.error}</ConfigBanner>}
+
+                <ConfigSectionCard title={t("connections.remoteProjects")}>
+                  {status?.state !== "connected" ? (
+                    <div className="connections-project-placeholder">{t("connections.connectToViewProjects")}</div>
+                  ) : (
+                    <div className="connections-project-list">
+                      {projects.map((project) => (
+                        <div key={project.id}>
+                          <span className="connections-project-copy"><strong>{project.name}</strong><code>{project.primaryRoot}</code></span>
+                          {project.linkedProjectId
+                            ? <ConfigBadge variant="success">✓ {t("connections.projectsLinked")}</ConfigBadge>
+                            : <ConfigButton size="small" variant="secondary" disabled={busy} onClick={() => void linkProject(project.id)}>{t("connections.projectsLink")}</ConfigButton>}
+                        </div>
+                      ))}
+                      {projects.length === 0 && <div className="connections-project-placeholder">{t("connections.noRemoteProjects")}</div>}
+                    </div>
+                  )}
+                </ConfigSectionCard>
+
+                {editForm && (
+                  <ConfigCollapsible label={t("connections.advanced")} open={advancedOpen} onOpenChange={setAdvancedOpen}>
+                    <div className="connections-form-grid">
+                      <ConfigField label={t("connections.user")}><ConfigInput aria-label={t("connections.user")} value={editForm.user} onChange={(event) => setEditForm({ ...editForm, user: event.target.value })} /></ConfigField>
+                      <ConfigField label={t("connections.port")}><ConfigInput aria-label={t("connections.port")} inputMode="numeric" value={editForm.port} onChange={(event) => setEditForm({ ...editForm, port: event.target.value })} /></ConfigField>
+                      <ConfigField label={t("connections.identityFile")}><ConfigInput aria-label={t("connections.identityFile")} value={editForm.identityFile} onChange={(event) => setEditForm({ ...editForm, identityFile: event.target.value })} placeholder={t("connections.identityPlaceholder")} /></ConfigField>
+                      <ConfigField label={t("connections.remotePort")}><ConfigInput aria-label={t("connections.remotePort")} inputMode="numeric" value={editForm.remotePort} onChange={(event) => setEditForm({ ...editForm, remotePort: event.target.value })} /></ConfigField>
+                    </div>
+                    <div className="connections-switch-row">
+                      <span>{t("connections.autoConnect")}</span>
+                      <ConfigSwitch checked={editForm.enabled} label={t("connections.autoConnect")} onChange={(enabled) => setEditForm({ ...editForm, enabled })} />
+                    </div>
+                    {status?.handshake?.legacy && <span className="connections-detail-subtitle">{t("connections.legacy")}</span>}
+                  </ConfigCollapsible>
+                )}
+              </ConfigDetailStack>
+            </ConfigDetail>
+
+            <ConfigSaveBar
+              visible={Boolean(editDirty)}
+              status={error && <span className="config-status-error" role="alert">{error}</span>}
+            >
+              {editDirty && selected && (
+                <ConfigButton variant="secondary" disabled={busy} onClick={() => setEditForm(editFormFor(selected))}>
+                  {t("i18n.cancel")}
+                </ConfigButton>
+              )}
+              {editDirty && (
+                <ConfigButton variant="primary" disabled={busy} onClick={() => void saveAdvanced()}>
+                  {t("connections.saveSettings")}
+                </ConfigButton>
+              )}
+            </ConfigSaveBar>
+
+            {confirmRemove && (
+              <ConfigConfirmDialog
+                title={t("connections.removeConfirm", { name: selected.host })}
+                description={t("connections.removeDescription")}
+                cancelLabel={t("i18n.cancel")}
+                confirmLabel={t("connections.removeConnection")}
+                busy={busy}
+                error={removeError}
+                onCancel={() => setConfirmRemove(false)}
+                onConfirm={() => void remove()}
+              />
             )}
-          </section>
-
-          <button type="button" className="connections-advanced-toggle" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((open) => !open)}>
-            <UiIcon name="chevron" size={13} className={advancedOpen ? "project-chevron is-expanded" : "project-chevron"} />{t("connections.advanced")}
-          </button>
-          {advancedOpen && editForm && <div className="connections-advanced-panel">
-            <div className="connections-form-grid">
-              <ConfigField label={t("connections.user")}><input value={editForm.user} onChange={(event) => setEditForm({ ...editForm, user: event.target.value })} /></ConfigField>
-              <ConfigField label={t("connections.port")}><input inputMode="numeric" value={editForm.port} onChange={(event) => setEditForm({ ...editForm, port: event.target.value })} /></ConfigField>
-              <ConfigField label={t("connections.identityFile")}><input value={editForm.identityFile} onChange={(event) => setEditForm({ ...editForm, identityFile: event.target.value })} placeholder={t("connections.identityPlaceholder")} /></ConfigField>
-              <ConfigField label={t("connections.remotePort")}><input inputMode="numeric" value={editForm.remotePort} onChange={(event) => setEditForm({ ...editForm, remotePort: event.target.value })} /></ConfigField>
-            </div>
-            <div className="connections-switch-row"><span>{t("connections.autoConnect")}</span><ConfigSwitch checked={editForm.enabled} label={t("connections.autoConnect")} onChange={(enabled) => setEditForm({ ...editForm, enabled })} /></div>
-            {status?.handshake?.legacy && <span className="connections-detail-subtitle">{t("connections.legacy")}</span>}
-          </div>}
-
-          <ConfigFooter status={error && <span className="config-status-error" role="alert">{error}</span>}>
-            <ConfigButton disabled={busy || !editDirty} onClick={() => void saveAdvanced()}>
-              {t("connections.saveSettings")}
-            </ConfigButton>
-          </ConfigFooter>
-          {confirmRemove && <ConfigConfirmDialog
-            title={t("connections.removeConfirm", { name: selected.host })}
-            description={t("connections.removeDescription")}
-            cancelLabel={t("i18n.cancel")}
-            confirmLabel={t("connections.removeConnection")}
-            busy={busy}
-            error={removeError}
-            onCancel={() => setConfirmRemove(false)}
-            onConfirm={() => void remove()}
-          />}
-        </ConfigDetail>}
-      </ConfigDetailStack>
+          </>
+        )}
+      </div>
     </ConfigSplitView>
   );
 }

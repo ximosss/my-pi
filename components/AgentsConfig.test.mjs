@@ -49,9 +49,9 @@ test("offers both writable scopes when creating a profile", () => {
   assert.doesNotMatch(source, /beginOverride|mode === "override"|agents\.readOnly|agents\.override/);
 });
 
-test("uses the shared sidebar action for new profiles", () => {
-  assert.match(source, /<ConfigListAction[\s\S]*?active=\{creating\}[\s\S]*?onClick=\{beginCreate\}/);
-  assert.match(source, /t\("agents\.new"\)[\s\S]*?<\/ConfigListAction>/);
+test("uses the shared sidebar header action for new profiles", () => {
+  assert.match(source, /<ConfigSidebarHeader[\s\S]*?<ConfigSidebarIconButton[\s\S]*?active=\{creating\}[\s\S]*?onClick=\{beginCreate\}/);
+  assert.match(source, /title=\{t\("agents\.new"\)\}/);
 });
 
 test("sends the selected scope for saves and the source scope for deletes", () => {
@@ -137,11 +137,12 @@ test("duplicates any selected profile through the existing create flow", () => {
 });
 
 test("places duplicate and delete immediately before the enabled switch", () => {
-  assert.match(source, /onClick=\{beginDuplicate\}[\s\S]*?onClick=\{\(\) => void remove\(\)\}[\s\S]*?<ConfigSwitch checked=\{draft\.enabled\}/);
+  assert.match(source, /onClick=\{beginDuplicate\}[\s\S]*?onClick=\{\(\) => setConfirmDelete\(true\)\}[\s\S]*?<ConfigSwitch checked=\{draft\.enabled\}/);
 });
 
-test("confirms deletion and limits it to writable profiles", () => {
-  assert.match(source, /window\.confirm\(t\("agents\.deleteConfirm", \{ name: selected\.displayName \}\)\)/);
+test("confirms deletion with ConfigConfirmDialog and limits it to writable profiles", () => {
+  assert.doesNotMatch(source, /window\.confirm/);
+  assert.match(source, /<ConfigConfirmDialog[\s\S]*?description=\{t\("agents\.deleteConfirm", \{ name: selected\.displayName \}\)\}/);
   assert.match(source, /selected && isWritableScope\(selected\.scope\) && mode === "edit"/);
   assert.match(source, /method: "DELETE"/);
 });

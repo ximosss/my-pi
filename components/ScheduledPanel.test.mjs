@@ -13,10 +13,13 @@ test("scheduler uses app-styled selectors instead of native gradient controls", 
   assert.match(settingsCss, /\.config-select-menu \{[\s\S]*?background: var\(--bg-panel\)/);
 });
 
-test("scheduler keeps destructive confirmation inside the settings surface", () => {
+test("scheduler keeps destructive confirmation inside the settings surface via ConfigConfirmDialog", () => {
   assert.doesNotMatch(source, /window\.confirm/);
-  assert.match(source, /scheduled-delete-confirm/);
+  assert.match(source, /<ConfigConfirmDialog/);
   assert.match(source, /setConfirmDelete\(true\)/);
+  assert.match(source, /<ConfigSplitView>/);
+  assert.match(source, /<ConfigSidebarHeader/);
+  assert.match(source, /<ConfigSaveBar/);
 });
 
 test("scheduler typography follows compact settings sizing", () => {

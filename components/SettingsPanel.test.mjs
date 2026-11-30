@@ -17,7 +17,8 @@ const connectionsSource = await readFile(new URL("./ConnectionsConfig.tsx", impo
 test("selects SSH config hosts and keeps transport details secondary", () => {
   assert.match(connectionsSource, /\/api\/connections\/ssh-hosts/);
   assert.match(connectionsSource, /connections-host-option/);
-  assert.match(connectionsSource, /advancedOpen && editForm && <div className="connections-advanced-panel">/);
+  assert.match(connectionsSource, /<ConfigCollapsible label=\{t\("connections\.advanced"\)\} open=\{advancedOpen\} onOpenChange=\{setAdvancedOpen\}>/);
+  assert.match(connectionsSource, /<ConfigSaveBar[\s\S]*?visible=\{Boolean\(editDirty\)\}/);
   assert.match(connectionsSource, /fetchConnections\(false\)/);
   assert.doesNotMatch(connectionsSource, /connections\.open/);
   assert.doesNotMatch(connectionsSource, /Open remote My pi/);

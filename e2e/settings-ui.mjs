@@ -26,6 +26,7 @@ try {
     page.on("pageerror", (error) => pageErrors.push(error.message));
 
     await page.route(/\/api\/sessions(?:\?.*)?$/, (route) => route.fulfill({ json: { sessions: [] } }));
+    await page.route("**/api/schedules", (route) => route.fulfill({ json: { tasks: [], runs: [] } }));
     await page.goto(base);
     await page.getByText("No sessions found", { exact: true }).waitFor({ state: "attached" });
 
@@ -101,7 +102,21 @@ try {
           true,
           `desktop ${tabName}: dialog must not horizontally overflow`,
         );
+        const visibleHost = page.locator(".settings-section-host:not([hidden])");
+        assert.equal(await visibleHost.locator(".config-sidebar-header .config-sidebar-icon-button").count() >= 1, true, `desktop ${tabName}: must expose top-right add action in ConfigSidebarHeader`);
+        assert.equal(await visibleHost.locator(".config-list-action").count(), 0, `desktop ${tabName}: must not render legacy bottom ConfigListAction`);
+        assert.equal(await visibleHost.locator(".config-save-bar").count(), 0, `desktop ${tabName}: must not render empty save bar when not dirty`);
         await page.screenshot({ path: `${artifacts}/${tabName.toLowerCase()}-dark-desktop.png`, animations: "disabled" });
+        if (tabName === "Scheduled") {
+          await visibleHost.locator(".config-sidebar-header").getByRole("button", { name: "Create", exact: true }).click();
+          const taskName = visibleHost.getByPlaceholder("Task name");
+          await taskName.fill("Draft task");
+          const saveBar = visibleHost.locator(".config-save-bar");
+          assert.equal(await saveBar.getByRole("button", { name: "Save", exact: true }).isVisible(), true);
+          await saveBar.getByRole("button", { name: "Cancel", exact: true }).click();
+          await saveBar.waitFor({ state: "hidden" });
+          assert.equal(await taskName.count(), 0);
+        }
       }
     }
 

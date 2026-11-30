@@ -12,9 +12,11 @@ import {
   getLastSettingsSelection,
   setLastSettingsSelection,
 } from "@/lib/settings-navigation";
+import { UiIcon } from "./UiIcon";
 import {
   ConfigButton,
   ConfigCheckbox,
+  ConfigConfirmDialog,
   ConfigDetail,
   ConfigDetailActions,
   ConfigDetailHeader,
@@ -24,13 +26,14 @@ import {
   ConfigDisclosure,
   ConfigEmptyState,
   ConfigField,
-  ConfigFooter,
-  ConfigListAction,
   ConfigPanelShell,
+  ConfigSaveBar,
   ConfigSegmented,
   ConfigSidebar,
   ConfigSelect,
   ConfigSidebarGroupLabel,
+  ConfigSidebarHeader,
+  ConfigSidebarIconButton,
   ConfigSidebarItem,
   ConfigSidebarList,
   ConfigSidebarText,
@@ -172,6 +175,7 @@ export function AgentsConfig({
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [reloadNeeded, setReloadNeeded] = useState(false);
   const [reloading, setReloading] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const selected = useMemo(
     () => profiles.find((profile) => profileKey(profile) === selectedKey) ?? null,
@@ -322,7 +326,6 @@ export function AgentsConfig({
 
   const remove = async () => {
     if (!selected || !isWritableScope(selected.scope)) return;
-    if (!window.confirm(t("agents.deleteConfirm", { name: selected.displayName }))) return;
     setSaving(true);
     setError(null);
     try {
@@ -333,6 +336,7 @@ export function AgentsConfig({
       });
       const data = await response.json() as { error?: string };
       if (!response.ok || data.error) throw new Error(data.error ?? `HTTP ${response.status}`);
+      setConfirmDelete(false);
       await loadProfiles();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -502,9 +506,23 @@ export function AgentsConfig({
       </div>
       <ConfigSplitView>
         <ConfigSidebar>
+          <ConfigSidebarHeader
+            title={t("common.agents")}
+            actions={(
+              <ConfigSidebarIconButton
+                active={creating}
+                disabled={loading || saving || toggling}
+                title={t("agents.new")}
+                aria-label={t("agents.new")}
+                onClick={beginCreate}
+              >
+                <UiIcon name="plus" size={14} />
+              </ConfigSidebarIconButton>
+            )}
+          />
           <ConfigSidebarList>
               {loading ? (
-                <div style={{ padding: 10, color: "var(--text-dim)", fontSize: 12 }}>{t("agents.loading")}</div>
+                <div className="config-sidebar-message">{t("agents.loading")}</div>
               ) : (["project", "global", "workspace", "builtin"] as const).map((scope) => {
                 const scopedProfiles = profiles.filter((profile) => profile.scope === scope);
                 if (scopedProfiles.length === 0) return null;
@@ -529,35 +547,29 @@ export function AgentsConfig({
                 );
               })}
           </ConfigSidebarList>
-          <ConfigListAction
-                active={creating}
-                disabled={loading || saving || toggling}
-                onClick={beginCreate}
-              >
-                {t("agents.new")}
-          </ConfigListAction>
         </ConfigSidebar>
 
-        <ConfigDetail>
-          <ConfigDetailStack className="is-fill">
-              {!selected && !creating ? (
-                <ConfigEmptyState>{t("agents.empty")}</ConfigEmptyState>
-              ) : (
-                <ConfigDetailStack>
-                  <ConfigDetailHeader>
-                    <ConfigDetailHeaderInfo>
-                      <div className="config-entity-identity">
-                        <ConfigDetailTitle>{creating ? t("agents.new") : draft.displayName || draft.name}</ConfigDetailTitle>
-                        {displayedScope && <span className={`config-scope-tag${displayedScope === "project" ? " is-project" : ""}`}>{t(`agents.scope.${displayedScope}`)}</span>}
-                        {!creating && <code className="agents-profile-id" title={t("agents.name")}>{draft.name}</code>}
-                      </div>
-                    </ConfigDetailHeaderInfo>
-                    <ConfigDetailActions>
-                      {selected && (mode === "view" || mode === "edit") && <ConfigButton size="small" onClick={beginDuplicate} disabled={saving || toggling}>{t("agents.duplicate")}</ConfigButton>}
-                      {selected && isWritableScope(selected.scope) && mode === "edit" && <ConfigButton variant="danger" size="small" onClick={() => void remove()} disabled={saving || toggling}>{t("agents.delete")}</ConfigButton>}
-                      <ConfigSwitch checked={draft.enabled} disabled={disabled} label={draft.enabled ? t("agents.disable") : t("agents.enable")} onChange={(checked) => void toggleEnabled(checked)} />
-                    </ConfigDetailActions>
-                  </ConfigDetailHeader>
+        <div className="config-detail-pane-host">
+          <ConfigDetail>
+            <ConfigDetailStack className="is-fill">
+                {!selected && !creating ? (
+                  <ConfigEmptyState>{t("agents.empty")}</ConfigEmptyState>
+                ) : (
+                  <ConfigDetailStack>
+                    <ConfigDetailHeader>
+                      <ConfigDetailHeaderInfo>
+                        <div className="config-entity-identity">
+                          <ConfigDetailTitle>{creating ? t("agents.new") : draft.displayName || draft.name}</ConfigDetailTitle>
+                          {displayedScope && <span className={`config-scope-tag${displayedScope === "project" ? " is-project" : ""}`}>{t(`agents.scope.${displayedScope}`)}</span>}
+                          {!creating && <code className="agents-profile-id" title={t("agents.name")}>{draft.name}</code>}
+                        </div>
+                      </ConfigDetailHeaderInfo>
+                      <ConfigDetailActions>
+                        {selected && (mode === "view" || mode === "edit") && <ConfigButton size="small" onClick={beginDuplicate} disabled={saving || toggling}>{t("agents.duplicate")}</ConfigButton>}
+                        {selected && isWritableScope(selected.scope) && mode === "edit" && <ConfigButton variant="danger" size="small" onClick={() => setConfirmDelete(true)} disabled={saving || toggling}>{t("agents.delete")}</ConfigButton>}
+                        <ConfigSwitch checked={draft.enabled} disabled={disabled} label={draft.enabled ? t("agents.disable") : t("agents.enable")} onChange={(checked) => void toggleEnabled(checked)} />
+                      </ConfigDetailActions>
+                    </ConfigDetailHeader>
 
                   <Field label={t("agents.displayName")}>
                     <input aria-label={t("agents.displayName")} className="config-input" value={draft.displayName} disabled={disabled} onChange={(event) => updateDisplayName(event.target.value)} style={controlStyle} />
@@ -646,24 +658,42 @@ export function AgentsConfig({
               )}
           </ConfigDetailStack>
         </ConfigDetail>
+
+        <ConfigSaveBar
+          visible={editing}
+          status={(settingsError || error) && <span role="alert" className="config-status-error">{settingsError || error}</span>}
+        >
+          {editing && (
+            <ConfigButton
+              variant="primary"
+              onClick={() => void save()}
+              disabled={saving || savedOk || toggling || !draft.name.trim()}
+              className={savedOk ? "is-success" : undefined}
+            >
+              {savedOk && (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="config-button-success-icon">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              )}
+              <span>{savedOk ? t("i18n.saved") : saving ? t("agents.saving") : t("agents.save")}</span>
+            </ConfigButton>
+          )}
+        </ConfigSaveBar>
+      </div>
       </ConfigSplitView>
-      <ConfigFooter status={(settingsError || error) && <span role="alert" className="config-status-error">{settingsError || error}</span>}>
-        {editing && (
-          <ConfigButton
-            variant="primary"
-            onClick={() => void save()}
-            disabled={saving || savedOk || toggling || !draft.name.trim()}
-            className={savedOk ? "is-success" : undefined}
-          >
-            {savedOk && (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="config-button-success-icon">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            )}
-            <span>{savedOk ? t("i18n.saved") : saving ? t("agents.saving") : t("agents.save")}</span>
-          </ConfigButton>
-        )}
-      </ConfigFooter>
+
+      {confirmDelete && selected && (
+        <ConfigConfirmDialog
+          title={t("agents.delete")}
+          description={t("agents.deleteConfirm", { name: selected.displayName })}
+          cancelLabel={t("i18n.cancel")}
+          confirmLabel={t("agents.delete")}
+          busy={saving}
+          error={error ?? undefined}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={() => void remove()}
+        />
+      )}
     </ConfigPanelShell>
   );
 }

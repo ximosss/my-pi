@@ -97,6 +97,46 @@ export function ConfigSidebar({ children }: { children: ReactNode }) {
   return <aside className="config-sidebar">{children}</aside>;
 }
 
+export function ConfigSidebarHeader({
+  title,
+  actions,
+  children,
+}: {
+  title?: ReactNode;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="config-sidebar-header">
+      {(title || actions) && (
+        <div className="config-sidebar-header-row">
+          {title && <span className="config-sidebar-header-title">{title}</span>}
+          {actions && <div className="config-sidebar-header-actions">{actions}</div>}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
+
+export function ConfigSidebarIconButton({
+  active,
+  className,
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean }) {
+  return (
+    <button
+      type="button"
+      {...props}
+      aria-pressed={active}
+      className={["config-sidebar-icon-button", className].filter(Boolean).join(" ")}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function ConfigSidebarList({ children }: { children: ReactNode }) {
   return <div className="config-sidebar-list">{children}</div>;
 }
@@ -107,16 +147,21 @@ export function ConfigSidebarGroupLabel({ children }: { children: ReactNode }) {
 
 export function ConfigSidebarItem({
   active = false,
+  multiline = false,
   className,
   children,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean; multiline?: boolean }) {
   return (
     <button
       type="button"
       {...props}
       aria-current={active ? "page" : undefined}
-      className={["config-sidebar-item", className].filter(Boolean).join(" ")}
+      className={[
+        "config-sidebar-item",
+        multiline ? "is-multiline" : "",
+        className,
+      ].filter(Boolean).join(" ")}
     >
       {children}
     </button>
@@ -457,12 +502,7 @@ export function ConfigStatusDot({ active, color }: { active?: boolean; color?: s
 
 
 export function ConfigDisclosure({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <details className="config-disclosure">
-      <summary>{label}</summary>
-      <div className="config-disclosure-content">{children}</div>
-    </details>
-  );
+  return <ConfigCollapsible label={label}>{children}</ConfigCollapsible>;
 }
 
 export function ConfigInput({
@@ -513,10 +553,11 @@ export function ConfigBadge({
 
 export function ConfigBanner({
   tone = "info",
+  action,
   className,
   children,
   ...props
-}: HTMLAttributes<HTMLDivElement> & { tone?: ConfigBannerTone }) {
+}: HTMLAttributes<HTMLDivElement> & { tone?: ConfigBannerTone; action?: ReactNode }) {
   return (
     <div
       role={tone === "danger" ? "alert" : "status"}
@@ -524,10 +565,104 @@ export function ConfigBanner({
       className={[
         "config-banner",
         tone !== "info" ? `is-${tone}` : "",
+        action ? "has-action" : "",
         className,
       ].filter(Boolean).join(" ")}
     >
-      {children}
+      <div className="config-banner-body">{children}</div>
+      {action && <div className="config-banner-action">{action}</div>}
+    </div>
+  );
+}
+
+export function ConfigSaveBar({
+  visible = true,
+  status,
+  children,
+}: {
+  visible?: boolean;
+  status?: ReactNode;
+  children?: ReactNode;
+}) {
+  if (!visible && !status) return null;
+  return (
+    <footer className="config-save-bar">
+      <div className="config-footer-status">{status}</div>
+      <div className="config-footer-actions">{children}</div>
+    </footer>
+  );
+}
+
+export function ConfigSectionCard({
+  title,
+  action,
+  className,
+  children,
+}: {
+  title?: ReactNode;
+  action?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={["config-section-card", className].filter(Boolean).join(" ")}>
+      {(title || action) && (
+        <div className="config-section-card-header">
+          {title && <h4 className="config-section-card-title">{title}</h4>}
+          {action && <div className="config-section-card-action">{action}</div>}
+        </div>
+      )}
+      <div className="config-section-card-body">{children}</div>
+    </section>
+  );
+}
+
+export function ConfigCollapsible({
+  label,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  children,
+}: {
+  label: ReactNode;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const isOpen = controlledOpen ?? uncontrolledOpen;
+  const toggle = () => {
+    const next = !isOpen;
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
+
+  return (
+    <div className={`config-collapsible${isOpen ? " is-open" : ""}`}>
+      <button
+        type="button"
+        className="config-collapsible-trigger"
+        aria-expanded={isOpen}
+        onClick={toggle}
+      >
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="config-collapsible-chevron"
+          aria-hidden="true"
+        >
+          <path d="m9 18 6-6-6-6" />
+        </svg>
+        <span>{label}</span>
+      </button>
+      {isOpen && <div className="config-collapsible-body">{children}</div>}
     </div>
   );
 }

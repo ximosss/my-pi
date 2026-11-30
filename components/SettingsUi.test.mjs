@@ -9,7 +9,7 @@ const layoutSource = await readFile(new URL("../app/layout.tsx", import.meta.url
 const enSource = await readFile(new URL("../lib/i18n/messages/en.ts", import.meta.url), "utf8");
 const zhSource = await readFile(new URL("../lib/i18n/messages/zh-CN.ts", import.meta.url), "utf8");
 const configSources = await Promise.all(
-  ["ModelsConfig", "SkillsConfig", "AgentsConfig", "PluginsConfig"].map(async (name) => [
+  ["ConnectionsConfig", "ModelsConfig", "ScheduledPanel", "SkillsConfig", "AgentsConfig", "PluginsConfig"].map(async (name) => [
     name,
     await readFile(new URL(`./${name}.tsx`, import.meta.url), "utf8"),
   ]),
@@ -20,6 +20,8 @@ test("provides one template for config layout and controls", () => {
     "ConfigPanelShell",
     "ConfigSplitView",
     "ConfigSidebar",
+    "ConfigSidebarHeader",
+    "ConfigSidebarIconButton",
     "ConfigSidebarGroupLabel",
     "ConfigSidebarItem",
     "ConfigSidebarText",
@@ -30,20 +32,21 @@ test("provides one template for config layout and controls", () => {
     "ConfigDetailActions",
     "ConfigDetailTitle",
     "ConfigSectionTitle",
+    "ConfigSectionCard",
+    "ConfigCollapsible",
     "ConfigField",
     "ConfigEmptyState",
-    "ConfigFooter",
+    "ConfigSaveBar",
     "ConfigButton",
     "ConfigSelect",
     "ConfigSwitch",
-    "ConfigListAction",
     "ConfigStatusDot",
   ]) {
     assert.match(templateSource, new RegExp(`export function ${primitive}`));
   }
   assert.match(templateSource, /className="config-sidebar"/);
   assert.match(templateSource, /\["config-detail", className\]/);
-  assert.match(cssSource, /\.config-sidebar \{[\s\S]*?width: 240px/);
+  assert.match(cssSource, /\.config-sidebar \{[\s\S]*?width: 248px/);
   assert.match(cssSource, /\.config-detail \{[\s\S]*?padding: 20px/);
   assert.match(cssSource, /@media \(max-width: 640px\)[\s\S]*?\.config-sidebar \{[\s\S]*?width: 100%/);
   assert.match(cssSource, /@media \(max-width: 640px\)[\s\S]*?\.config-detail \{[\s\S]*?padding: 14px/);
@@ -57,11 +60,14 @@ test("loads settings presentation from its dedicated stylesheet", () => {
   assert.doesNotMatch(globalCssSource, /\.settings-dialog-backdrop \{/);
 });
 
-test("all four settings sections use the shared list-detail layout", () => {
+test("all six master-detail settings sections share one unified layout and top-right add action", () => {
   for (const [name, source] of configSources) {
-    for (const primitive of ["ConfigPanelShell", "ConfigSplitView", "ConfigSidebar", "ConfigDetail", "ConfigFooter"]) {
+    for (const primitive of ["ConfigSplitView", "ConfigSidebar", "ConfigSidebarHeader", "ConfigSidebarIconButton", "ConfigDetail", "ConfigSaveBar"]) {
       assert.match(source, new RegExp(`<${primitive}`), `${name} should use ${primitive}`);
     }
+    assert.doesNotMatch(source, /<ConfigListAction/, `${name} should use ConfigSidebarHeader instead of bottom ConfigListAction`);
+    assert.doesNotMatch(source, /<ConfigFooter/, `${name} should use on-demand ConfigSaveBar instead of always-on ConfigFooter`);
+    assert.doesNotMatch(source, /window\.confirm/, `${name} should use ConfigConfirmDialog instead of window.confirm`);
   }
 });
 
@@ -79,19 +85,19 @@ test("all subpanel sidebars share one typography scale", () => {
 
 test("skills and sub-agents share interactive sidebar rows", () => {
   const sources = Object.fromEntries(configSources);
-  for (const name of ["SkillsConfig", "AgentsConfig", "PluginsConfig"]) {
+  for (const name of ["SkillsConfig", "AgentsConfig", "PluginsConfig", "ConnectionsConfig", "ScheduledPanel"]) {
     assert.match(sources[name], /<ConfigSidebarItem/);
   }
-  assert.match(templateSource, /export function ConfigSidebarItem[\s\S]*?className=\{\["config-sidebar-item"/);
+  assert.match(templateSource, /export function ConfigSidebarItem[\s\S]*?"config-sidebar-item"/);
   assert.match(cssSource, /\.config-sidebar-item:not\(:disabled\):hover,[\s\S]*?background: var\(--bg-hover\)/);
   assert.match(cssSource, /\.config-sidebar-item:focus-visible \{[\s\S]*?outline: 2px solid var\(--accent\)/);
   assert.doesNotMatch(templateSource, /setHovered|setFocusVisible/);
   assert.doesNotMatch(sources.SkillsConfig, /onMouseEnter[\s\S]*?var\(--bg-hover\)/);
 });
 
-test("all shared config sidebar items use a fixed 30px height", () => {
-  assert.match(cssSource, /\.config-sidebar-item \{[\s\S]*?height: 30px[\s\S]*?padding: 0 8px/);
-  assert.match(cssSource, /\.config-list-action-button \{[\s\S]*?height: 30px[\s\S]*?min-height: 30px/);
+test("shared config sidebar items support single-line 34px and multiline 50px heights", () => {
+  assert.match(cssSource, /\.config-sidebar-item \{[\s\S]*?min-height: 34px/);
+  assert.match(cssSource, /\.config-sidebar-item\.is-multiline \{[\s\S]*?min-height: 50px/);
 });
 
 test("plugin sidebar rows omit detail metadata", () => {
@@ -114,11 +120,10 @@ test("skill scope group labels are localized", () => {
   assert.match(zhSource, /"skills\.scope\.project": "项目"/);
 });
 
-test("all subpanel detail panes share one content hierarchy", () => {
+test("all subpanel detail panes share one content hierarchy and measure", () => {
   const sources = Object.fromEntries(configSources);
   const detailStackRule = cssSource.match(/\.config-detail-stack \{([^}]*)\}/)?.[1] ?? "";
-  assert.match(detailStackRule, /gap: 16px[\s\S]*?width: 100%/);
-  assert.doesNotMatch(detailStackRule, /max-width/);
+  assert.match(detailStackRule, /gap: 16px[\s\S]*?width: 100%[\s\S]*?max-width: 760px/);
   assert.match(cssSource, /\.config-field-label \{[\s\S]*?font-size: 11px/);
   assert.match(cssSource, /\.config-empty-state \{[\s\S]*?font-size: 12px/);
   for (const source of Object.values(sources)) {
@@ -158,20 +163,20 @@ test("keeps shared static presentation in the stylesheet", () => {
 test("embedded sections do not repeat Settings close actions", () => {
   const sources = Object.fromEntries(configSources);
   assert.match(sources.ModelsConfig, /!embedded && <ConfigButton onClick=\{onClose\}>\{t\("i18n\.cancel"\)\}/);
-  assert.match(sources.SkillsConfig, /!embedded && <ConfigButton onClick=\{onClose\}>\{t\("i18n\.close"\)\}/);
-  assert.match(sources.PluginsConfig, /!embedded && <ConfigButton onClick=\{onClose\}>\{t\("i18n\.close"\)\}/);
+  assert.match(sources.SkillsConfig, /!embedded && \([\s\S]*?<ConfigButton onClick=\{onClose\}>\{t\("i18n\.close"\)\}/);
+  assert.match(sources.PluginsConfig, /!embedded && \([\s\S]*?<ConfigButton onClick=\{onClose\}>\{t\("i18n\.close"\)\}/);
 });
 
-test("subpanel footers share sizing while maintenance actions stay secondary", () => {
+test("save bars share sizing while maintenance actions live in sidebar headers", () => {
   const sources = Object.fromEntries(configSources);
   assert.match(cssSource, /\.config-footer-actions \{[\s\S]*?justify-content: flex-end/);
   assert.match(cssSource, /\.config-footer-actions \.config-button-default \{[\s\S]*?min-width: 96px/);
   assert.match(cssSource, /\.config-button \{[\s\S]*?font-family: inherit/);
   assert.match(cssSource, /\.config-button-default \{[\s\S]*?height: 32px/);
-  assert.match(sources.ModelsConfig, /<ConfigButton\s+variant="primary"[\s\S]*?onClick=\{handleSave\}/);
-  assert.match(sources.AgentsConfig, /<ConfigButton\s+variant="primary"[\s\S]*?onClick=\{\(\) => void save\(\)\}/);
-  assert.match(sources.SkillsConfig, /<ConfigButton variant="secondary" onClick=\{\(\) => void checkForUpdates\(\)\}/);
-  assert.match(sources.PluginsConfig, /<ConfigButton variant="secondary" onClick=\{\(\) => void loadPlugins\(\)\}/);
+  assert.match(sources.ModelsConfig, /<ConfigButton[\s\S]*?variant="primary"[\s\S]*?onClick=\{handleSave\}/);
+  assert.match(sources.AgentsConfig, /<ConfigButton[\s\S]*?variant="primary"[\s\S]*?onClick=\{\(\) => void save\(\)\}/);
+  assert.match(sources.SkillsConfig, /<ConfigSidebarIconButton[\s\S]*?onClick=\{\(\) => void checkForUpdates\(\)\}/);
+  assert.match(sources.PluginsConfig, /<ConfigSidebarIconButton[\s\S]*?onClick=\{\(\) => void loadPlugins\(\)\}/);
 });
 
 test("skills, agents, and plugins share enabled and disabled controls", () => {

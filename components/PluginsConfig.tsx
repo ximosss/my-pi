@@ -8,6 +8,7 @@ import {
   getLastSettingsSelection,
   setLastSettingsSelection,
 } from "@/lib/settings-navigation";
+import { UiIcon } from "./UiIcon";
 import {
   ConfigBadge,
   ConfigBanner,
@@ -22,12 +23,13 @@ import {
   ConfigDisclosure,
   ConfigEmptyState,
   ConfigField,
-  ConfigFooter,
-  ConfigListAction,
   ConfigPanelShell,
+  ConfigSaveBar,
   ConfigSegmented,
   ConfigSidebar,
   ConfigSidebarGroupLabel,
+  ConfigSidebarHeader,
+  ConfigSidebarIconButton,
   ConfigSidebarItem,
   ConfigSidebarList,
   ConfigSidebarText,
@@ -776,6 +778,48 @@ export function PluginsConfig({
 
         <ConfigSplitView>
           <ConfigSidebar>
+            <ConfigSidebarHeader
+              title={t("common.plugins")}
+              actions={(
+                <>
+                  {hasCheckablePackages && (
+                    <ConfigSidebarIconButton
+                      disabled={footerBusy}
+                      title={checkingAll ? t("i18n.checking") : availableUpdateCount > 0 ? `${t("i18n.updateAllPlugins")} (${availableUpdateCount})` : t("i18n.checkUpdates")}
+                      aria-label={checkingAll ? t("i18n.checking") : availableUpdateCount > 0 ? `${t("i18n.updateAllPlugins")} (${availableUpdateCount})` : t("i18n.checkUpdates")}
+                      onClick={() => void (availableUpdateCount > 0 ? updateAllPluginsAction() : checkForUpdates())}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 19V5M5 12l7-7 7 7" />
+                      </svg>
+                    </ConfigSidebarIconButton>
+                  )}
+                  <ConfigSidebarIconButton
+                    disabled={footerBusy}
+                    title={t("i18n.refresh")}
+                    aria-label={t("i18n.refresh")}
+                    onClick={() => void loadPlugins()}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+                      <path d="M21 3v5h-5" />
+                    </svg>
+                  </ConfigSidebarIconButton>
+                  <ConfigSidebarIconButton
+                    active={addMode}
+                    title={t("i18n.addPlugin")}
+                    aria-label={t("i18n.addPlugin")}
+                    onClick={() => {
+                      setAddMode(true);
+                      setActionError(null);
+                      setActionMessage(null);
+                    }}
+                  >
+                    <UiIcon name="plus" size={14} />
+                  </ConfigSidebarIconButton>
+                </>
+              )}
+            />
             <ConfigSidebarList>
               {loading ? (
                 <div className="config-sidebar-message">
@@ -828,6 +872,7 @@ export function PluginsConfig({
                         return (
                           <ConfigSidebarItem
                             key={key}
+                            multiline
                             active={isSelected}
                             onClick={() => {
                               setSelected(key);
@@ -854,60 +899,90 @@ export function PluginsConfig({
                 </>
               )}
             </ConfigSidebarList>
-            <ConfigListAction
-                active={addMode}
-                onClick={() => {
-                  setAddMode(true);
-                  setActionError(null);
-                  setActionMessage(null);
-                }}
-              >
-                 {t("i18n.addPlugin")}
-            </ConfigListAction>
           </ConfigSidebar>
 
-          <ConfigDetail>
-            <ConfigDetailStack className="is-fill">
-              {addMode ? (
-              <AddPluginPanel
-                cwd={cwd}
-                source={installSource}
-                scope={installScope}
-                projectResourcesLoaded={projectResourcesLoaded}
-                busy={addBusy}
-                actionError={actionError}
-                onSourceChange={setInstallSource}
-                onScopeChange={setInstallScope}
-                onInstall={installPlugin}
-              />
-            ) : loading ? null : selectedExtension ? (
-              <StandaloneExtensionDetail extension={selectedExtension} />
-            ) : selectedPackage ? (
-              <PackageDetail
-                key={packageKey(selectedPackage)}
-                pkg={selectedPackage}
-                busyKey={busyKey}
-                actionsDisabled={footerBusy}
-                updateStatus={updateStatuses[packageKey(selectedPackage)]}
-                checkingUpdate={checkingUpdates.has(packageKey(selectedPackage))}
-                updateError={updateError}
-                onAction={(action, pkg) => {
-                  if (action !== "remove") {
-                    void runAction(action, pkg);
-                    return;
-                  }
-                  setRemoveError("");
-                  setRemoveTarget(pkg);
-                }}
-                onCheckUpdate={() => void checkForUpdates(selectedPackage)}
-              />
-              ) : (
-                <ConfigEmptyState>{t("i18n.selectPackage")}</ConfigEmptyState>
-              )}
-              {!addMode && actionError && <p className="config-status-error plugin-action-feedback" role="alert">{actionError}</p>}
-              {actionMessage && <p className="plugin-action-feedback" role="status">{actionMessage}</p>}
-            </ConfigDetailStack>
-          </ConfigDetail>
+          <div className="config-detail-pane-host">
+            <ConfigDetail>
+              <ConfigDetailStack className="is-fill">
+                {sessionId && (reloadPendingSession === sessionId || busyKey === "reload") && (
+                  <ConfigBanner
+                    tone="warning"
+                    action={(
+                      <ConfigButton size="small" variant="primary" onClick={() => void reloadSession()} disabled={footerBusy}>
+                        {busyKey === "reload" ? t("i18n.reloading") : t("i18n.reloadSession")}
+                      </ConfigButton>
+                    )}
+                  >
+                    {t("agents.reloadRequired")}
+                  </ConfigBanner>
+                )}
+                {availableUpdateCount > 0 && (
+                  <ConfigBanner
+                    tone="info"
+                    action={(
+                      <ConfigButton size="small" variant="primary" onClick={() => void updateAllPluginsAction()} disabled={footerBusy}>
+                        {updatingAll ? t("i18n.updating") : `${t("i18n.updateAllPlugins")} (${availableUpdateCount})`}
+                      </ConfigButton>
+                    )}
+                  >
+                    {availableUpdateCount} {availableUpdateCount === 1 ? t("i18n.update") : t("i18n.updates")}
+                  </ConfigBanner>
+                )}
+                {data?.diagnostics.length ? (
+                  <ConfigBanner
+                    tone={data.diagnostics.some((d) => d.type === "error") ? "danger" : "warning"}
+                    title={data.diagnostics.map((d) => `${d.type}: ${d.source ? `${d.source}: ` : ""}${d.message}`).join("\n")}
+                  >
+                    {data.diagnostics.length} diagnostic{data.diagnostics.length === 1 ? "" : "s"}
+                  </ConfigBanner>
+                ) : null}
+                {addMode ? (
+                <AddPluginPanel
+                  cwd={cwd}
+                  source={installSource}
+                  scope={installScope}
+                  projectResourcesLoaded={projectResourcesLoaded}
+                  busy={addBusy}
+                  actionError={actionError}
+                  onSourceChange={setInstallSource}
+                  onScopeChange={setInstallScope}
+                  onInstall={installPlugin}
+                />
+              ) : loading ? null : selectedExtension ? (
+                <StandaloneExtensionDetail extension={selectedExtension} />
+              ) : selectedPackage ? (
+                <PackageDetail
+                  key={packageKey(selectedPackage)}
+                  pkg={selectedPackage}
+                  busyKey={busyKey}
+                  actionsDisabled={footerBusy}
+                  updateStatus={updateStatuses[packageKey(selectedPackage)]}
+                  checkingUpdate={checkingUpdates.has(packageKey(selectedPackage))}
+                  updateError={updateError}
+                  onAction={(action, pkg) => {
+                    if (action !== "remove") {
+                      void runAction(action, pkg);
+                      return;
+                    }
+                    setRemoveError("");
+                    setRemoveTarget(pkg);
+                  }}
+                  onCheckUpdate={() => void checkForUpdates(selectedPackage)}
+                />
+                ) : (
+                  <ConfigEmptyState>{t("i18n.selectPackage")}</ConfigEmptyState>
+                )}
+                {!addMode && actionError && <ConfigBanner tone="danger">{actionError}</ConfigBanner>}
+                {actionMessage && <ConfigBanner tone="success">{actionMessage}</ConfigBanner>}
+              </ConfigDetailStack>
+            </ConfigDetail>
+
+            {!embedded && (
+              <ConfigSaveBar visible>
+                <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>
+              </ConfigSaveBar>
+            )}
+          </div>
         </ConfigSplitView>
 
         {removeTarget && <ConfigConfirmDialog
@@ -920,50 +995,6 @@ export function PluginsConfig({
           onCancel={() => setRemoveTarget(null)}
           onConfirm={() => void runAction("remove", removeTarget)}
         />}
-
-        <ConfigFooter status={
-            sessionId && reloadPendingSession === sessionId ? (
-              <span role="status">{t("agents.reloadRequired")}</span>
-            ) : availableUpdateCount > 0 ? (
-              <span style={{ fontSize: 12, color: "var(--accent)" }}>
-                {availableUpdateCount}{" "}
-                {availableUpdateCount === 1 ? t("i18n.update") : t("i18n.updates")}
-              </span>
-            ) : data?.diagnostics.length ? (
-              <span
-                title={data.diagnostics.map((d) => `${d.type}: ${d.source ? `${d.source}: ` : ""}${d.message}`).join("\n")}
-                style={{ color: data.diagnostics.some((d) => d.type === "error") ? "var(--status-danger)" : "var(--status-warning)" }}
-              >
-                {data.diagnostics.length} diagnostic{data.diagnostics.length === 1 ? "" : "s"}
-              </span>
-            ) : undefined}
-        >
-          {!embedded && <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>}
-          {sessionId && (reloadPendingSession === sessionId || busyKey === "reload") && (
-            <ConfigButton variant="secondary" onClick={() => void reloadSession()} disabled={footerBusy}>
-              {busyKey === "reload" ? t("i18n.reloading") : t("i18n.reloadSession")}
-            </ConfigButton>
-          )}
-          {hasCheckablePackages && (
-            <ConfigButton
-              variant={availableUpdateCount > 0 ? "primary" : "secondary"}
-              onClick={() => void (availableUpdateCount > 0 ? updateAllPluginsAction() : checkForUpdates())}
-              disabled={footerBusy}
-              title={availableUpdateCount > 0 ? t("i18n.updateAllPluginsHint") : undefined}
-            >
-              {updatingAll
-                ? t("i18n.updating")
-                : checkingAll
-                  ? t("i18n.checking")
-                  : availableUpdateCount > 0
-                    ? `${t("i18n.updateAllPlugins")} (${availableUpdateCount})`
-                    : t("i18n.checkUpdates")}
-            </ConfigButton>
-          )}
-          <ConfigButton variant="secondary" onClick={() => void loadPlugins()} disabled={footerBusy}>
-             {t("i18n.refresh")}
-          </ConfigButton>
-        </ConfigFooter>
     </ConfigPanelShell>
   );
 }
