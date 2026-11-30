@@ -3,9 +3,18 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("./useAgentSession.ts", import.meta.url), "utf8");
-const chatWindowSource = await readFile(new URL("../components/ChatWindow.tsx", import.meta.url), "utf8");
-const chatInputSource = await readFile(new URL("../components/ChatInput.tsx", import.meta.url), "utf8");
-const appShellSource = await readFile(new URL("../components/AppShell.tsx", import.meta.url), "utf8");
+const chatWindowSource = await readFile(
+  new URL("../components/ChatWindow.tsx", import.meta.url),
+  "utf8",
+);
+const chatInputSource = await readFile(
+  new URL("../components/ChatInput.tsx", import.meta.url),
+  "utf8",
+);
+const appShellSource = await readFile(
+  new URL("../components/AppShell.tsx", import.meta.url),
+  "utf8",
+);
 
 test("keeps the session event stream open through the idle grace window", () => {
   const finishSource = source.slice(
@@ -38,7 +47,10 @@ test("keeps the session event stream open through the idle grace window", () => 
   );
 
   assert.match(source, /const EVENT_STREAM_IDLE_GRACE_MS = 30_000/);
-  assert.match(graceSource, /setTimeout\(\(\) => void checkServerIdle\(\), EVENT_STREAM_IDLE_GRACE_MS\)/);
+  assert.match(
+    graceSource,
+    /setTimeout\(\(\) => void checkServerIdle\(\), EVENT_STREAM_IDLE_GRACE_MS\)/,
+  );
   assert.match(graceSource, /fetch\(`\/api\/agent\/\$\{encodeURIComponent\(sid\)\}`\)/);
   assert.match(graceSource, /closeEvents\(\)/);
   assert.match(finishSource, /scheduleEventStreamClose\(sid\)/);
@@ -50,8 +62,14 @@ test("keeps the session event stream open through the idle grace window", () => 
   assert.match(promptDoneSource, /notifyPromptStage\(runId\)/);
   assert.match(promptDoneSource, /scheduleEventStreamClose\(sid\)/);
   assert.match(sendSource, /const definitivelyRejected = !promptRequestStarted/);
-  assert.match(sendSource, /if \(!definitivelyRejected && sentSessionId\) \{[\s\S]*?waitForPromptSettlement/);
-  assert.match(sendSource, /restoreSubmission\(message, images, composerDraftKey\);[\s\S]*?if \(sentSessionId\) \{[\s\S]*?reconcileAgentState\(sentSessionId\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?closeEvents\(\)/);
+  assert.match(
+    sendSource,
+    /if \(!definitivelyRejected && sentSessionId\) \{[\s\S]*?waitForPromptSettlement/,
+  );
+  assert.match(
+    sendSource,
+    /restoreSubmission\(message, images, composerDraftKey\);[\s\S]*?if \(sentSessionId\) \{[\s\S]*?reconcileAgentState\(sentSessionId\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?closeEvents\(\)/,
+  );
   assert.doesNotMatch(
     sendSource,
     /rpcPromptPendingRef\.current = false;\s*agentRunningRef\.current = false;\s*closeEvents\(\)/,
@@ -65,9 +83,15 @@ test("a rejected submission preserves a different run reported by the server", (
   );
 
   assert.match(reconcileSource, /sessionIdRef\.current !== sid/);
-  assert.match(reconcileSource, /if \(busy\) \{[\s\S]*?sdkAgentActiveRef\.current = Boolean\(state\.isStreaming\)/);
+  assert.match(
+    reconcileSource,
+    /if \(busy\) \{[\s\S]*?sdkAgentActiveRef\.current = Boolean\(state\.isStreaming\)/,
+  );
   assert.match(reconcileSource, /rpcPromptPendingRef\.current = Boolean\(state\.isPromptRunning\)/);
-  assert.match(reconcileSource, /if \(!agentRunningRef\.current\) return;[\s\S]*?finishPromptWithoutStream/);
+  assert.match(
+    reconcileSource,
+    /if \(!agentRunningRef\.current\) return;[\s\S]*?finishPromptWithoutStream/,
+  );
 });
 
 test("opening System or Tools lazily starts a dormant session without sending a prompt", () => {
@@ -82,14 +106,17 @@ test("opening System or Tools lazily starts a dormant session without sending a 
 
   assert.match(loadSystemInfoSource, /sessionIdRef\.current \?\? await ensureNewSession\(\)/);
   assert.doesNotMatch(loadSystemInfoSource, /promoteNewSession\(\)/);
-  assert.match(loadSystemInfoSource, /sendAgentCommand<AgentStateResponse>\(sid, \{ type: "get_state" \}\)/);
+  assert.match(
+    loadSystemInfoSource,
+    /sendAgentCommand<AgentStateResponse>\(sid, \{ type: "get_state" \}\)/,
+  );
   assert.match(loadSystemInfoSource, /loadTools\(sid\)/);
   assert.doesNotMatch(loadSystemInfoSource, /type: "prompt"/);
   assert.match(loadSystemInfoSource, /setSystemPrompt\(state\.systemPrompt \?\? ""\)/);
   assert.match(loaderEffectSource, /onSystemInfoLoaderChange\?\.\(loadSystemInfo\)/);
   assert.match(loaderEffectSource, /onSystemInfoLoaderChange\?\.\(null\)/);
-  assert.match(appShellSource, /onClick=\{\(\) => handleSystemInfoToggle\("system", mobile\)\}/);
-  assert.match(appShellSource, /onClick=\{\(\) => handleSystemInfoToggle\("tools", mobile\)\}/);
+  assert.match(appShellSource, /onClick=\{\(\) => handleSystemInfoToggle\("system"\)\}/);
+  assert.match(appShellSource, /onClick=\{\(\) => handleSystemInfoToggle\("tools"\)\}/);
   assert.match(appShellSource, /systemInfoLoaderRef\.current/);
   assert.doesNotMatch(appShellSource, /systemPrompt !== null \|\| systemInfoLoading/);
   assert.match(appShellSource, /const loadId = \+\+systemInfoLoadIdRef\.current/);
@@ -109,15 +136,21 @@ test("new-session promotion rekeys drafts before publishing the real session", (
   assert.match(promoteSource, /draftKeyAliasesRef\.current\.set\(provisionalDraftKey, sid\)/);
   assert.match(promoteSource, /input\.rekeyDraft\(provisionalDraftKey, sid\)/);
   assert.ok(
-    promoteSource.indexOf("input.rekeyDraft(provisionalDraftKey, sid)")
-      < promoteSource.indexOf("onSessionCreated?.({"),
+    promoteSource.indexOf("input.rekeyDraft(provisionalDraftKey, sid)") <
+      promoteSource.indexOf("onSessionCreated?.({"),
   );
   assert.match(promoteSource, /}, provisionalDraftKey\)/);
-  assert.match(chatWindowSource, /draftKey=\{session\?\.id \?\? newSessionDraftKey \?\? undefined\}/);
+  assert.match(
+    chatWindowSource,
+    /draftKey=\{session\?\.id \?\? newSessionDraftKey \?\? undefined\}/,
+  );
 });
 
 test("the composer identifies the active Project", () => {
-  assert.match(chatWindowSource, /const activeProjectId = session \? session\.projectId : newSessionProjectId/);
+  assert.match(
+    chatWindowSource,
+    /const activeProjectId = session \? session\.projectId : newSessionProjectId/,
+  );
   assert.match(chatWindowSource, /fetch\("\/api\/projects"/);
   assert.match(chatWindowSource, /projectContext=\{projectContext\}/);
   assert.match(chatInputSource, /projects\.currentProject/);
@@ -140,14 +173,20 @@ test("handoff prepares a summary before creating its successor", () => {
   assert.match(source, /visibleCommand = args \? `\/handoff/);
   assert.match(source, /setMessages\(\(previous\) => \[\.\.\.previous/);
   assert.match(source, /commandName === "handoff"\) onHandoffPreparingChange\?\.\(false\)/);
-  assert.match(source, /onHandoffPrepared\?\.\(result\.summary, result\.visibleCommand \?\? visibleCommand\)/);
+  assert.match(
+    source,
+    /onHandoffPrepared\?\.\(result\.summary, result\.visibleCommand \?\? visibleCommand\)/,
+  );
   assert.match(chatWindowSource, /<HandoffDialog/);
   assert.match(chatWindowSource, /JSON\.stringify\(\{ summary, command: handoffCommand \}\)/);
   assert.match(chatWindowSource, /\/handoff`/);
   assert.match(chatWindowSource, /onHandoffCreated\?\.\(data\.newSessionId\)/);
   assert.match(chatWindowSource, /t\("chat\.preparingHandoff"\)/);
   assert.doesNotMatch(
-    chatWindowSource.slice(chatWindowSource.indexOf("const confirmHandoff"), chatWindowSource.indexOf("const [quotedSelection")),
+    chatWindowSource.slice(
+      chatWindowSource.indexOf("const confirmHandoff"),
+      chatWindowSource.indexOf("const [quotedSelection"),
+    ),
     /onSessionForked\?\./,
   );
 });
@@ -155,18 +194,30 @@ test("handoff prepares a summary before creating its successor", () => {
 test("side commands create a separate panel fork without changing the main session", () => {
   assert.match(source, /case "side":\s*case "btw"/);
   assert.match(source, /onSideConversationRequested\(args, activeLeafId\)/);
-  assert.match(appShellSource, /\/api\/sessions\/\$\{encodeURIComponent\(selectedSession\.id\)\}\/side/);
+  assert.match(
+    appShellSource,
+    /\/api\/sessions\/\$\{encodeURIComponent\(selectedSession\.id\)\}\/side/,
+  );
   assert.match(appShellSource, /kind: "side"/);
   assert.match(appShellSource, /activeSideTab\?\.session/);
-  assert.match(chatWindowSource, /session\?\.relation\?\.kind === "side" \? undefined : handleEditContent/);
+  assert.match(
+    chatWindowSource,
+    /session\?\.relation\?\.kind === "side" \? undefined : handleEditContent/,
+  );
   assert.match(source, /visibleSideConversationContext\(d\.context\.messages, persistedEntryIds\)/);
   assert.match(source, /setHasEarlierMessages\(session\?\.relation\?\.kind === "side" \? false/);
-  assert.match(chatWindowSource, /const isEmptySide = session\?\.relation\?\.kind === "side" && messages\.length === 0/);
+  assert.match(
+    chatWindowSource,
+    /const isEmptySide = session\?\.relation\?\.kind === "side" && messages\.length === 0/,
+  );
   assert.match(chatWindowSource, /t\("side\.emptyDescription"\)/);
 });
 
 test("fresh sessions preserve explicit Project or Recent membership", () => {
-  assert.match(source, /newSessionProjectId !== undefined \? \{ projectId: newSessionProjectId \} : \{\}/);
+  assert.match(
+    source,
+    /newSessionProjectId !== undefined \? \{ projectId: newSessionProjectId \} : \{\}/,
+  );
   assert.match(source, /projectId: newSessionProjectId/);
   assert.match(chatWindowSource, /newSessionProjectId/);
   assert.match(appShellSource, /setNewSessionProjectId\(projectId\)/);
@@ -191,11 +242,17 @@ test("fresh sessions use the global default while persisted and live sessions re
     /const existingSessionId = session\?\.id;[\s\S]*?useLayoutEffect\(\(\) => \{\s*if \(!existingSessionId && \(!isNew \|\| sessionIdRef\.current\)\) return;\s*setToolPresetState\(DEFAULT_SESSION_TOOL_PRESET\)/,
   );
   assert.match(source, /if \(agentState\?\.running\) \{\s*loadTools\(session\.id\)/);
-  assert.match(source, /d\.toolNames !== undefined \? getPresetFromToolNames\(d\.toolNames\) : "default"/);
+  assert.match(
+    source,
+    /d\.toolNames !== undefined \? getPresetFromToolNames\(d\.toolNames\) : "default"/,
+  );
   assert.doesNotMatch(changeSource, /setPreferredToolPreset/);
   assert.match(changeSource, /\(sid, \{ type: "set_tools", toolNames \}\)/);
   assert.match(changeSource, /activeSessionId !== sid \|\| result\?\.recreated/);
-  assert.match(changeSource, /result\?\.recreated[\s\S]*?maintainEventsConnected\(activeSessionId\)/);
+  assert.match(
+    changeSource,
+    /result\?\.recreated[\s\S]*?maintainEventsConnected\(activeSessionId\)/,
+  );
   assert.match(changeSource, /sessionIdRef\.current = activeSessionId/);
   assert.doesNotMatch(loadToolsSource, /setPreferredToolPreset/);
 });
@@ -206,7 +263,10 @@ test("first user messages expose both branch actions and edit before their own e
     source.indexOf("  const handleLeafChange = useCallback"),
   );
 
-  assert.match(chatWindowSource, /onFork=\{sessionBusy \|\| isNew \|\| session\?\.relation\?\.kind === "side" \? undefined : handleFork\}/);
+  assert.match(
+    chatWindowSource,
+    /onFork=\{sessionBusy \|\| isNew \|\| session\?\.relation\?\.kind === "side" \? undefined : handleFork\}/,
+  );
   assert.doesNotMatch(chatWindowSource, /idx === 0 && msg\.role === "user"/);
   assert.doesNotMatch(chatWindowSource, /prevAssistantEntryId/);
   assert.match(navigateSource, /type: "navigate_tree",\s*targetId: entryId/);
@@ -223,7 +283,10 @@ test("an empty persisted session displays the model it will use on first send", 
 
 test("the selector prefers the live wrapper model over persisted response metadata", () => {
   assert.match(source, /model\?: \{ provider: string; id: string \}/);
-  assert.match(source, /const currentModel = currentModelOverride \?\? liveModel \?\? data\?\.context\.model \?\? pendingModel \?\? null/);
+  assert.match(
+    source,
+    /const currentModel = currentModelOverride \?\? liveModel \?\? data\?\.context\.model \?\? pendingModel \?\? null/,
+  );
   assert.match(source, /syncLiveModel\(liveState\)/);
   assert.match(source, /syncLiveModel\(state\);[\s\S]*?const busy = data\.running/);
 });
@@ -247,12 +310,12 @@ test("submission recovery updates live refs before a possible session rekey", ()
   );
 
   assert.ok(
-    restoreMethod.indexOf("valueRef.current = restoredDraft.value")
-      < restoreMethod.indexOf("setValue((current) =>"),
+    restoreMethod.indexOf("valueRef.current = restoredDraft.value") <
+      restoreMethod.indexOf("setValue((current) =>"),
   );
   assert.ok(
-    restoreMethod.indexOf("attachedImagesRef.current = restoredImages")
-      < restoreMethod.indexOf("setAttachedImages((current) =>"),
+    restoreMethod.indexOf("attachedImagesRef.current = restoredImages") <
+      restoreMethod.indexOf("setAttachedImages((current) =>"),
   );
 });
 
@@ -278,14 +341,17 @@ test("stale fresh-session completion cannot replace the active composer", () => 
     cwdChangeSource,
     /currentProject === newProject\s*&& \(selectedSession !== null \|\| currentFreshCwd === cwd\)/,
   );
-  assert.match(cwdChangeSource, /if \(currentProject !== newProject\) \{[\s\S]*?setFileTabs\(\[\]\)/);
+  assert.match(
+    cwdChangeSource,
+    /if \(currentProject !== newProject\) \{[\s\S]*?setFileTabs\(\[\]\)/,
+  );
   assert.match(
     appShellSource,
     /useLayoutEffect\(\(\) => \{\s*activeNewSessionDraftKeyRef\.current = newSessionDraftKey;/,
   );
   assert.ok(
-    createdSource.indexOf("activeNewSessionDraftKeyRef.current !== sourceDraftKey")
-      < createdSource.indexOf("setSelectedSession(session)"),
+    createdSource.indexOf("activeNewSessionDraftKeyRef.current !== sourceDraftKey") <
+      createdSource.indexOf("setSelectedSession(session)"),
   );
 });
 
@@ -299,7 +365,10 @@ test("abandoned fresh-session drafts are cleared and cannot be recreated by late
     source.indexOf("  useEffect(() => {\n    onSystemPromptChange"),
   );
 
-  assert.match(restoreSource, /!sessionHookMountedRef\.current[\s\S]*?!newSessionPromotedRef\.current/);
+  assert.match(
+    restoreSource,
+    /!sessionHookMountedRef\.current[\s\S]*?!newSessionPromotedRef\.current/,
+  );
   assert.match(mountSource, /const abandonedDraftKey = isNew \? newSessionDraftKey : null/);
   assert.match(mountSource, /clearDraft\(abandonedDraftKey\)/);
 });
@@ -349,9 +418,18 @@ test("delegates event stream readiness and hides an empty agent phase", () => {
   assert.match(source, /shouldMaintain: \(sid\)[\s\S]*?sessionIdRef\.current === sid/);
   assert.match(ensureSource, /eventConnectionRef\.current!\.ensureConnected\(sid\)/);
   assert.match(ensureSource, /eventConnectionRef\.current!\.maintain\(sid\)/);
-  assert.match(chatWindowSource, /const hasStreamingContent = Boolean\(streamState\.streamingMessage\?\.content\.length\)/);
-  assert.match(chatWindowSource, /streamState\.isStreaming && hasStreamingContent && streamState\.streamingMessage/);
-  assert.match(chatWindowSource, /agentRunning && !handoffPreparing && !hasStreamingContent && agentPhase/);
+  assert.match(
+    chatWindowSource,
+    /const hasStreamingContent = Boolean\(streamState\.streamingMessage\?\.content\.length\)/,
+  );
+  assert.match(
+    chatWindowSource,
+    /streamState\.isStreaming && hasStreamingContent && streamState\.streamingMessage/,
+  );
+  assert.match(
+    chatWindowSource,
+    /agentRunning && !handoffPreparing && !hasStreamingContent && agentPhase/,
+  );
   assert.match(chatWindowSource, /return null;/);
 });
 
@@ -368,10 +446,13 @@ test("uses server pagination state instead of guessing from rendered rows", () =
   assert.match(source, /const \[hasEarlierMessages, setHasEarlierMessages\] = useState\(false\)/);
   assert.match(source, /setHasEarlierMessages\(d\.context\.hasMore\)/);
   assert.match(source, /setHistoryCursor\(d\.context\.oldestEntryId\)/);
-  assert.match(loadContextSource, /setData\(\(prev\) => \{[\s\S]*messages: \[\.\.\.d\.context\.messages, \.\.\.prev\.context\.messages\]/);
-  assert.match(chatWindowSource, /const oldestId = historyCursor/);
+  assert.match(
+    loadContextSource,
+    /setData\(\(prev\) => \{[\s\S]*messages: \[\.\.\.d\.context\.messages, \.\.\.prev\.context\.messages\]/,
+  );
+  assert.match(chatWindowSource, /loadContext\(sid, activeLeafId, historyCursor,/);
   assert.doesNotMatch(chatWindowSource, /const oldestId = entryIds\[0\]/);
-  assert.match(chatWindowSource, /if \(!hasEarlierMessages\) return/);
+  assert.match(chatWindowSource, /!hasEarlierMessages \|\| !historyCursor\) return/);
   assert.match(chatWindowSource, /const hasMore = startIndex > 0 \|\| hasEarlierMessages/);
   assert.doesNotMatch(chatWindowSource, /rendered\.length >= visibleCount/);
 });
@@ -385,9 +466,18 @@ test("keeps the selected session warm while idle and renews its lease", () => {
   assert.match(source, /sessionPropIdRef\.current === sid/);
   assert.match(source, /SESSION_LEASE_RENEW_INTERVAL_MS = 30_000/);
   assert.match(source, /fetch\(`\/api\/agent\/\$\{encodeURIComponent\(sid\)\}\/lease`/);
-  assert.match(source, /setInterval\(\(\) => void renewLease\(\), SESSION_LEASE_RENEW_INTERVAL_MS\)/);
-  assert.match(source, /result\.renewed === 0[\s\S]*?closeEvents\(\)[\s\S]*?maintainEventsConnected\(sid\)/);
-  assert.match(source, /if \(sessionPropIdRef\.current === sid\) \{[\s\S]*?cancelEventStreamGrace\(\);[\s\S]*?return;/);
+  assert.match(
+    source,
+    /setInterval\(\(\) => void renewLease\(\), SESSION_LEASE_RENEW_INTERVAL_MS\)/,
+  );
+  assert.match(
+    source,
+    /result\.renewed === 0[\s\S]*?closeEvents\(\)[\s\S]*?maintainEventsConnected\(sid\)/,
+  );
+  assert.match(
+    source,
+    /if \(sessionPropIdRef\.current === sid\) \{[\s\S]*?cancelEventStreamGrace\(\);[\s\S]*?return;/,
+  );
   assert.match(source, /maintainEventsConnected\(sid\)/);
   assert.doesNotMatch(source, /void connectEvents\(/);
   assert.match(chatWindowSource, /sessionRunning\?: boolean/);
@@ -415,10 +505,16 @@ test("keeps one reducer-owned assistant partial and consumes Pi JSON deltas", ()
   assert.match(connectedSource, /dispatch\(\{ type: "end" \}\)/);
   assert.match(connectedSource, /event\.isStreaming === true/);
   assert.match(connectedSource, /agentRunningRef\.current = true/);
-  assert.match(streamSource, /msg\?\.role === "assistant"[\s\S]*dispatch\(\{ type: "snapshot", message: msg \}\)/);
+  assert.match(
+    streamSource,
+    /msg\?\.role === "assistant"[\s\S]*dispatch\(\{ type: "snapshot", message: msg \}\)/,
+  );
   assert.match(streamSource, /event\.assistantMessageEvent as ClientAssistantMessageEvent/);
   assert.match(streamSource, /dispatch\(\{ type: "delta", event: delta \}\)/);
-  assert.match(streamSource, /delta\.type !== "toolcall_start" && delta\.type !== "toolcall_delta"/);
+  assert.match(
+    streamSource,
+    /delta\.type !== "toolcall_start" && delta\.type !== "toolcall_delta"/,
+  );
   assert.doesNotMatch(streamSource, /case "message_delta"/);
   assert.match(messageEndSource, /const completed = event\.message as AgentMessage/);
   assert.match(messageEndSource, /normalizeToolCalls\(completed\)/);
@@ -463,15 +559,15 @@ test("reconnects active shell output to its streaming tool call", () => {
   assert.match(updateSource, /content,/);
   assert.match(endSource, /setActiveToolResults[\s\S]*next\.delete\(id\)/);
   assert.match(chatWindowSource, /const map = new Map\(activeToolResults\)/);
-  assert.match(chatWindowSource, /<MessageView message=\{streamState\.streamingMessage as AgentMessage\} toolResults=\{toolResultsMap\}/);
+  assert.match(
+    chatWindowSource,
+    /<MessageView message=\{streamState\.streamingMessage as AgentMessage\} toolResults=\{toolResultsMap\}/,
+  );
 });
 
 test("plays the enabled sound once for each extension dialog", () => {
   assert.match(chatWindowSource, /soundedExtensionDialogIdRef = useRef<string \| null>\(null\)/);
-  assert.match(
-    chatWindowSource,
-    /soundedExtensionDialogIdRef\.current === extensionDialog\.id/,
-  );
+  assert.match(chatWindowSource, /soundedExtensionDialogIdRef\.current === extensionDialog\.id/);
   assert.match(chatWindowSource, /soundedExtensionDialogIdRef\.current = extensionDialog\.id/);
   assert.match(chatWindowSource, /playDoneSoundRef\.current\(\)/);
 });
@@ -486,7 +582,10 @@ test("suppresses sounds and browser attention for the active subagent session", 
     appShellSource.indexOf("  const handleAutoName = useCallback"),
   );
 
-  assert.match(chatWindowSource, /completionNotificationsEnabled = session\?\.relation\?\.kind !== "subagent"/);
+  assert.match(
+    chatWindowSource,
+    /completionNotificationsEnabled = session\?\.relation\?\.kind !== "subagent"/,
+  );
   assert.match(chatWindowSource, /completionNotificationsEnabled && soundEnabledRef\.current/);
   assert.match(chatWindowSource, /!completionNotificationsEnabled[\s\S]*?!extensionDialog/);
   assert.match(completionSource, /selectedSession\?\.relation\?\.kind === "subagent"\) return/);
@@ -514,10 +613,16 @@ test("routes blocking extension requests through deduplicated browser attention 
   assert.match(chatWindowSource, /onAttentionNeeded, onSessionCreated/);
   assert.match(completionSource, /if \(!shouldShowBrowserNotification\(\)\) return/);
   assert.doesNotMatch(completionSource, /pushActive/);
-  assert.match(completionSource, /tag: targetSession \? `pi-session-complete:\$\{targetSession\.id\}`/);
+  assert.match(
+    completionSource,
+    /tag: targetSession \? `pi-session-complete:\$\{targetSession\.id\}`/,
+  );
   assert.doesNotMatch(completionSource, /document\.visibilityState === "visible"/);
   assert.match(attentionSource, /shouldShowBrowserNotification\(\)/);
-  assert.match(attentionSource, /claimExtensionAttentionNotification\(request, notifiedAttentionRequestIdsRef\.current\)/);
+  assert.match(
+    attentionSource,
+    /claimExtensionAttentionNotification\(request, notifiedAttentionRequestIdsRef\.current\)/,
+  );
   assert.match(attentionSource, /tag: `pi-extension-ui:\$\{request\.id\}`/);
   assert.match(appShellSource, /onAttentionNeeded=\{handleAttentionNeeded\}/);
 });
@@ -538,30 +643,66 @@ test("keeps live following cancellable when the user scrolls away from the tail"
 
   assert.match(source, /const liveFollowFrameRef = useRef<number \| null>\(null\)/);
   assert.match(source, /const previousScrollTopRef = useRef\(0\)/);
-  assert.match(source, /const wasAttached = isNearBottomRef\.current;[\s\S]*?const isAttached = getLiveFollowAttached\([\s\S]*?wasAttached,[\s\S]*?previousScrollTopRef\.current,[\s\S]*?scrollTop,[\s\S]*?clientHeight,[\s\S]*?scrollHeight/);
-  assert.match(scrollHandlerSource, /const isAgentRunning = agentRunningRef\.current;[\s\S]*?isAgentRunning\s*\? CHAT_SCROLL_REATTACH_TOLERANCE\s*:\s*CHAT_SCROLL_TAIL_TOLERANCE/);
+  assert.match(
+    source,
+    /const wasAttached = isNearBottomRef\.current;[\s\S]*?const isAttached = getLiveFollowAttached\([\s\S]*?wasAttached,[\s\S]*?previousScrollTopRef\.current,[\s\S]*?scrollTop,[\s\S]*?clientHeight,[\s\S]*?scrollHeight/,
+  );
+  assert.match(
+    scrollHandlerSource,
+    /const isAgentRunning = agentRunningRef\.current;[\s\S]*?isAgentRunning\s*\? CHAT_SCROLL_REATTACH_TOLERANCE\s*:\s*CHAT_SCROLL_TAIL_TOLERANCE/,
+  );
   assert.match(source, /previousScrollTopRef\.current = scrollTop/);
-  assert.match(scrollToBottomSource, /const container = scrollContainerRef\.current;\s*if \(!container\) return;/);
-  assert.match(scrollToBottomSource, /container\.scrollTo\(\{ top: container\.scrollHeight, behavior \}\);\s*previousScrollTopRef\.current = container\.scrollTop;/);
+  assert.match(
+    scrollToBottomSource,
+    /const container = scrollContainerRef\.current;\s*if \(!container\) return;/,
+  );
+  assert.match(
+    scrollToBottomSource,
+    /container\.scrollTo\(\{ top: container\.scrollHeight, behavior \}\);\s*previousScrollTopRef\.current = container\.scrollTop;/,
+  );
   assert.doesNotMatch(scrollToBottomSource, /scrollIntoView/);
   assert.match(streamUpdateSource, /liveFollowFrameRef\.current === null/);
-  assert.match(streamUpdateSource, /requestAnimationFrame\(\(\) => \{[\s\S]*?liveFollowFrameRef\.current = null;[\s\S]*?if \(isNearBottomRef\.current\) scrollToBottom\("auto"\)/);
-  assert.match(scrollHandlerSource, /!wasAttached && isAttached && isAgentRunning[\s\S]*?scrollToBottom\("auto"\)/);
+  assert.match(
+    streamUpdateSource,
+    /requestAnimationFrame\(\(\) => \{[\s\S]*?liveFollowFrameRef\.current = null;[\s\S]*?if \(isNearBottomRef\.current\) scrollToBottom\("auto"\)/,
+  );
+  assert.match(
+    scrollHandlerSource,
+    /!wasAttached && isAttached && isAgentRunning[\s\S]*?scrollToBottom\("auto"\)/,
+  );
   assert.match(scrollHandlerSource, /cancelAnimationFrame\(liveFollowFrameRef\.current\)/);
-  assert.match(source, /previousScrollTopRef\.current = container\.scrollTop;\s*container\.addEventListener\("scroll", handleScrollPositionChange/);
-  assert.doesNotMatch(source, /SCROLL_BOTTOM_THRESHOLD|completionScrollAllowedRef|ignoreProgrammaticScrollUntilRef/);
+  assert.match(
+    source,
+    /previousScrollTopRef\.current = container\.scrollTop;\s*container\.addEventListener\("scroll", handleScrollPositionChange/,
+  );
+  assert.doesNotMatch(
+    source,
+    /SCROLL_BOTTOM_THRESHOLD|completionScrollAllowedRef|ignoreProgrammaticScrollUntilRef/,
+  );
 });
 
 test("restores an in-page session viewport without the default tail jump", () => {
-  assert.match(source, /const initialScrollDoneRef = useRef\(Boolean\(opts\.deferInitialScroll\)\)/);
-  assert.match(source, /const scrollToMessage = useCallback\(\(element: HTMLElement, viewportOffset = 16\)/);
+  assert.match(
+    source,
+    /const initialScrollDoneRef = useRef\(Boolean\(opts\.deferInitialScroll\)\)/,
+  );
+  assert.match(
+    source,
+    /const scrollToMessage = useCallback\(\(element: HTMLElement, viewportOffset = 16\)/,
+  );
   assert.match(source, /container\.scrollTop\s+- viewportOffset/);
   assert.match(chatWindowSource, /deferInitialScroll: Boolean\(pendingScrollRestore\)/);
-  assert.match(chatWindowSource, /isScrollAtTail\(container\.scrollTop, container\.clientHeight, container\.scrollHeight\)/);
+  assert.match(
+    chatWindowSource,
+    /isScrollAtTail\(container\.scrollTop, container\.clientHeight, container\.scrollHeight\)/,
+  );
   assert.match(chatWindowSource, /findChatScrollAnchor\(/);
   assert.match(chatWindowSource, /while \(hasMore && before && !controller\.signal\.aborted\)/);
   assert.match(chatWindowSource, /context\.oldestEntryId === position\.oldestEntryId/);
-  assert.match(chatWindowSource, /if \(!context\) \{\s*scrollToBottom\("instant"\);\s*setPendingScrollRestore\(null\);/);
+  assert.match(
+    chatWindowSource,
+    /if \(!context\) \{\s*scrollToBottom\("instant"\);\s*setPendingScrollRestore\(null\);/,
+  );
   assert.match(chatWindowSource, /scrollToMessage\(element, position\.anchorOffset\)/);
   assert.match(chatWindowSource, /visibility: pendingScrollRestore \? "hidden" : undefined/);
 });
@@ -583,17 +724,29 @@ test("keeps a newly sent user message at the top while its response starts", () 
   assert.match(streamUpdateSource, /!pendingScrollToUserRef\.current && isNearBottomRef\.current/);
   assert.match(source, /const \[promptAnchorActive, setPromptAnchorActive\] = useState\(false\)/);
   assert.match(source, /pendingScrollToUserRef\.current = true;\s*setPromptAnchorActive\(true\)/);
-  assert.match(userScrollSource, /const targetTop = Math\.min\(Math\.max\(0, elAbsTop - 16\), maxScrollTop\)/);
+  assert.match(
+    userScrollSource,
+    /const targetTop = Math\.min\(Math\.max\(0, elAbsTop - 16\), maxScrollTop\)/,
+  );
   assert.match(userScrollSource, /cancelAnimationFrame\(liveFollowFrameRef\.current\)/);
   assert.match(userScrollSource, /isNearBottomRef\.current = true/);
   assert.match(userScrollSource, /previousScrollTopRef\.current = targetTop/);
   assert.match(userScrollSource, /container\.scrollTo\(\{ top: targetTop, behavior: "auto" \}\)/);
-  assert.match(scrollEffectSource, /pendingScrollToUserRef\.current = false;[\s\S]*?scrollUserMsgToTop\(\)/);
-  assert.match(chatWindowSource, /const contentEnd = spacer\.getBoundingClientRect\(\)\.top[\s\S]*?getPromptAnchorSpacerHeight\([\s\S]*?targetTop,[\s\S]*?contentEnd,[\s\S]*?container\.clientHeight/);
+  assert.match(
+    scrollEffectSource,
+    /pendingScrollToUserRef\.current = false;[\s\S]*?scrollUserMsgToTop\(\)/,
+  );
+  assert.match(
+    chatWindowSource,
+    /const contentEnd = spacer\.getBoundingClientRect\(\)\.top[\s\S]*?getPromptAnchorSpacerHeight\([\s\S]*?targetTop,[\s\S]*?contentEnd,[\s\S]*?container\.clientHeight/,
+  );
   assert.match(chatWindowSource, /<div ref=\{promptAnchorSpacerRef\} aria-hidden="true" \/>/);
   assert.match(chatWindowSource, /const promptAnchorAdjustmentDoneRef = useRef\(false\)/);
   assert.match(chatWindowSource, /promptAnchorAdjustmentDoneRef\.current = false/);
-  assert.match(chatWindowSource, /const isInitialMeasurement = !promptAnchorAdjustmentDoneRef\.current;[\s\S]*?promptAnchorAdjustmentDoneRef\.current = true;[\s\S]*?if \(needsInitialAdjustment\) scrollUserMsgToTop\(\)/);
+  assert.match(
+    chatWindowSource,
+    /const isInitialMeasurement = !promptAnchorAdjustmentDoneRef\.current;[\s\S]*?promptAnchorAdjustmentDoneRef\.current = true;[\s\S]*?if \(needsInitialAdjustment\) scrollUserMsgToTop\(\)/,
+  );
 });
 
 test("keeps prompt anchor measurement outside the React update cycle", () => {
@@ -606,10 +759,7 @@ test("keeps prompt anchor measurement outside the React update cycle", () => {
     anchorEffectStart,
   );
   assert.notEqual(syncEffectStart, -1);
-  const anchorLifecycleEffectSource = chatWindowSource.slice(
-    anchorEffectStart,
-    syncEffectStart,
-  );
+  const anchorLifecycleEffectSource = chatWindowSource.slice(anchorEffectStart, syncEffectStart);
   const anchorSyncEffectSource = chatWindowSource.slice(
     syncEffectStart,
     chatWindowSource.indexOf("const availableThinkingLevels"),
@@ -619,19 +769,40 @@ test("keeps prompt anchor measurement outside the React update cycle", () => {
   assert.doesNotMatch(anchorSyncEffectSource, /\bset[A-Z][A-Za-z0-9]*\s*\(/);
   assert.doesNotMatch(chatWindowSource, /setPromptAnchorSpacer|useState[^\n]*promptAnchorSpacer/);
   assert.doesNotMatch(anchorLifecycleEffectSource, /streamState\.streamingMessage/);
-  assert.match(anchorLifecycleEffectSource, /spacer\.style\.height = nextPromptAnchorSpacerHeight > 0/);
-  assert.match(anchorLifecycleEffectSource, /promptAnchorUpdateRef\.current = updatePromptAnchorSpacer/);
+  assert.match(
+    anchorLifecycleEffectSource,
+    /spacer\.style\.height = nextPromptAnchorSpacerHeight > 0/,
+  );
+  assert.match(
+    anchorLifecycleEffectSource,
+    /promptAnchorUpdateRef\.current = updatePromptAnchorSpacer/,
+  );
   assert.match(anchorLifecycleEffectSource, /new ResizeObserver\(schedulePromptAnchorMeasure\)/);
   assert.match(anchorLifecycleEffectSource, /observer\?\.observe\(messageContent\)/);
-  assert.match(anchorLifecycleEffectSource, /if \(disposed \|\| promptAnchorMeasureFrameRef\.current !== null\) return/);
-  assert.match(anchorLifecycleEffectSource, /promptAnchorMeasureFrameRef\.current = requestAnimationFrame\(\(\) => \{\s*promptAnchorMeasureFrameRef\.current = null;\s*updatePromptAnchorSpacer\(\)/);
-  assert.match(anchorLifecycleEffectSource, /disposed = true;[\s\S]*?promptAnchorUpdateRef\.current === updatePromptAnchorSpacer[\s\S]*?cancelAnimationFrame\(promptAnchorMeasureFrameRef\.current\)/);
-  assert.match(anchorSyncEffectSource, /promptAnchorUpdateRef\.current\?\.\(\);\s*\}, \[streamState\.streamingMessage\]\)/);
+  assert.match(
+    anchorLifecycleEffectSource,
+    /if \(disposed \|\| promptAnchorMeasureFrameRef\.current !== null\) return/,
+  );
+  assert.match(
+    anchorLifecycleEffectSource,
+    /promptAnchorMeasureFrameRef\.current = requestAnimationFrame\(\(\) => \{\s*promptAnchorMeasureFrameRef\.current = null;\s*updatePromptAnchorSpacer\(\)/,
+  );
+  assert.match(
+    anchorLifecycleEffectSource,
+    /disposed = true;[\s\S]*?promptAnchorUpdateRef\.current === updatePromptAnchorSpacer[\s\S]*?cancelAnimationFrame\(promptAnchorMeasureFrameRef\.current\)/,
+  );
+  assert.match(
+    anchorSyncEffectSource,
+    /promptAnchorUpdateRef\.current\?\.\(\);\s*\}, \[streamState\.streamingMessage\]\)/,
+  );
   assert.match(chatWindowSource, /<div ref=\{messageContentRef\}[^>]*style=\{\{/);
 });
 
 test("uses the prompt anchor as the only trailing message spacer", () => {
-  assert.match(chatWindowSource, /<div ref=\{promptAnchorSpacerRef\} aria-hidden="true" \/>[\s\S]*?<\/div>/);
+  assert.match(
+    chatWindowSource,
+    /<div ref=\{promptAnchorSpacerRef\} aria-hidden="true" \/>[\s\S]*?<\/div>/,
+  );
   assert.doesNotMatch(chatWindowSource, /bottomComposer(?:Ref|Height|ScrollFrameRef)/);
   assert.doesNotMatch(chatWindowSource, /new ResizeObserver\(updateBottomComposerHeight\)/);
 });
@@ -642,7 +813,10 @@ test("keeps a detached viewport in place when streaming completes", () => {
     source.indexOf("// Load model list"),
   );
 
-  assert.match(scrollEffectSource, /!agentRunningRef\.current && isNearBottomRef\.current[\s\S]*?scrollToBottom\("auto"\)/);
+  assert.match(
+    scrollEffectSource,
+    /!agentRunningRef\.current && isNearBottomRef\.current[\s\S]*?scrollToBottom\("auto"\)/,
+  );
   assert.doesNotMatch(scrollEffectSource, /\|\|/);
   assert.match(source, /addEventListener\("scroll", handleScrollPositionChange/);
 });

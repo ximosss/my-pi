@@ -42,16 +42,16 @@ pi-web
 
 端口和主机名以命令行参数为准，优先于对应的环境变量。`--no-open` 与 `PI_WEB_NO_OPEN=1` 中任意一个都会关闭自动打开浏览器。运行 `pi-web --help`（或 `-h`）可打印启动选项并以退出码 0 结束，不会启动服务；未知参数会报错并以退出码 1 结束。
 
-| 参数或环境变量 | 用途 | 默认值 |
-| --- | --- | --- |
-| `--help`、`-h` | 打印启动选项并退出 | — |
-| `--port <端口>`、`-p <端口>` 或 `PORT` | 服务端口 | `30141` |
-| `--hostname <主机>`、`-H <主机>` 或 `PI_WEB_HOSTNAME` | 监听主机名 | `127.0.0.1` |
-| `--no-open` 或 `PI_WEB_NO_OPEN=1` | 不自动打开浏览器 | 自动打开 |
-| `PI_WEB_VERSION_CHECK=1` | 启用 Pi Web 更新检查 | 默认关闭 |
-| `PI_WEB_SKIP_VERSION_CHECK=1` | 兼容旧配置：强制关闭更新检查 | 未设置 |
-| `PI_WEB_ALLOWED_HOSTS` | 额外允许的代理或自定义主机名，多个值用逗号分隔，必须精确匹配 | 未设置 |
-| `PI_WEB_PASSWORD` | 启用浏览器密码登录；API 客户端可使用用户名为 `pi` 的 Basic Auth | 不启用认证 |
+| 参数或环境变量                                        | 用途                                                            | 默认值      |
+| ----------------------------------------------------- | --------------------------------------------------------------- | ----------- |
+| `--help`、`-h`                                        | 打印启动选项并退出                                              | —           |
+| `--port <端口>`、`-p <端口>` 或 `PORT`                | 服务端口                                                        | `30141`     |
+| `--hostname <主机>`、`-H <主机>` 或 `PI_WEB_HOSTNAME` | 监听主机名                                                      | `127.0.0.1` |
+| `--no-open` 或 `PI_WEB_NO_OPEN=1`                     | 不自动打开浏览器                                                | 自动打开    |
+| `PI_WEB_VERSION_CHECK=1`                              | 启用 Pi Web 更新检查                                            | 默认关闭    |
+| `PI_WEB_SKIP_VERSION_CHECK=1`                         | 兼容旧配置：强制关闭更新检查                                    | 未设置      |
+| `PI_WEB_ALLOWED_HOSTS`                                | 额外允许的代理或自定义主机名，多个值用逗号分隔，必须精确匹配    | 未设置      |
+| `PI_WEB_PASSWORD`                                     | 启用浏览器密码登录；API 客户端可使用用户名为 `pi` 的 Basic Auth | 不启用认证  |
 
 例如：
 
@@ -75,6 +75,10 @@ PI_WEB_PASSWORD='足够长的随机密码' pi-web --hostname 0.0.0.0
 My pi 内置宿主级智能体工具调用审批守卫。工作区内的普通读取和编辑会静默执行；读取工作区外文件、访问凭据文件、破坏性 Shell 命令、提权、向外传输数据以及写入工作区外路径时，必须在浏览器中明确选择。你可以仅批准一次、在本会话中批准完全相同的操作，或拒绝。UI 不可用、超时或关闭时默认拒绝；破坏磁盘或递归删除根目录/家目录等灾难级命令会直接阻断，不能通过弹窗放行。
 
 审批只绑定到完全相同的工具调用，不会跨会话持久化。它可以降低误操作风险，但不等同于沙箱；获批命令仍拥有服务器当前用户的权限。
+
+### 可选 Sandbox
+
+Sandbox 默认关闭。打开项目的 `…` 菜单并选择 **Sandbox…** 可配置只读或工作区可写策略，并按需允许网络访问；单个会话也可以继承项目策略或设置更严格的覆盖策略。Linux 使用 Bubblewrap (`bwrap`)，macOS 使用系统 `/usr/bin/sandbox-exec`，启用后若后端不可用会按 fail-closed 拒绝执行。详细设计见 [ADR 0007](./docs/adr/0007-project-and-chat-sandbox.md)。
 
 ### HTTP 代理
 
@@ -110,21 +114,26 @@ npx @agegr/pi-web@latest
 ## 开发
 
 ```bash
-npm install
+npm run setup
 npm run dev
 ```
 
-开发服务器运行在 [http://127.0.0.1:30141](http://127.0.0.1:30141)。常用检查命令：
+开发服务器运行在 [http://127.0.0.1:30141](http://127.0.0.1:30141)（多 worktree 并行开发时可用 `PORT=30142 npm run dev`）。统一检查与测试入口：
 
 ```bash
-npm test
-node_modules/.bin/tsc --noEmit
-npm run lint
+npm run check         # 环境校验 + 格式检查 + ESLint + 类型检查 + 单元测试
+npm run format        # 使用 Prettier 格式化变更文件
+npm run lint          # ESLint
+npm run typecheck     # TypeScript 类型检查（tsc --noEmit）
+npm test              # 单元测试
+npm run test:e2e      # Playwright 浏览器回归测试
 ```
+
+按“一个分支对应一个 worktree”进行分支管理：`npm run wt:new -- <branch>`、`npm run wt:list`、`npm run wt:rm -- <branch>`、`npm run wt:doctor`。仓库同时提供 `Makefile` 快捷入口（`make setup`、`make dev`、`make check`、`make test`、`make help`）。
 
 日常开发时不要运行 `next build` 或 `npm run build`。它们会写入 `.next/`，可能干扰开发服务器；仅在发布流程中执行构建。
 
-贡献者文档：[国际化](./docs/i18n.md)和[发布流程](./docs/release.md)。
+项目知识库索引：[docs/README.md](./docs/README.md)（包含全部 ADR、[国际化](./docs/i18n.md)和[发布流程](./docs/release.md)）。
 
 ## 仓库结构
 
@@ -135,10 +144,13 @@ hooks/           客户端状态和交互 hooks
 lib/             会话、智能体、模型、文件、Git 和安全逻辑
 public/          静态资源和 PWA 文件
 bin/             npm CLI 入口及启动参数解析
-docs/            面向用户和贡献者的专题文档
+scripts/         安装初始化、格式化、开发/构建守卫与 worktree CLI
+.githooks/       版本化 Git Hooks（由 `npm run setup` 自动启用）
+e2e/             Playwright 回归与冒烟脚本
+docs/            项目知识库索引、ADR 与专题文档
 ```
 
-架构说明和详细文件地图见 [AGENTS.md](./AGENTS.md)。
+架构说明、统一命令与关键设计约定见 [AGENTS.md](./AGENTS.md)。
 
 ## 许可证
 

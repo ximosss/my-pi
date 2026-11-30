@@ -40,19 +40,19 @@ To update, stop the running process with `Ctrl+C` and run the same install comma
 
 For port and hostname, command-line options override the corresponding environment variables. Either `--no-open` or `PI_WEB_NO_OPEN=1` disables automatic browser opening. Run `pi-web --help` (or `-h`) to print startup options and exit without starting the server. Unknown options exit with an error.
 
-| Option or environment variable | Purpose | Default |
-| --- | --- | --- |
-| `--help`, `-h` | Print startup options and exit | — |
-| `--port <port>`, `-p <port>`, or `PORT` | Server port | `30141` |
-| `--hostname <host>`, `-H <host>`, or `PI_WEB_HOSTNAME` | Bind hostname | `127.0.0.1` |
-| `--no-open` or `PI_WEB_NO_OPEN=1` | Do not open a browser automatically | Browser opens |
-| `PI_WEB_VERSION_CHECK=1` | Enable Pi Web update checks | Disabled |
-| `PI_WEB_SKIP_VERSION_CHECK=1` | Legacy override that disables update checks | Unset |
-| `PI_WEB_ALLOWED_HOSTS` | Additional exact proxy or custom hostnames, comma-separated | Unset |
-| `PI_WEB_PASSWORD` | Enable browser password login; API clients may use Basic Auth with username `pi` | Authentication disabled |
-| `PI_WEB_LOCAL_FILE_ACTIONS=1` | Opt in to Finder/Explorer reveal on this same desktop computer; never enable on remote/forwarded servers. See [file artifacts](./docs/file-artifacts.md). | Disabled |
-| `PI_WEB_IDLE_TIMEOUT_MS` | Session idle timeout in milliseconds, up to `2147483647`; `0` disables idle shutdown; invalid or out-of-range values use the default | `600000` (10 min) |
-| `PI_WEB_SEARCH_MODE` | OpenAI Codex native web-search mode: `disabled`, `cached`, `indexed`, or `live` | `cached` |
+| Option or environment variable                         | Purpose                                                                                                                                                   | Default                 |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `--help`, `-h`                                         | Print startup options and exit                                                                                                                            | —                       |
+| `--port <port>`, `-p <port>`, or `PORT`                | Server port                                                                                                                                               | `30141`                 |
+| `--hostname <host>`, `-H <host>`, or `PI_WEB_HOSTNAME` | Bind hostname                                                                                                                                             | `127.0.0.1`             |
+| `--no-open` or `PI_WEB_NO_OPEN=1`                      | Do not open a browser automatically                                                                                                                       | Browser opens           |
+| `PI_WEB_VERSION_CHECK=1`                               | Enable Pi Web update checks                                                                                                                               | Disabled                |
+| `PI_WEB_SKIP_VERSION_CHECK=1`                          | Legacy override that disables update checks                                                                                                               | Unset                   |
+| `PI_WEB_ALLOWED_HOSTS`                                 | Additional exact proxy or custom hostnames, comma-separated                                                                                               | Unset                   |
+| `PI_WEB_PASSWORD`                                      | Enable browser password login; API clients may use Basic Auth with username `pi`                                                                          | Authentication disabled |
+| `PI_WEB_LOCAL_FILE_ACTIONS=1`                          | Opt in to Finder/Explorer reveal on this same desktop computer; never enable on remote/forwarded servers. See [file artifacts](./docs/file-artifacts.md). | Disabled                |
+| `PI_WEB_IDLE_TIMEOUT_MS`                               | Session idle timeout in milliseconds, up to `2147483647`; `0` disables idle shutdown; invalid or out-of-range values use the default                      | `600000` (10 min)       |
+| `PI_WEB_SEARCH_MODE`                                   | OpenAI Codex native web-search mode: `disabled`, `cached`, `indexed`, or `live`                                                                           | `cached`                |
 
 For example:
 
@@ -148,14 +148,15 @@ session eviction through the versioned global registry:
 
 ```js
 const liveness = globalThis[Symbol.for("@agegr/pi-web/session-liveness/v1")];
-const release = liveness?.version === 1
-  ? liveness.register({
-      name: "my-extension",
-      sessionId,
-      sessionFile: sessionFile || undefined,
-      isActive: () => detachedJobs.size > 0,
-    })
-  : () => {};
+const release =
+  liveness?.version === 1
+    ? liveness.register({
+        name: "my-extension",
+        sessionId,
+        sessionFile: sessionFile || undefined,
+        isActive: () => detachedJobs.size > 0,
+      })
+    : () => {};
 ```
 
 Register once per active extension session and call the returned idempotent
@@ -168,21 +169,26 @@ still take precedence.
 ## Development
 
 ```bash
-npm install
+npm run setup
 npm run dev
 ```
 
-The development server runs at [http://127.0.0.1:30141](http://127.0.0.1:30141). Run the common checks with:
+The development server runs at [http://127.0.0.1:30141](http://127.0.0.1:30141) (override with `PORT=30142 npm run dev` when running parallel worktrees). Run checks with the unified entry points:
 
 ```bash
-npm test
-node_modules/.bin/tsc --noEmit
-npm run lint
+npm run check         # env check + format:check + lint + typecheck + unit tests
+npm run format        # format changed files with Prettier
+npm run lint          # ESLint
+npm run typecheck     # TypeScript (tsc --noEmit)
+npm test              # unit tests
+npm run test:e2e      # Playwright browser regression suite
 ```
+
+For branch isolation (one branch per worktree), use `npm run wt:new -- <branch>`, `npm run wt:list`, `npm run wt:rm -- <branch>`, and `npm run wt:doctor`. Equivalent `Makefile` shortcuts (`make setup`, `make dev`, `make check`, `make test`) are also available.
 
 Do not run `next build` or `npm run build` during normal development. It writes to `.next/` and can interfere with the development server; leave builds for release work.
 
-Contributor guides: [Internationalization](./docs/i18n.md) and [Release process](./docs/release.md).
+Documentation index: [Knowledge Base](./docs/README.md) (including [ADRs](./docs/adr/), [Internationalization](./docs/i18n.md), and [Release process](./docs/release.md)).
 
 ## Repository Layout
 
@@ -193,10 +199,13 @@ hooks/           Client state and interaction hooks
 lib/             Session, agent, model, file, Git, and security logic
 public/          Static assets and PWA files
 bin/             npm CLI entrypoint and launch option parsing
-docs/            Focused user and contributor guides
+scripts/         Developer setup, format, dev/build guards, and worktree CLI
+.githooks/       Versioned Git hooks enabled by `npm run setup`
+e2e/             Playwright browser regression and smoke tests
+docs/            Knowledge base index, ADRs, and user/contributor guides
 ```
 
-See [AGENTS.md](./AGENTS.md) for the architecture notes and detailed file map.
+See [AGENTS.md](./AGENTS.md) for architecture notes, development conventions, and key design traps.
 
 ## License
 

@@ -1,0 +1,19 @@
+# Build & generated artifacts
+.next/
+out/
+build/
+coverage/
+test-results/
+*.tsbuildinfo
+next-env.d.ts
+
+# Dependencies & patches
+node_modules/
+package-lock.json
+patches/
+
+# Local private/runtime data
+.cache/
+.local/
+.my-pi/
+output/

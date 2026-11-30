@@ -7,10 +7,15 @@ test("terminal errors preserve server diagnostics and explain non-JSON responses
   const fetch = t.mock.method(globalThis, "fetch");
   for (const body of [null, "<html>Server error</html>", "null"]) {
     fetch.mock.mockImplementation(async () => new Response(body, { status: 500 }));
-    await assert.rejects(terminalRequest("/api/terminal"), /HTTP 500.*pi-web server log/);
+    await assert.rejects(terminalRequest("/api/terminal"), /HTTP 500.*My-Pi server log/);
   }
-  fetch.mock.mockImplementation(async () => Response.json({ error: "Native module missing; run npm rebuild node-pty" }, { status: 500 }));
-  await assert.rejects(terminalRequest("/api/terminal"), /Native module missing; run npm rebuild node-pty/);
+  fetch.mock.mockImplementation(async () =>
+    Response.json({ error: "Native module missing; run npm rebuild node-pty" }, { status: 500 }),
+  );
+  await assert.rejects(
+    terminalRequest("/api/terminal"),
+    /Native module missing; run npm rebuild node-pty/,
+  );
 });
 
 test("a delayed input request cannot be overtaken by typing or resize", async (t) => {
@@ -18,7 +23,10 @@ test("a delayed input request cannot be overtaken by typing or resize", async (t
   let finishFirst;
   t.mock.method(globalThis, "fetch", async (_url, options) => {
     received.push(JSON.parse(options.body));
-    if (received.length === 1) await new Promise((resolve) => { finishFirst = resolve; });
+    if (received.length === 1)
+      await new Promise((resolve) => {
+        finishFirst = resolve;
+      });
     return Response.json({ success: true });
   });
   const writer = createTerminalWriter("id", assert.fail);
@@ -57,7 +65,10 @@ test("typing during a slow request is batched into the next ordered write", asyn
   let release;
   t.mock.method(globalThis, "fetch", async (_url, options) => {
     received.push(JSON.parse(options.body).data);
-    if (received.length === 1) await new Promise((resolve) => { release = resolve; });
+    if (received.length === 1)
+      await new Promise((resolve) => {
+        release = resolve;
+      });
     return Response.json({ success: true });
   });
   const writer = createTerminalWriter("id", assert.fail);
@@ -73,7 +84,9 @@ test("typing during a slow request is batched into the next ordered write", asyn
 
 test("failed or stopped delivery discards queued input without retrying commands", async (t) => {
   const errors = [];
-  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ error: "gone" }, { status: 404 }));
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: "gone" }, { status: 404 }),
+  );
   const writer = createTerminalWriter("id", (error) => errors.push(error.message));
   writer.write("first");
   writer.write("second");

@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+set -eu
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+echo "[pre-push] Checking environment, types, and unit tests..."
+node scripts/check-env.mjs --no-hooks
+npm run typecheck
+npm test

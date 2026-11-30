@@ -1,0 +1,9 @@
+#!/usr/bin/env sh
+set -eu
+
+# Warn (non-blocking) if dependencies drifted after git pull / merge.
+repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+[ -n "$repo_root" ] || exit 0
+if [ -f "$repo_root/scripts/check-env.mjs" ]; then
+  node "$repo_root/scripts/check-env.mjs" --warn --no-hooks --quiet || true
+fi

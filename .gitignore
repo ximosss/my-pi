@@ -22,6 +22,7 @@
 /build
 
 # Local user-supplied Codex resources, manifests, backups and test artifacts.
+/.cache/
 /.local/
 /.my-pi/
 /output/

@@ -1,0 +1,27 @@
+#!/usr/bin/env sh
+set -eu
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+staged_files="$(git diff --cached --name-only --diff-filter=ACMR)"
+if [ -z "$staged_files" ]; then
+  exit 0
+fi
+
+# Block private/local runtime directories from ever being committed.
+blocked="$(printf '%s\n' "$staged_files" | grep -E '^(\.local/|\.my-pi/|\.cache/|output/|test-results/)' || true)"
+if [ -n "$blocked" ]; then
+  echo "[pre-commit] Refusing to commit local/private runtime files:" >&2
+  printf '%s\n' "$blocked" >&2
+  exit 1
+fi
+
+# Format check on staged files.
+node scripts/format.mjs --check --staged
+
+# ESLint check on staged JS/TS files.
+lint_files="$(printf '%s\n' "$staged_files" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs)$' || true)"
+if [ -n "$lint_files" ]; then
+  printf '%s\n' "$lint_files" | tr '\n' '\0' | xargs -0 ./node_modules/.bin/eslint --max-warnings=0
+fi
