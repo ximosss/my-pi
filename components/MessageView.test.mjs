@@ -32,7 +32,10 @@ function renderMessage(message, props = {}) {
 test("updates a reused message when its written files change", () => {
   const props = { message: { role: "assistant", content: [] } };
   assert.equal(MessageView.compare(props, props), true);
-  assert.equal(MessageView.compare(props, { ...props, writtenFiles: [{ path: "/tmp/result.txt" }] }), false);
+  assert.equal(
+    MessageView.compare(props, { ...props, writtenFiles: [{ path: "/tmp/result.txt" }] }),
+    false,
+  );
 });
 
 test("matches response model aliases and otherwise includes the provider", () => {
@@ -51,15 +54,20 @@ test("previews the first thinking line and reveals the full text with the saved 
   try {
     for (const expanded of [false, true]) {
       globalThis.window = { localStorage: { getItem: () => String(expanded) } };
-      const html = renderToStaticMarkup(React.createElement(
-        I18nProvider,
-        null,
-        React.createElement(ThinkingBlock, {
-          block: { type: "thinking", thinking: "**Independent reasoning**\n\nDetailed second line." },
-          blockIndex: 2,
-          duration: 3,
-        }),
-      ));
+      const html = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(ThinkingBlock, {
+            block: {
+              type: "thinking",
+              thinking: "**Independent reasoning**\n\nDetailed second line.",
+            },
+            blockIndex: 2,
+            duration: 3,
+          }),
+        ),
+      );
       assert.match(html, new RegExp(`aria-expanded="${expanded}"`));
       assert.equal((html.match(/>[^<]*Independent reasoning[^<]*</g) ?? []).length, 1);
       assert.equal(html.includes("Detailed second line."), expanded);
@@ -98,9 +106,17 @@ test("marks only the matched text block after splitting thinking and the final a
     const searchBlock = message.content[index];
     for (const content of [processBlocks, answerBlocks]) {
       const html = renderMessage({ ...message, content }, { searchBlock });
-      assert.equal((html.match(/data-search-target="true"/g) ?? []).length, content.includes(searchBlock) ? 1 : 0);
+      assert.equal(
+        (html.match(/data-search-target="true"/g) ?? []).length,
+        content.includes(searchBlock) ? 1 : 0,
+      );
       if (content.includes(searchBlock)) {
-        assert.match(html, new RegExp(`data-search-target="true">(?:(?!data-message-text)[\\s\\S])*${searchBlock.text}`));
+        assert.match(
+          html,
+          new RegExp(
+            `data-search-target="true">(?:(?!data-message-text)[\\s\\S])*${searchBlock.text}`,
+          ),
+        );
       }
     }
   }
@@ -114,12 +130,15 @@ test("keeps streamed tool input out of collapsed markup while counting it", () =
     input: {},
     rawInput: '{"path":"/tmp/file","content":"secret-stream-fragment',
   };
-  const html = renderMessage({
-    role: "assistant",
-    provider: "anthropic",
-    model: "claude-test",
-    content: [block],
-  }, { isStreaming: true });
+  const html = renderMessage(
+    {
+      role: "assistant",
+      provider: "anthropic",
+      model: "claude-test",
+      content: [block],
+    },
+    { isStreaming: true },
+  );
 
   assert.match(html, /write/);
   assert.match(html, /Generating parameters/);
@@ -137,12 +156,15 @@ test("renders a streamed content block after a temporary index gap", () => {
     status: "in_progress",
   };
 
-  const html = renderMessage({
-    role: "assistant",
-    provider: "openai-codex",
-    model: "gpt-test",
-    content: [...content],
-  }, { isStreaming: true });
+  const html = renderMessage(
+    {
+      role: "assistant",
+      provider: "openai-codex",
+      model: "gpt-test",
+      content: [...content],
+    },
+    { isStreaming: true },
+  );
 
   assert.match(html, /Searching the web/);
 });
@@ -152,25 +174,61 @@ test("renders a completed hosted image generation result", () => {
     role: "assistant",
     provider: "openai-codex",
     model: "gpt-test",
-    content: [{
-      type: "hostedToolCall",
-      id: "ig-1",
-      name: "image_generation",
-      status: "completed",
-      rawItem: {
-        type: "image_generation_call",
+    content: [
+      {
+        type: "hostedToolCall",
         id: "ig-1",
+        name: "image_generation",
         status: "completed",
-        revised_prompt: "A small orange robot",
-        result: "YWJj",
+        rawItem: {
+          type: "image_generation_call",
+          id: "ig-1",
+          status: "completed",
+          revised_prompt: "A small orange robot",
+          result: "YWJj",
+        },
       },
-    }],
+    ],
   });
 
   assert.match(html, /Generated image/);
   assert.match(html, /A small orange robot/);
   assert.match(html, /<img[^>]+src="data:image\/png;base64,YWJj"/);
   assert.match(html, /download="generated-ig-1.png"/);
+});
+
+test("renders image_generation tool results with an inline preview before expanding", () => {
+  const block = {
+    type: "toolCall",
+    toolCallId: "call-img-1",
+    toolName: "image_generation",
+    input: { prompt: "A pixel-art lighthouse at dusk" },
+  };
+  const result = {
+    role: "toolResult",
+    toolCallId: block.toolCallId,
+    content: [
+      { type: "text", text: "Generated 1 PNG image." },
+      { type: "image", data: "YWJj", mimeType: "image/png" },
+    ],
+  };
+
+  const html = renderMessage(
+    {
+      role: "assistant",
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+      content: [block],
+    },
+    {
+      toolResults: new Map([[block.toolCallId, result]]),
+    },
+  );
+
+  assert.match(html, /image_generation/);
+  assert.match(html, /A pixel-art lighthouse at dusk/);
+  assert.match(html, /<img[^>]+src="data:image\/png;base64,YWJj"/);
+  assert.match(html, /download="generated-call-img-1.png"/);
 });
 
 test("renders subagents as live summary cards with session controls", () => {
@@ -198,16 +256,19 @@ test("renders subagents as live summary cards with session controls", () => {
       createdAt: "2026-01-01T00:00:00.000Z",
     },
   };
-  const html = renderMessage({
-    role: "assistant",
-    provider: "anthropic",
-    model: "claude-test",
-    content: [block],
-  }, {
-    toolResults: new Map([[block.toolCallId, result]]),
-    onOpenSession() {},
-    onSubagentAction() {},
-  });
+  const html = renderMessage(
+    {
+      role: "assistant",
+      provider: "anthropic",
+      model: "claude-test",
+      content: [block],
+    },
+    {
+      toolResults: new Map([[block.toolCallId, result]]),
+      onOpenSession() {},
+      onSubagentAction() {},
+    },
+  );
 
   assert.match(html, /border:1px solid rgba\(34,197,94,0\.25\)/);
   assert.match(html, />Agent</);
@@ -219,27 +280,42 @@ test("renders subagents as live summary cards with session controls", () => {
   assert.match(html, />Resume</);
   assert.match(html, />Copy</);
 
-  const noResultHtml = renderMessage({
-    role: "assistant",
-    provider: "anthropic",
-    model: "claude-test",
-    content: [block],
-  }, {
-    toolResults: new Map([[block.toolCallId, { ...result, content: [{ type: "text", text: "" }], details: { ...result.details, status: "aborted" } }]]),
-    onSubagentAction() {},
-  });
+  const noResultHtml = renderMessage(
+    {
+      role: "assistant",
+      provider: "anthropic",
+      model: "claude-test",
+      content: [block],
+    },
+    {
+      toolResults: new Map([
+        [
+          block.toolCallId,
+          {
+            ...result,
+            content: [{ type: "text", text: "" }],
+            details: { ...result.details, status: "aborted" },
+          },
+        ],
+      ]),
+      onSubagentAction() {},
+    },
+  );
   assert.match(noResultHtml, />Resume</);
   assert.doesNotMatch(noResultHtml, />Copy</);
 
-  const ordinaryHtml = renderMessage({
-    role: "assistant",
-    provider: "anthropic",
-    model: "claude-test",
-    content: [{ ...block, toolCallId: "call-extension-1", toolName: "extension_tool" }],
-  }, {
-    toolResults: new Map(),
-    onOpenSession() {},
-  });
+  const ordinaryHtml = renderMessage(
+    {
+      role: "assistant",
+      provider: "anthropic",
+      model: "claude-test",
+      content: [{ ...block, toolCallId: "call-extension-1", toolName: "extension_tool" }],
+    },
+    {
+      toolResults: new Map(),
+      onOpenSession() {},
+    },
+  );
   assert.doesNotMatch(ordinaryHtml, /Open sub-agent session/);
 });
 
@@ -281,12 +357,15 @@ test("renders partial assistant content before the provider error", () => {
 });
 
 test("marks persisted assistant messages with their source entry", () => {
-  const html = renderMessage({
-    role: "assistant",
-    provider: "openai",
-    model: "gpt-test",
-    content: [{ type: "text", text: "Select this response" }],
-  }, { entryId: "assistant-entry" });
+  const html = renderMessage(
+    {
+      role: "assistant",
+      provider: "openai",
+      model: "gpt-test",
+      content: [{ type: "text", text: "Select this response" }],
+    },
+    { entryId: "assistant-entry" },
+  );
 
   assert.match(html, /data-message-role="assistant"/);
   assert.match(html, /data-entry-id="assistant-entry"/);
@@ -319,15 +398,15 @@ test("keeps attached images when restoring a compact command for editing", () =>
     type: "image",
     source: { type: "base64", media_type: "image/png", data: "QUJDRA==" },
   };
-  const restored = replaceUserMessageText({
-    role: "user",
-    content: [{ type: "text", text: COMPLETE_SKILL_EXPANSION }, image],
-  }, "/skill:review src/main.ts");
+  const restored = replaceUserMessageText(
+    {
+      role: "user",
+      content: [{ type: "text", text: COMPLETE_SKILL_EXPANSION }, image],
+    },
+    "/skill:review src/main.ts",
+  );
 
-  assert.deepEqual(restored.content, [
-    { type: "text", text: "/skill:review src/main.ts" },
-    image,
-  ]);
+  assert.deepEqual(restored.content, [{ type: "text", text: "/skill:review src/main.ts" }, image]);
 });
 
 test("renders user-message images as buttons that open a larger preview", () => {

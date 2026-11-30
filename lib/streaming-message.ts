@@ -1,10 +1,6 @@
 import type { ClientAssistantMessageEvent } from "./agent-event-wire";
 import { normalizeStreamingToolCalls } from "./normalize";
-import type {
-  AgentMessage,
-  AssistantContentBlock,
-  AssistantMessage,
-} from "./types";
+import type { AgentMessage, AssistantContentBlock, AssistantMessage } from "./types";
 
 export type { ClientAssistantMessageEvent } from "./agent-event-wire";
 
@@ -43,63 +39,37 @@ function updateContentBlock(
   };
 }
 
-function applyDelta(
-  state: StreamingState,
-  event: ClientAssistantMessageEvent,
-): StreamingState {
+function applyDelta(state: StreamingState, event: ClientAssistantMessageEvent): StreamingState {
   switch (event.type) {
     case "text_start":
-      return updateContentBlock(state, event.contentIndex, (current) => (
-        current?.type === "text" ? current : { type: "text", text: "" }
-      ));
+      return updateContentBlock(state, event.contentIndex, (current) =>
+        current?.type === "text" ? current : { type: "text", text: "" },
+      );
     case "text_delta":
-      return updateContentBlock(state, event.contentIndex, (current) => (
-        current?.type === "text"
-          ? { ...current, text: current.text + event.delta }
-          : null
-      ));
+      return updateContentBlock(state, event.contentIndex, (current) =>
+        current?.type === "text" ? { ...current, text: current.text + event.delta } : null,
+      );
     case "text_end":
       return updateContentBlock(state, event.contentIndex, (current) => ({
         ...(current?.type === "text" ? current : {}),
         type: "text",
         text: event.content,
-        ...(event.annotations === undefined ? {} : { annotations: event.annotations }),
       }));
     case "thinking_start":
-      return updateContentBlock(state, event.contentIndex, (current) => (
-        current?.type === "thinking" ? current : { type: "thinking", thinking: "" }
-      ));
+      return updateContentBlock(state, event.contentIndex, (current) =>
+        current?.type === "thinking" ? current : { type: "thinking", thinking: "" },
+      );
     case "thinking_delta":
-      return updateContentBlock(state, event.contentIndex, (current) => (
+      return updateContentBlock(state, event.contentIndex, (current) =>
         current?.type === "thinking"
           ? { ...current, thinking: current.thinking + event.delta }
-          : null
-      ));
+          : null,
+      );
     case "thinking_end":
       return updateContentBlock(state, event.contentIndex, (current) => ({
         ...(current?.type === "thinking" ? current : {}),
         type: "thinking",
         thinking: event.content,
-      }));
-    case "hostedtool_start":
-      return updateContentBlock(state, event.contentIndex, (current) => (
-        current?.type === "hostedToolCall"
-          ? current
-          : {
-              type: "hostedToolCall",
-              id: "",
-              name: event.hostedToolName ?? "web_search",
-              status: "in_progress",
-            }
-      ));
-    case "hostedtool_end":
-      return updateContentBlock(state, event.contentIndex, () => ({
-        type: "hostedToolCall",
-        id: event.hostedToolCall.id,
-        name: event.hostedToolCall.name,
-        status: event.hostedToolCall.status,
-        action: event.hostedToolCall.action,
-        rawItem: event.hostedToolCall.rawItem,
       }));
     case "toolcall_start":
       return updateContentBlock(state, event.contentIndex, (current) => {
@@ -121,16 +91,16 @@ function applyDelta(
         };
       });
     case "toolcall_delta":
-      return updateContentBlock(state, event.contentIndex, (current) => (
+      return updateContentBlock(state, event.contentIndex, (current) =>
         current?.type === "toolCall"
           ? {
-            ...current,
-            toolCallId: event.id || current.toolCallId,
-            toolName: event.toolName || current.toolName,
-            rawInput: (current.rawInput ?? "") + event.delta,
-          }
-          : null
-      ));
+              ...current,
+              toolCallId: event.id || current.toolCallId,
+              toolName: event.toolName || current.toolName,
+              rawInput: (current.rawInput ?? "") + event.delta,
+            }
+          : null,
+      );
     case "toolcall_end":
       return updateContentBlock(state, event.contentIndex, () => ({
         type: "toolCall",
@@ -143,10 +113,7 @@ function applyDelta(
   }
 }
 
-export function streamReducer(
-  state: StreamingState,
-  action: StreamAction,
-): StreamingState {
+export function streamReducer(state: StreamingState, action: StreamAction): StreamingState {
   switch (action.type) {
     case "start":
       return { isStreaming: true, streamingMessage: null };

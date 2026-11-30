@@ -26,11 +26,10 @@
     "public",
     "skills",
     "next.config.ts",
-    "patches",
     "package.json"
   ],
   "scripts": {
-    "postinstall": "patch-package && node bin/sync-patched-pi-ai.mjs && node bin/sync-secure-transitives.mjs && node bin/prepare-terminal.js",
+    "postinstall": "node bin/sync-secure-transitives.mjs && node bin/prepare-terminal.js",
     "setup": "node scripts/setup.mjs",
     "dev": "node scripts/dev.mjs",
     "dev:lan": "node scripts/dev.mjs --lan",
@@ -66,7 +65,6 @@
     "js-yaml": "^5.2.3",
     "next": "16.4.6",
     "node-pty": "1.2.0-beta.15",
-    "patch-package": "^8.0.1",
     "proper-lockfile": "4.1.2",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
