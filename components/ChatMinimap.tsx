@@ -3,12 +3,20 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, useMemo, type RefObject } from "react";
 import ReactMarkdown, { type Options as ReactMarkdownOptions } from "react-markdown";
 import rehypeKatex from "rehype-katex";
+import { markdownPreviewRemarkPlugins, normalizeDisplayMath } from "@/lib/markdown";
+import { isScrollAtTail } from "@/lib/chat-lazy-load";
 import {
-  markdownPreviewRemarkPlugins,
-  normalizeDisplayMath,
-} from "@/lib/markdown";
-import { findFinalAssistantIndex, isMessageGroupAnchor, splitFinalAssistantBlocks } from "@/lib/message-display";
-import type { AgentMessage, AssistantMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
+  findFinalAssistantIndex,
+  isMessageGroupAnchor,
+  splitFinalAssistantBlocks,
+} from "@/lib/message-display";
+import type {
+  AgentMessage,
+  AssistantMessage,
+  CustomMessage,
+  TextContent,
+  UserMessage,
+} from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
 import styles from "./ChatMinimap.module.css";
 
@@ -88,9 +96,9 @@ interface PreviewAstNode {
 function remarkPreviewOutline() {
   return (tree: { children?: PreviewAstNode[] }) => {
     if (!Array.isArray(tree.children)) return;
-    const headings = tree.children.filter((node) => (
-      node.type === "heading" && typeof node.depth === "number" && node.depth <= 3
-    ));
+    const headings = tree.children.filter(
+      (node) => node.type === "heading" && typeof node.depth === "number" && node.depth <= 3,
+    );
     if (headings.length > 0) {
       headings.forEach((node, headingIndex) => {
         node.data = {
@@ -104,16 +112,16 @@ function remarkPreviewOutline() {
       tree.children = headings;
       return;
     }
-    const firstParagraph = tree.children.find((node) => node.type === "paragraph")
-      ?? tree.children.find((node) => node.type === "list")?.children?.[0]?.children?.find((node) => node.type === "paragraph");
+    const firstParagraph =
+      tree.children.find((node) => node.type === "paragraph") ??
+      tree.children
+        .find((node) => node.type === "list")
+        ?.children?.[0]?.children?.find((node) => node.type === "paragraph");
     tree.children = firstParagraph ? [firstParagraph] : [];
   };
 }
 
-const previewRemarkPlugins = [
-  ...(markdownPreviewRemarkPlugins ?? []),
-  remarkPreviewOutline,
-];
+const previewRemarkPlugins = [...(markdownPreviewRemarkPlugins ?? []), remarkPreviewOutline];
 const previewRehypePlugins: ReactMarkdownOptions["rehypePlugins"] = [
   [rehypeKatex, { throwOnError: false, strict: false }],
 ];
@@ -143,18 +151,38 @@ export const AssistantOutline = memo(function AssistantOutline({
         remarkPlugins={previewRemarkPlugins}
         rehypePlugins={previewRehypePlugins}
         components={{
-          h1: ({ children, node }) => <PreviewHeading level={1} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h2: ({ children, node }) => <PreviewHeading level={2} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h3: ({ children, node }) => <PreviewHeading level={3} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
+          h1: ({ children, node }) => (
+            <PreviewHeading
+              level={1}
+              headingIndex={getPreviewHeadingIndex(node)}
+              onClick={onHeadingClick}
+            >
+              {children}
+            </PreviewHeading>
+          ),
+          h2: ({ children, node }) => (
+            <PreviewHeading
+              level={2}
+              headingIndex={getPreviewHeadingIndex(node)}
+              onClick={onHeadingClick}
+            >
+              {children}
+            </PreviewHeading>
+          ),
+          h3: ({ children, node }) => (
+            <PreviewHeading
+              level={3}
+              headingIndex={getPreviewHeadingIndex(node)}
+              onClick={onHeadingClick}
+            >
+              {children}
+            </PreviewHeading>
+          ),
           h4: () => null,
           h5: () => null,
           h6: () => null,
           p: ({ children }) => (
-            <button
-              type="button"
-              className={styles.paragraph}
-              onClick={onAnswerClick}
-            >
+            <button type="button" className={styles.paragraph} onClick={onAnswerClick}>
               {children}
             </button>
           ),
@@ -174,13 +202,24 @@ export const AssistantOutline = memo(function AssistantOutline({
   );
 });
 
-export function ChatMinimap({ messages, entryIds, scrollContainer, messageRefs, onRevealHistory, onLoadEarlier }: Props) {
+export function ChatMinimap({
+  messages,
+  entryIds,
+  scrollContainer,
+  messageRefs,
+  onRevealHistory,
+  onLoadEarlier,
+}: Props) {
   const { t } = useI18n();
   const railRef = useRef<HTMLDivElement>(null);
   const markersRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pending = useRef<{ message: AgentMessage; heading?: number; fallback: AgentMessage } | null>(null);
+  const pending = useRef<{
+    message: AgentMessage;
+    heading?: number;
+    fallback: AgentMessage;
+  } | null>(null);
   const [active, setActive] = useState<number>();
   const [overflowing, setOverflowing] = useState(false);
   const [preview, setPreview] = useState<{ message: AgentMessage; top: number }>();
@@ -215,6 +254,14 @@ export function ChatMinimap({ messages, entryIds, scrollContainer, messageRefs, 
     let positions: { index: number; top: number }[] = [];
 
     const updateActive = () => {
+      if (
+        positions.length > 0 &&
+        scroll.scrollHeight - scroll.clientHeight > 20 &&
+        isScrollAtTail(scroll.scrollTop, scroll.clientHeight, scroll.scrollHeight)
+      ) {
+        setActive(positions[positions.length - 1]?.index);
+        return;
+      }
       const focus = scroll.scrollTop + scroll.clientHeight * 0.3 + 1;
       const previous = positions.findLast((position) => position.top <= focus);
       setActive((previous ?? positions[0])?.index);
@@ -247,10 +294,17 @@ export function ChatMinimap({ messages, entryIds, scrollContainer, messageRefs, 
     const element = messageRefs.current[messages.indexOf(message)];
     const anchor = messageRefs.current[messages.indexOf(fallback)];
     if (!element && !anchor) return false;
-    const target = (heading === undefined ? null : element?.querySelectorAll("[data-message-text] .markdown-body > :is(h1, h2, h3)").item(heading))
-      ?? element ?? anchor;
+    const target =
+      (heading === undefined
+        ? null
+        : element
+            ?.querySelectorAll("[data-message-text] .markdown-body > :is(h1, h2, h3)")
+            .item(heading)) ??
+      element ??
+      anchor;
     if (!target) return false;
-    const top = target.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+    const top =
+      target.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
     scroll.scrollTo({ top: top - scroll.clientHeight * 0.3, behavior: "instant" });
     return true;
   };
@@ -283,9 +337,12 @@ export function ChatMinimap({ messages, entryIds, scrollContainer, messageRefs, 
     }
   }, [active, overflowing, preview, turns]);
 
-  useEffect(() => () => {
-    if (hideTimer.current) clearTimeout(hideTimer.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+    },
+    [],
+  );
 
   const cancelHide = () => {
     if (hideTimer.current) clearTimeout(hideTimer.current);
@@ -318,7 +375,9 @@ export function ChatMinimap({ messages, entryIds, scrollContainer, messageRefs, 
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !selected) return;
         event.stopPropagation();
-        markersRef.current?.querySelector<HTMLButtonElement>(`[data-message-index="${selected.index}"]`)?.focus();
+        markersRef.current
+          ?.querySelector<HTMLButtonElement>(`[data-message-index="${selected.index}"]`)
+          ?.focus();
         setPreview(undefined);
       }}
     >
@@ -340,7 +399,15 @@ export function ChatMinimap({ messages, entryIds, scrollContainer, messageRefs, 
             }
           }}
         >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            aria-hidden="true"
+          >
             <path d="M4 8l4-4 4 4M4 12l4-4 4 4" />
           </svg>
         </button>

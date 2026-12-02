@@ -735,12 +735,6 @@
   min-width: 0;
 }
 
-.connections-title-line {
-  display: flex;
-  align-items: baseline;
-  gap: 9px;
-}
-
 .connections-detail-subtitle {
   display: block;
   margin-top: 3px;

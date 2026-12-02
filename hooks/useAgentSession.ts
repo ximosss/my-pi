@@ -431,6 +431,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [compactResult, setCompactResult] = useState<CompactResultInfo | null>(null);
   const [agentPhase, setAgentPhase] = useState<AgentPhase>(null);
   const [promptAnchorActive, setPromptAnchorActive] = useState(false);
+  const promptAnchorIdRef = useRef(0);
   const [slashCommands, setSlashCommands] = useState<SlashCommandInfo[]>([]);
   const [slashCommandsLoading, setSlashCommandsLoading] = useState(false);
   const [noticeState, dispatchNotice] = useReducer(noticeReducer, { visible: [], pending: [] });
@@ -1708,6 +1709,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       dispatch({ type: "start" });
       pendingScrollToUserRef.current = true;
       setPromptAnchorActive(true);
+      promptAnchorIdRef.current += 1;
 
       const piImages = images?.map((img) => ({
         type: "image" as const,
@@ -1769,6 +1771,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           return;
         }
         rpcPromptPendingRef.current = false;
+        setPromptAnchorActive(false);
         setMessages((prev) => {
           const optimisticIndex = prev.lastIndexOf(userMsg);
           return optimisticIndex === -1
@@ -1915,6 +1918,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const handleLeafChange = useCallback(
     async (leafId: string | null) => {
       if (bashRunningRef.current) return;
+      setPromptAnchorActive(false);
       setActiveLeafId(leafId);
       const sid = sessionIdRef.current;
       if (!sid) return;
@@ -2760,10 +2764,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     };
   }, [messages.length, loading, handleScrollPositionChange]);
 
-  useEffect(() => {
-    if (!agentRunning) setPromptAnchorActive(false);
-  }, [agentRunning]);
-
   useLayoutEffect(() => {
     if (messages.length > 0) {
       if (pendingScrollToUserRef.current) {
@@ -2909,6 +2909,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     agentPhase,
     isNew,
     promptAnchorActive,
+    promptAnchorIdRef,
+    isNearBottomRef,
     // Refs
     sessionIdRef,
     scrollContainerRef,

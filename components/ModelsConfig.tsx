@@ -2021,7 +2021,11 @@ function OAuthDetail({ provider, onRefresh }: { provider: OAuthProvider; onRefre
             </ConfigButton>
           ) : (
             <>
-              <ConfigButton variant="primary" size="small" onClick={handleLogin}>
+              <ConfigButton
+                variant={provider.loggedIn ? "secondary" : "primary"}
+                size="small"
+                onClick={handleLogin}
+              >
                 {provider.loggedIn ? t("i18n.relogin") : t("i18n.login")}
               </ConfigButton>
               {provider.loggedIn && (

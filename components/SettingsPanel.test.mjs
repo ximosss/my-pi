@@ -22,12 +22,14 @@ test("selects SSH config hosts and keeps transport details secondary", () => {
   assert.match(connectionsSource, /connections-host-option/);
   assert.match(
     connectionsSource,
-    /<ConfigCollapsible label=\{t\("connections\.advanced"\)\} open=\{advancedOpen\} onOpenChange=\{setAdvancedOpen\}>/,
+    /<ConfigCollapsible\s+label=\{t\("connections\.advanced"\)\}\s+open=\{advancedOpen\}\s+onOpenChange=\{setAdvancedOpen\}\s*>/,
   );
   assert.match(connectionsSource, /<ConfigSaveBar[\s\S]*?visible=\{Boolean\(editDirty\)\}/);
   assert.match(connectionsSource, /fetchConnections\(false\)/);
   assert.doesNotMatch(connectionsSource, /connections\.open/);
   assert.doesNotMatch(connectionsSource, /Open remote My pi/);
+  assert.doesNotMatch(connectionsSource, /connections-title-line/);
+  assert.match(connectionsSource, /<ConfigDetailActions>[\s\S]*?\{t\("connections\.remove"\)\}/);
 });
 
 test("fills and centers the Connections layout without horizontal detail scrolling", () => {

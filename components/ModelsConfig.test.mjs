@@ -17,7 +17,10 @@ const source = await readFile(new URL("./ModelsConfig.tsx", import.meta.url), "u
 const cssSource = await readFile(new URL("../app/settings.css", import.meta.url), "utf8");
 
 test("uses shared sidebar sizing for providers and matching indented model rows", () => {
-  const sidebar = source.slice(source.indexOf("<ConfigSidebar>"), source.indexOf("</ConfigSidebar>"));
+  const sidebar = source.slice(
+    source.indexOf("<ConfigSidebar>"),
+    source.indexOf("</ConfigSidebar>"),
+  );
 
   assert.match(sidebar, /<ConfigSidebarItem[\s\S]*?active=\{isSelected\}/);
   assert.match(sidebar, /<ConfigSidebarItem[\s\S]*?active=\{isProviderSelected\}/);
@@ -73,10 +76,13 @@ test("editing a header preserves row order and stable identities", () => {
   ];
   const updated = updateHeaderRow(rows, 10, { name: "X-First-Edited" });
 
-  assert.deepEqual(updated.map(({ id, name }) => ({ id, name })), [
-    { id: 10, name: "X-First-Edited" },
-    { id: 11, name: "X-Second" },
-  ]);
+  assert.deepEqual(
+    updated.map(({ id, name }) => ({ id, name })),
+    [
+      { id: 10, name: "X-First-Edited" },
+      { id: 11, name: "X-Second" },
+    ],
+  );
   assert.deepEqual(serializeHeaderRows(updated), {
     "X-First-Edited": "one",
     "X-Second": "two",
@@ -90,10 +96,10 @@ test("blank header drafts are omitted until they have a name", () => {
   ];
 
   assert.deepEqual(serializeHeaderRows(rows), { "X-Existing": "kept" });
-  assert.deepEqual(
-    serializeHeaderRows(updateHeaderRow(rows, 2, { name: "X-Draft" })),
-    { "X-Existing": "kept", "X-Draft": "draft value" },
-  );
+  assert.deepEqual(serializeHeaderRows(updateHeaderRow(rows, 2, { name: "X-Draft" })), {
+    "X-Existing": "kept",
+    "X-Draft": "draft value",
+  });
 });
 
 test("model cost drafts default blank prices to zero unless all are blank", () => {
@@ -115,12 +121,15 @@ test("model cost drafts default blank prices to zero unless all are blank", () =
     cacheRead: 0.125,
     cacheWrite: 0,
   });
-  assert.deepEqual(parseCompleteModelCost({ input: "1.25", output: "", cacheRead: "", cacheWrite: "" }), {
-    input: 1.25,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-  });
+  assert.deepEqual(
+    parseCompleteModelCost({ input: "1.25", output: "", cacheRead: "", cacheWrite: "" }),
+    {
+      input: 1.25,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+    },
+  );
   assert.equal(parseCompleteModelCost(modelCostToDraft()), undefined);
   assert.equal(parseCompleteModelCost({ ...complete, output: "not-a-price" }), undefined);
   assert.equal(parseCompleteModelCost({ ...complete, output: "-1" }), undefined);
@@ -165,10 +174,7 @@ test("per-model settings use one primary divider before advanced settings", () =
     source.indexOf("// ── OAuth detail"),
   );
 
-  assert.equal(
-    (modelDetail.match(/borderTop: "1px solid var\(--border\)"/g) ?? []).length,
-    1,
-  );
+  assert.equal((modelDetail.match(/borderTop: "1px solid var\(--border\)"/g) ?? []).length, 1);
   assert.doesNotMatch(modelDetail, /borderBottom: "1px solid var\(--border\)"/);
 });
 
@@ -185,4 +191,16 @@ test("thinking level overrides keep explicit default, disabled, and custom contr
   assert.match(editor, /state === "omit"/);
   assert.match(editor, /state === "null"/);
   assert.match(editor, /state === "string"/);
+});
+
+test("styles Re-login as a secondary action when already connected", () => {
+  const oauthDetail = source.slice(
+    source.indexOf("// ── OAuth detail"),
+    source.indexOf("// ── API Key detail"),
+  );
+
+  assert.match(
+    oauthDetail,
+    /<ConfigButton\s+variant=\{provider\.loggedIn \? "secondary" : "primary"\}\s+size="small"\s+onClick=\{handleLogin\}\s*>/,
+  );
 });

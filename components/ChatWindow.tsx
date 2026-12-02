@@ -444,6 +444,8 @@ export function ChatWindow({
     scrollContainerRef,
     lastUserMsgRef,
     promptAnchorActive,
+    promptAnchorIdRef,
+    isNearBottomRef,
     handleSend,
     handleAbort,
     handleFork,
@@ -1164,13 +1166,22 @@ export function ChatWindow({
   const promptAnchorMeasureFrameRef = useRef<number | null>(null);
   const promptAnchorAdjustmentDoneRef = useRef(false);
   const promptAnchorUpdateRef = useRef<(() => void) | null>(null);
+  const lastPromptAnchorIdRef = useRef(0);
+  let lastUserEntryKey: string | number | null = null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === "user") {
+      lastUserEntryKey = entryIds[i] ?? i;
+      break;
+    }
+  }
 
   useLayoutEffect(() => {
     const spacer = promptAnchorSpacerRef.current;
-    if (!agentRunning || !promptAnchorActive) {
+    if (!promptAnchorActive) {
       promptAnchorUpdateRef.current = null;
       promptAnchorSpacerHeightRef.current = 0;
       promptAnchorAdjustmentDoneRef.current = false;
+      lastPromptAnchorIdRef.current = 0;
       if (spacer) spacer.style.height = "";
       return;
     }
@@ -1179,6 +1190,11 @@ export function ChatWindow({
     const messageContent = messageContentRef.current;
     const userMessage = lastUserMsgRef.current;
     if (!container || !messageContent || !userMessage || !spacer) return;
+
+    if (lastPromptAnchorIdRef.current !== promptAnchorIdRef.current) {
+      lastPromptAnchorIdRef.current = promptAnchorIdRef.current;
+      promptAnchorAdjustmentDoneRef.current = false;
+    }
 
     let disposed = false;
     const updatePromptAnchorSpacer = () => {
@@ -1207,10 +1223,16 @@ export function ChatWindow({
       if (isInitialMeasurement) promptAnchorAdjustmentDoneRef.current = true;
       if (nextPromptAnchorSpacerHeight === promptAnchorSpacerHeightRef.current) return;
 
+      const previousHeight = promptAnchorSpacerHeightRef.current;
       promptAnchorSpacerHeightRef.current = nextPromptAnchorSpacerHeight;
       spacer.style.height =
         nextPromptAnchorSpacerHeight > 0 ? `${nextPromptAnchorSpacerHeight}px` : "";
-      if (needsInitialAdjustment) scrollUserMsgToTop();
+      if (
+        needsInitialAdjustment ||
+        (nextPromptAnchorSpacerHeight > previousHeight && isNearBottomRef.current)
+      ) {
+        scrollUserMsgToTop();
+      }
     };
 
     promptAnchorUpdateRef.current = updatePromptAnchorSpacer;
@@ -1243,9 +1265,12 @@ export function ChatWindow({
     };
   }, [
     agentRunning,
+    isNearBottomRef,
+    lastUserEntryKey,
     lastUserMsgRef,
     messages.length,
     promptAnchorActive,
+    promptAnchorIdRef,
     scrollContainerRef,
     scrollUserMsgToTop,
   ]);

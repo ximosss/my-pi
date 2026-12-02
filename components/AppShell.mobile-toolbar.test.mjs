@@ -4,11 +4,13 @@ import test from "node:test";
 
 const source = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
 
-test("renders a compact shared session header without redundant project or branch subtitle", () => {
+test("renders a compact shared session header without redundant project, branch, or running indicator", () => {
   assert.match(source, /className="chat-workbench-title-row"[\s\S]*?<h1>\{chatTitle\}<\/h1>/);
   assert.match(source, /runningSessionIds\.has\(selectedSession\.id\)/);
-  assert.match(source, /className="chat-workbench-running"\s+role="status"/);
-  assert.doesNotMatch(source, /chat-workbench-location|chat-workbench-branch/);
+  assert.doesNotMatch(
+    source,
+    /chat-workbench-running|chat-workbench-location|chat-workbench-branch/,
+  );
 });
 
 test("groups secondary commands behind an accessible session actions button", () => {

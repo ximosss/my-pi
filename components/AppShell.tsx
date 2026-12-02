@@ -1669,7 +1669,6 @@ export function AppShell() {
   const chatTitle = selectedSession
     ? selectedSession.name || selectedSession.firstMessage || translate("session.title")
     : translate("sidebar.new");
-  const chatRunning = Boolean(selectedSession && runningSessionIds.has(selectedSession.id));
   const runningSubagents =
     activeSessionFamily?.subagents.filter((agent) => runningSessionIds.has(agent.id)).length ?? 0;
   const hasMessages = Boolean(
@@ -1947,16 +1946,6 @@ export function AppShell() {
                   <div className="chat-workbench-identity">
                     <div className="chat-workbench-title-row">
                       <h1>{chatTitle}</h1>
-                      {chatRunning && (
-                        <span
-                          className="chat-workbench-running"
-                          role="status"
-                          title={translate("chat.workbench.running")}
-                        >
-                          <span aria-hidden="true" />
-                          <span>{translate("chat.workbench.running")}</span>
-                        </span>
-                      )}
                     </div>
                   </div>
                 )}

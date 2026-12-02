@@ -2582,8 +2582,7 @@ span.token.table {
 }
 
 .chat-workbench-title-row,
-.chat-workbench-actions,
-.chat-workbench-running {
+.chat-workbench-actions {
   display: flex;
   align-items: center;
 }
@@ -2602,20 +2601,6 @@ span.token.table {
   font-size: 14px;
   font-weight: 650;
   line-height: 1.3;
-}
-
-.chat-workbench-running {
-  gap: 4px;
-  flex-shrink: 0;
-  color: var(--accent);
-  font-size: 10px;
-}
-
-.chat-workbench-running > span:first-child {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
 }
 
 .chat-workbench-actions {
@@ -2703,14 +2688,6 @@ span.token.table {
 @media (max-width: 640px) {
   .chat-workbench-context {
     display: none;
-  }
-
-  .chat-workbench-running > span:last-child {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-    overflow: hidden;
   }
 
   .chat-workbench-action {

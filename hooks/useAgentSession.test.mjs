@@ -738,7 +738,12 @@ test("keeps a newly sent user message at the top while its response starts", () 
   assert.match(chatWindowSource, /promptAnchorAdjustmentDoneRef\.current = false/);
   assert.match(
     chatWindowSource,
-    /const isInitialMeasurement = !promptAnchorAdjustmentDoneRef\.current;[\s\S]*?promptAnchorAdjustmentDoneRef\.current = true;[\s\S]*?if \(needsInitialAdjustment\) scrollUserMsgToTop\(\)/,
+    /const isInitialMeasurement = !promptAnchorAdjustmentDoneRef\.current;[\s\S]*?promptAnchorAdjustmentDoneRef\.current = true;[\s\S]*?if \(\s*needsInitialAdjustment \|\|\s*\(nextPromptAnchorSpacerHeight > previousHeight && isNearBottomRef\.current\)\s*\) \{\s*scrollUserMsgToTop\(\);/,
+  );
+  assert.doesNotMatch(source, /if \(!agentRunning\) setPromptAnchorActive\(false\)/);
+  assert.match(
+    chatWindowSource,
+    /useLayoutEffect\(\(\) => \{\s*const spacer = promptAnchorSpacerRef\.current;\s*if \(!promptAnchorActive\)/,
   );
 });
 
