@@ -1862,8 +1862,8 @@ export function SessionSidebar({
                   >
                     <button
                       type="button"
+                      aria-expanded={expanded}
                       onClick={() => {
-                        setSelectedCwd(project.primaryRoot);
                         setCollapsedProjectIds((current) => {
                           const next = new Set(current);
                           if (next.has(project.id)) next.delete(project.id);

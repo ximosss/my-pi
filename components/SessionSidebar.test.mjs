@@ -184,6 +184,16 @@ test("project collapse state is stored as collapsed ids and survives project ref
   assert.match(source, /const expanded = !collapsedProjectIds\.has\(project\.id\)/);
   assert.match(source, /saveCollapsedProjectIds\(next\)/);
   assert.doesNotMatch(source, /current\.size > 0 \? current : new Set\(next\.map/);
+  const projectRowStart = source.indexOf("orderedProjects.map((project) => {");
+  const projectRowEnd = source.indexOf(
+    "onClick={() => handleNewProjectSession(project)}",
+    projectRowStart,
+  );
+  assert.notEqual(projectRowStart, -1);
+  assert.notEqual(projectRowEnd, -1);
+  const projectToggleSource = source.slice(projectRowStart, projectRowEnd);
+  assert.match(projectToggleSource, /aria-expanded=\{expanded\}/);
+  assert.doesNotMatch(projectToggleSource, /setSelectedCwd\(/);
 });
 
 test("top-level New creates only local unassigned Recents chats", () => {
