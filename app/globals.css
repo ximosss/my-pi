@@ -421,7 +421,7 @@ body {
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: #111318;
+  background: var(--bg);
 }
 
 .terminal-panel-header {
@@ -430,9 +430,9 @@ body {
   justify-content: space-between;
   min-width: 0;
   padding: 0 10px 0 13px;
-  border-bottom: 1px solid #2f3540;
-  background: #181b21;
-  color: #9ca3af;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 11px;
 }
@@ -455,15 +455,15 @@ body {
   height: 7px;
   flex: 0 0 7px;
   border-radius: 50%;
-  background: #facc15;
+  background: var(--status-warning);
 }
 
 .terminal-status-dot.is-ready {
-  background: #4ade80;
+  background: var(--status-success);
 }
 .terminal-status-dot.is-exited,
 .terminal-status-dot.is-error {
-  background: #f87171;
+  background: var(--status-danger);
 }
 
 .terminal-panel-header button {
@@ -473,31 +473,36 @@ body {
   height: 27px;
   flex-shrink: 0;
   padding: 0 8px;
-  border: 1px solid #343a46;
-  border-radius: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-sm);
   background: transparent;
-  color: #9ca3af;
+  color: var(--text-muted);
   cursor: pointer;
   font: inherit;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .terminal-panel-exit {
   padding: 7px 12px;
-  color: #9ca3af;
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 11px;
 }
 
 .terminal-panel-header button:hover {
-  background: #242932;
-  color: #e5e7eb;
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 .terminal-panel-error {
   padding: 7px 12px;
-  border-bottom: 1px solid #5f2424;
-  background: #321b1b;
-  color: #fca5a5;
+  border-bottom: 1px solid var(--status-danger-border);
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
   font-family: var(--font-mono);
   font-size: 11px;
 }
@@ -520,7 +525,7 @@ body {
 }
 
 .terminal-xterm .xterm-viewport {
-  background-color: #111318;
+  background-color: var(--bg);
 }
 
 ::-webkit-scrollbar {

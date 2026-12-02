@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { createTerminalWriter, terminalRequest } from "../lib/terminal-client.ts";
+import { getTerminalTheme } from "../lib/terminal-theme.ts";
 
 test("terminal errors preserve server diagnostics and explain non-JSON responses", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch");
@@ -97,4 +99,26 @@ test("failed or stopped delivery discards queued input without retrying commands
   writer.write("third");
   await setImmediate();
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("matches terminal surface and xterm palettes to all five My-Pi themes", async () => {
+  const globalsCss = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  const panelSource = await readFile(new URL("./TerminalPanel.tsx", import.meta.url), "utf8");
+
+  for (const name of ["light", "dark", "mist", "rose", "pine"]) {
+    const match = globalsCss.match(
+      new RegExp(`\\[data-theme="${name}"\\]\\s*\\{([\\s\\S]*?)\\n\\}`),
+    );
+    assert.ok(match, `Missing CSS block for ${name}`);
+    const token = (key) => match[1].match(new RegExp(`--${key}:\\s*([^;]+);`))?.[1]?.trim();
+    const xtermTheme = getTerminalTheme(name);
+    assert.equal(xtermTheme.background, token("bg"), `${name} background`);
+    assert.equal(xtermTheme.foreground, token("text"), `${name} foreground`);
+    assert.equal(xtermTheme.cursor, token("accent"), `${name} cursor`);
+  }
+
+  assert.match(panelSource, /const \{ theme \} = useTheme\(\)/);
+  assert.match(panelSource, /theme: getTerminalTheme\(themeRef\.current\)/);
+  assert.match(panelSource, /terminalRef\.current\.options\.theme = getTerminalTheme\(theme\)/);
+  assert.doesNotMatch(globalsCss, /#111318|#181b21/);
 });
