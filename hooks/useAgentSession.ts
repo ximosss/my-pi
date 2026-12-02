@@ -461,6 +461,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const initialScrollDoneRef = useRef(Boolean(opts.deferInitialScroll));
   const lastUserMsgRef = useRef<HTMLDivElement | null>(null);
   const pendingScrollToUserRef = useRef(false);
+  const pendingBranchScrollRef = useRef(false);
   const isNearBottomRef = useRef(true);
   const previousScrollTopRef = useRef(0);
   const liveFollowFrameRef = useRef<number | null>(null);
@@ -1922,7 +1923,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setActiveLeafId(leafId);
       const sid = sessionIdRef.current;
       if (!sid) return;
-      await loadContext(sid, leafId);
+      pendingBranchScrollRef.current = true;
+      const context = await loadContext(sid, leafId);
+      if (!context) {
+        pendingBranchScrollRef.current = false;
+      }
       if (leafId) {
         sendAgentCommand(sid, { type: "navigate_tree", targetId: leafId }).catch(() => {});
       }
@@ -2763,6 +2768,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       container.removeEventListener("scroll", handleScrollPositionChange);
     };
   }, [messages.length, loading, handleScrollPositionChange]);
+
+  useLayoutEffect(() => {
+    if (!pendingBranchScrollRef.current) return;
+    pendingBranchScrollRef.current = false;
+    isNearBottomRef.current = true;
+    scrollToBottom("instant");
+  }, [messages, scrollToBottom]);
 
   useLayoutEffect(() => {
     if (messages.length > 0) {

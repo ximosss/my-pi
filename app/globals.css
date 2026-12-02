@@ -2685,6 +2685,29 @@ span.token.table {
   cursor: pointer;
 }
 
+.branch-tree-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 28px;
+  padding: 0 6px 0 2px;
+  border: none;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.branch-tree-row:hover {
+  background: var(--bg-hover);
+}
+
+.branch-tree-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 @media (max-width: 640px) {
   .chat-workbench-context {
     display: none;
