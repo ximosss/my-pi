@@ -2,7 +2,10 @@ export const VISIBLE_PAGE_SIZE = 50;
 export const CHAT_SCROLL_TAIL_TOLERANCE = 8;
 export const CHAT_SCROLL_REATTACH_TOLERANCE = 96;
 
-export function getVisibleRenderWindow(totalCount: number, visibleCount: number): {
+export function getVisibleRenderWindow(
+  totalCount: number,
+  visibleCount: number,
+): {
   startIndex: number;
   hasMore: boolean;
 } {
@@ -11,7 +14,10 @@ export function getVisibleRenderWindow(totalCount: number, visibleCount: number)
   return { startIndex, hasMore: startIndex > 0 };
 }
 
-export function getNextVisibleCount(currentVisibleCount: number, pageSize = VISIBLE_PAGE_SIZE): number {
+export function getNextVisibleCount(
+  currentVisibleCount: number,
+  pageSize = VISIBLE_PAGE_SIZE,
+): number {
   return currentVisibleCount + pageSize;
 }
 
@@ -43,10 +49,11 @@ export function getLiveFollowAttached(
   if (isScrollAtTail(scrollTop, clientHeight, scrollHeight)) return true;
   if (scrollTop < previousScrollTop) return false;
   if (
-    !wasAttached
-    && scrollTop > previousScrollTop
-    && isScrollAtTail(scrollTop, clientHeight, scrollHeight, reattachTolerance)
-  ) return true;
+    !wasAttached &&
+    scrollTop > previousScrollTop &&
+    isScrollAtTail(scrollTop, clientHeight, scrollHeight, reattachTolerance)
+  )
+    return true;
   return wasAttached;
 }
 
@@ -58,7 +65,40 @@ export function getPromptAnchorSpacerHeight(
   const clampedTargetTop = Math.max(0, targetTop);
   if (clampedTargetTop === 0) return 0;
 
-  return Math.max(0, Math.ceil(
-    clampedTargetTop + clientHeight - Math.max(0, contentEnd),
-  ));
+  return Math.max(0, Math.ceil(clampedTargetTop + clientHeight - Math.max(0, contentEnd)));
+}
+
+export function getPromptAnchorRecoveryScrollTop({
+  needsInitialAdjustment,
+  previousSpacerHeight,
+  nextSpacerHeight,
+  isNearBottom,
+  previousScrollTop,
+  currentScrollTop,
+  targetTop,
+  tolerance = CHAT_SCROLL_TAIL_TOLERANCE,
+}: {
+  needsInitialAdjustment: boolean;
+  previousSpacerHeight: number;
+  nextSpacerHeight: number;
+  isNearBottom: boolean;
+  previousScrollTop: number;
+  currentScrollTop: number;
+  targetTop: number;
+  tolerance?: number;
+}): number | null {
+  if (needsInitialAdjustment) return targetTop;
+  if (nextSpacerHeight <= previousSpacerHeight) return null;
+  if (isNearBottom) return targetTop;
+  // When process details collapse on completion, the browser clamps scrollTop
+  // upward during DOM commit before the spacer grows back. Restore the turn
+  // anchor if the user was viewing the current turn, or undo the involuntary
+  // clamp if they were just above it — without disturbing history readers.
+  if (previousScrollTop >= targetTop - tolerance && currentScrollTop < targetTop) {
+    return targetTop;
+  }
+  if (currentScrollTop < previousScrollTop && previousScrollTop < targetTop) {
+    return previousScrollTop;
+  }
+  return null;
 }

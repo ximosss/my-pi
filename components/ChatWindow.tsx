@@ -51,6 +51,7 @@ import type { ToolEntry } from "@/lib/tool-types";
 import { findChatScrollAnchor, type ChatScrollPosition } from "@/lib/chat-scroll-position";
 import {
   captureScrollDistance,
+  getPromptAnchorRecoveryScrollTop,
   getPromptAnchorSpacerHeight,
   getVisibleRenderWindow,
   isScrollAtTail,
@@ -446,6 +447,7 @@ export function ChatWindow({
     promptAnchorActive,
     promptAnchorIdRef,
     isNearBottomRef,
+    previousScrollTopRef,
     handleSend,
     handleAbort,
     handleFork,
@@ -1221,17 +1223,30 @@ export function ChatWindow({
       const isInitialMeasurement = !promptAnchorAdjustmentDoneRef.current;
       const needsInitialAdjustment = isInitialMeasurement && nextPromptAnchorSpacerHeight > 0;
       if (isInitialMeasurement) promptAnchorAdjustmentDoneRef.current = true;
-      if (nextPromptAnchorSpacerHeight === promptAnchorSpacerHeightRef.current) return;
 
       const previousHeight = promptAnchorSpacerHeightRef.current;
-      promptAnchorSpacerHeightRef.current = nextPromptAnchorSpacerHeight;
-      spacer.style.height =
-        nextPromptAnchorSpacerHeight > 0 ? `${nextPromptAnchorSpacerHeight}px` : "";
-      if (
-        needsInitialAdjustment ||
-        (nextPromptAnchorSpacerHeight > previousHeight && isNearBottomRef.current)
-      ) {
-        scrollUserMsgToTop();
+      if (nextPromptAnchorSpacerHeight !== previousHeight) {
+        promptAnchorSpacerHeightRef.current = nextPromptAnchorSpacerHeight;
+        spacer.style.height =
+          nextPromptAnchorSpacerHeight > 0 ? `${nextPromptAnchorSpacerHeight}px` : "";
+      }
+
+      const recoveryScrollTop = getPromptAnchorRecoveryScrollTop({
+        needsInitialAdjustment,
+        previousSpacerHeight: previousHeight,
+        nextSpacerHeight: nextPromptAnchorSpacerHeight,
+        isNearBottom: isNearBottomRef.current,
+        previousScrollTop: previousScrollTopRef.current,
+        currentScrollTop: container.scrollTop,
+        targetTop,
+      });
+      if (recoveryScrollTop !== null) {
+        if (recoveryScrollTop >= targetTop) {
+          scrollUserMsgToTop();
+        } else {
+          container.scrollTo({ top: recoveryScrollTop, behavior: "auto" });
+          previousScrollTopRef.current = container.scrollTop;
+        }
       }
     };
 
@@ -1269,6 +1284,7 @@ export function ChatWindow({
     lastUserEntryKey,
     lastUserMsgRef,
     messages.length,
+    previousScrollTopRef,
     promptAnchorActive,
     promptAnchorIdRef,
     scrollContainerRef,
@@ -1277,7 +1293,7 @@ export function ChatWindow({
 
   useLayoutEffect(() => {
     promptAnchorUpdateRef.current?.();
-  }, [streamState.streamingMessage]);
+  }, [agentPhase, messages, sessionBusy, streamState.isStreaming, streamState.streamingMessage]);
 
   const availableThinkingLevels = displayModelValue
     ? (modelThinkingLevels[`${displayModelValue.provider}:${displayModelValue.modelId}`] ?? null)

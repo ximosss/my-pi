@@ -723,8 +723,10 @@ test("keeps a newly sent user message at the top while its response starts", () 
   );
   assert.match(userScrollSource, /cancelAnimationFrame\(liveFollowFrameRef\.current\)/);
   assert.match(userScrollSource, /isNearBottomRef\.current = true/);
-  assert.match(userScrollSource, /previousScrollTopRef\.current = targetTop/);
-  assert.match(userScrollSource, /container\.scrollTo\(\{ top: targetTop, behavior: "auto" \}\)/);
+  assert.match(
+    userScrollSource,
+    /container\.scrollTo\(\{ top: targetTop, behavior: "auto" \}\);\s*previousScrollTopRef\.current = container\.scrollTop;/,
+  );
   assert.match(
     scrollEffectSource,
     /pendingScrollToUserRef\.current = false;[\s\S]*?scrollUserMsgToTop\(\)/,
@@ -738,12 +740,49 @@ test("keeps a newly sent user message at the top while its response starts", () 
   assert.match(chatWindowSource, /promptAnchorAdjustmentDoneRef\.current = false/);
   assert.match(
     chatWindowSource,
-    /const isInitialMeasurement = !promptAnchorAdjustmentDoneRef\.current;[\s\S]*?promptAnchorAdjustmentDoneRef\.current = true;[\s\S]*?if \(\s*needsInitialAdjustment \|\|\s*\(nextPromptAnchorSpacerHeight > previousHeight && isNearBottomRef\.current\)\s*\) \{\s*scrollUserMsgToTop\(\);/,
+    /const isInitialMeasurement = !promptAnchorAdjustmentDoneRef\.current;[\s\S]*?promptAnchorAdjustmentDoneRef\.current = true;[\s\S]*?getPromptAnchorRecoveryScrollTop\(\{[\s\S]*?previousScrollTop: previousScrollTopRef\.current,[\s\S]*?currentScrollTop: container\.scrollTop,[\s\S]*?\}\)[\s\S]*?scrollUserMsgToTop\(\)/,
   );
   assert.doesNotMatch(source, /if \(!agentRunning\) setPromptAnchorActive\(false\)/);
   assert.match(
     chatWindowSource,
     /useLayoutEffect\(\(\) => \{\s*const spacer = promptAnchorSpacerRef\.current;\s*if \(!promptAnchorActive\)/,
+  );
+});
+
+test("activates prompt anchor across resumed, streamed, and queued runs and preserves loaded history on refresh", () => {
+  const loadSessionSource = source.slice(
+    source.indexOf("  const loadSession = useCallback"),
+    source.indexOf("  const loadContext = useCallback"),
+  );
+  const connectedSource = source.slice(
+    source.indexOf('case "connected"'),
+    source.indexOf('case "agent_end"'),
+  );
+  const streamingPromptSource = source.slice(
+    source.indexOf("  const sendStreamingPrompt = useCallback"),
+    source.indexOf("  const handleSteer = useCallback"),
+  );
+  const mountResumeSource = source.slice(
+    source.indexOf("  // Load session on mount"),
+    source.indexOf("  useEffect(() => {\n    onSystemPromptChange"),
+  );
+
+  assert.match(
+    loadSessionSource,
+    /!showLoading && loadedMessageCountRef\.current > VISIBLE_PAGE_SIZE[\s\S]*?params\.set\("tail"/,
+  );
+  assert.match(
+    connectedSource,
+    /case "connected"[\s\S]*?!deferInitialScrollRef\.current && isNearBottomRef\.current[\s\S]*?setPromptAnchorActive\(true\)/,
+  );
+  assert.match(
+    connectedSource,
+    /case "agent_start"[\s\S]*?!deferInitialScrollRef\.current && isNearBottomRef\.current[\s\S]*?setPromptAnchorActive\(true\)/,
+  );
+  assert.match(streamingPromptSource, /setPromptAnchorActive\(true\)/);
+  assert.match(
+    mountResumeSource,
+    /if \(!deferInitialScrollRef\.current\) \{\s*setPromptAnchorActive\(true\);\s*\}/,
   );
 });
 
@@ -791,7 +830,7 @@ test("keeps prompt anchor measurement outside the React update cycle", () => {
   );
   assert.match(
     anchorSyncEffectSource,
-    /promptAnchorUpdateRef\.current\?\.\(\);\s*\}, \[streamState\.streamingMessage\]\)/,
+    /promptAnchorUpdateRef\.current\?\.\(\);\s*\}, \[\s*agentPhase,\s*messages,\s*sessionBusy,\s*streamState\.isStreaming,\s*streamState\.streamingMessage,?\s*\]\)/,
   );
   assert.match(chatWindowSource, /<div\s+ref=\{messageContentRef\}[\s\S]*?style=\{\{/);
 });

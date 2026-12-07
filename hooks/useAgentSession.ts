@@ -48,6 +48,7 @@ import {
   CHAT_SCROLL_REATTACH_TOLERANCE,
   CHAT_SCROLL_TAIL_TOLERANCE,
   getLiveFollowAttached,
+  VISIBLE_PAGE_SIZE,
 } from "@/lib/chat-lazy-load";
 import {
   INITIAL_STREAMING_STATE,
@@ -480,8 +481,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const modelSwitchPendingRef = useRef(false);
   const draftKeyAliasesRef = useRef(new Map<string, string>());
   const sessionHookMountedRef = useRef(true);
+  const loadedMessageCountRef = useRef(0);
+  const deferInitialScrollRef = useRef(Boolean(opts.deferInitialScroll));
 
   sessionPropIdRef.current = session?.id ?? null;
+  loadedMessageCountRef.current = messages.length;
+  deferInitialScrollRef.current = Boolean(opts.deferInitialScroll);
 
   if (!eventConnectionRef.current) {
     eventConnectionRef.current = new AgentEventConnection({
@@ -643,6 +648,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       try {
         if (showLoading) setLoading(true);
         const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1" });
+        if (!showLoading && loadedMessageCountRef.current > VISIBLE_PAGE_SIZE) {
+          params.set("tail", String(Math.min(loadedMessageCountRef.current + 20, 1000)));
+        }
         const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}?${params}`);
         if (res.status === 404) {
           if (showLoading) {
@@ -1395,6 +1403,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             agentRunningRef.current = true;
             setAgentRunning(true);
             setAgentPhase({ kind: "waiting_model" });
+            if (!deferInitialScrollRef.current && isNearBottomRef.current) {
+              setPromptAnchorActive(true);
+            }
           }
           break;
         }
@@ -1404,6 +1415,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           agentRunningRef.current = true;
           setAgentRunning(true);
           setAgentPhase({ kind: "waiting_model" });
+          if (!deferInitialScrollRef.current && isNearBottomRef.current) {
+            setPromptAnchorActive(true);
+          }
           dispatch({ type: "start" });
           break;
         case "agent_end":
@@ -2411,6 +2425,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           streamingBehavior: behavior,
           ...(piImages?.length ? { images: piImages } : {}),
         });
+        setPromptAnchorActive(true);
       } catch (e) {
         console.error("Failed to submit streaming prompt:", e);
         // A transport failure after dispatch is ambiguous: the server may have
@@ -2640,8 +2655,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       liveFollowFrameRef.current = null;
     }
     isNearBottomRef.current = true;
-    previousScrollTopRef.current = targetTop;
     container.scrollTo({ top: targetTop, behavior: "auto" });
+    previousScrollTopRef.current = container.scrollTop;
   }, []);
 
   const handleScrollPositionChange = useCallback(() => {
@@ -2687,6 +2702,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
                 ? { kind: "waiting_model" }
                 : { kind: "running_command" },
             );
+            if (!deferInitialScrollRef.current) {
+              setPromptAnchorActive(true);
+            }
             dispatch({ type: "resume" });
             if (!agentState.state.isStreaming && agentState.state.isPromptRunning) {
               void waitForPromptSettlement(session.id);
@@ -2923,6 +2941,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     promptAnchorActive,
     promptAnchorIdRef,
     isNearBottomRef,
+    previousScrollTopRef,
     // Refs
     sessionIdRef,
     scrollContainerRef,
