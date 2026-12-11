@@ -651,19 +651,14 @@ test("keeps live following cancellable when the user scrolls away from the tail"
     /container\.scrollTo\(\{ top: container\.scrollHeight, behavior \}\);\s*previousScrollTopRef\.current = container\.scrollTop;/,
   );
   assert.doesNotMatch(scrollToBottomSource, /scrollIntoView/);
-  assert.match(streamUpdateSource, /liveFollowFrameRef\.current === null/);
-  assert.match(
-    streamUpdateSource,
-    /requestAnimationFrame\(\(\) => \{[\s\S]*?liveFollowFrameRef\.current = null;[\s\S]*?if \(isNearBottomRef\.current\) scrollToBottom\("auto"\)/,
-  );
-  assert.match(
-    scrollHandlerSource,
-    /!wasAttached && isAttached && isAgentRunning[\s\S]*?scrollToBottom\("auto"\)/,
-  );
+  // Default streaming behavior: keep viewport anchored without forced tail-follow
+  assert.doesNotMatch(streamUpdateSource, /scrollToBottom\(/);
+  assert.doesNotMatch(scrollHandlerSource, /scrollToBottom\(/);
+  assert.match(scrollHandlerSource, /const isShrinkClamp =/);
   assert.match(scrollHandlerSource, /cancelAnimationFrame\(liveFollowFrameRef\.current\)/);
   assert.match(
     source,
-    /previousScrollTopRef\.current = container\.scrollTop;\s*container\.addEventListener\("scroll", handleScrollPositionChange/,
+    /previousScrollTopRef\.current = container\.scrollTop;\s*previousScrollHeightRef\.current = container\.scrollHeight;\s*container\.addEventListener\("scroll", handleScrollPositionChange/,
   );
   assert.doesNotMatch(
     source,
@@ -711,10 +706,7 @@ test("keeps a newly sent user message at the top while its response starts", () 
     source.indexOf("// Load model list"),
   );
 
-  assert.match(
-    streamUpdateSource,
-    /!pendingScrollToUserRef\.current &&\s*isNearBottomRef\.current/,
-  );
+  assert.doesNotMatch(streamUpdateSource, /scrollToBottom\(/);
   assert.match(source, /const \[promptAnchorActive, setPromptAnchorActive\] = useState\(false\)/);
   assert.match(source, /pendingScrollToUserRef\.current = true;\s*setPromptAnchorActive\(true\)/);
   assert.match(
@@ -736,8 +728,12 @@ test("keeps a newly sent user message at the top while its response starts", () 
     /const contentEnd = spacer\.getBoundingClientRect\(\)\.top[\s\S]*?getPromptAnchorSpacerHeight\([\s\S]*?targetTop,[\s\S]*?contentEnd,[\s\S]*?container\.clientHeight/,
   );
   assert.match(chatWindowSource, /<div ref=\{promptAnchorSpacerRef\} aria-hidden="true" \/>/);
+  assert.match(chatWindowSource, /overflowAnchor: "none"/);
   assert.match(chatWindowSource, /const promptAnchorAdjustmentDoneRef = useRef\(false\)/);
-  assert.match(chatWindowSource, /promptAnchorAdjustmentDoneRef\.current = false/);
+  assert.match(
+    chatWindowSource,
+    /promptAnchorAdjustmentDoneRef\.current = promptAnchorIdRef\.current === 0/,
+  );
   assert.match(
     chatWindowSource,
     /const isInitialMeasurement = !promptAnchorAdjustmentDoneRef\.current;[\s\S]*?promptAnchorAdjustmentDoneRef\.current = true;[\s\S]*?getPromptAnchorRecoveryScrollTop\(\{[\s\S]*?previousScrollTop: previousScrollTopRef\.current,[\s\S]*?currentScrollTop: container\.scrollTop,[\s\S]*?\}\)[\s\S]*?scrollUserMsgToTop\(\)/,
@@ -771,18 +767,12 @@ test("activates prompt anchor across resumed, streamed, and queued runs and pres
     loadSessionSource,
     /!showLoading && loadedMessageCountRef\.current > VISIBLE_PAGE_SIZE[\s\S]*?params\.set\("tail"/,
   );
-  assert.match(
-    connectedSource,
-    /case "connected"[\s\S]*?!deferInitialScrollRef\.current && isNearBottomRef\.current[\s\S]*?setPromptAnchorActive\(true\)/,
-  );
-  assert.match(
-    connectedSource,
-    /case "agent_start"[\s\S]*?!deferInitialScrollRef\.current && isNearBottomRef\.current[\s\S]*?setPromptAnchorActive\(true\)/,
-  );
+  assert.match(connectedSource, /case "connected"[\s\S]*?setPromptAnchorActive\(true\)/);
+  assert.match(connectedSource, /case "agent_start"[\s\S]*?setPromptAnchorActive\(true\)/);
   assert.match(streamingPromptSource, /setPromptAnchorActive\(true\)/);
   assert.match(
     mountResumeSource,
-    /if \(!deferInitialScrollRef\.current\) \{\s*setPromptAnchorActive\(true\);\s*\}/,
+    /setPromptAnchorActive\(true\);\s*dispatch\(\{ type: "resume" \}\);/,
   );
 });
 
@@ -844,16 +834,13 @@ test("uses the prompt anchor as the only trailing message spacer", () => {
   assert.doesNotMatch(chatWindowSource, /new ResizeObserver\(updateBottomComposerHeight\)/);
 });
 
-test("keeps a detached viewport in place when streaming completes", () => {
+test("keeps the viewport anchored without forcing a bottom jump when streaming completes", () => {
   const scrollEffectSource = source.slice(
     source.indexOf("useLayoutEffect(() => {\n    if (messages.length > 0)"),
     source.indexOf("// Load model list"),
   );
 
-  assert.match(
-    scrollEffectSource,
-    /!agentRunningRef\.current && isNearBottomRef\.current[\s\S]*?scrollToBottom\("auto"\)/,
-  );
-  assert.doesNotMatch(scrollEffectSource, /\|\|/);
+  assert.doesNotMatch(scrollEffectSource, /!agentRunningRef\.current && isNearBottomRef\.current/);
+  assert.doesNotMatch(scrollEffectSource, /scrollToBottom\("auto"\)/);
   assert.match(source, /addEventListener\("scroll", handleScrollPositionChange/);
 });

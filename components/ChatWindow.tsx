@@ -1195,7 +1195,9 @@ export function ChatWindow({
 
     if (lastPromptAnchorIdRef.current !== promptAnchorIdRef.current) {
       lastPromptAnchorIdRef.current = promptAnchorIdRef.current;
-      promptAnchorAdjustmentDoneRef.current = false;
+      promptAnchorAdjustmentDoneRef.current = promptAnchorIdRef.current === 0;
+    } else if (promptAnchorIdRef.current === 0) {
+      promptAnchorAdjustmentDoneRef.current = true;
     }
 
     let disposed = false;
@@ -1533,7 +1535,10 @@ export function ChatWindow({
             <div
               ref={scrollContainerRef}
               className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-4 [scrollbar-width:none]"
-              style={{ visibility: pendingScrollRestore ? "hidden" : undefined }}
+              style={{
+                visibility: pendingScrollRestore ? "hidden" : undefined,
+                overflowAnchor: "none",
+              }}
             >
               <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
                 <div

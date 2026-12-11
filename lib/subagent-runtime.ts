@@ -45,7 +45,11 @@ import { codexDocumentSkillOptions } from "./codex-documents";
 import { withSkillPolicy } from "./skill-policy";
 import { readSessionGoal } from "./session-goal";
 import { createApprovalGuardExtension } from "./approval-guard";
-import { appendSessionApprovalMode, type ApprovalMode, type ApprovalModeController } from "./session-approval";
+import {
+  appendSessionApprovalMode,
+  type ApprovalMode,
+  type ApprovalModeController,
+} from "./session-approval";
 import { createProjectCommandBashExtension } from "./project-command-env";
 import { appendSessionSandbox } from "./session-sandbox";
 import { narrowSandboxToWorktree } from "./sandbox/policy";
@@ -67,7 +71,12 @@ export interface SubagentRuntimeDependencies {
   getSession(sessionId: string): HostSession | undefined;
   registerSession(
     inner: AgentSessionLike,
-    options?: { exactSystemPrompt?: string; chatOnly?: boolean; sandboxPolicy?: SandboxPolicy; approvalController?: ApprovalModeController },
+    options?: {
+      exactSystemPrompt?: string;
+      chatOnly?: boolean;
+      sandboxPolicy?: SandboxPolicy;
+      approvalController?: ApprovalModeController;
+    },
   ): void;
   reopenSession(sessionId: string, sessionFile: string): Promise<HostSession>;
   resolveSessionPath(sessionId: string): Promise<string | null>;
@@ -94,7 +103,15 @@ declare global {
   var __piSubagentQueue: SubagentQueue<SubagentRunInfo> | undefined;
 }
 const SUBAGENT_CONTEXT_LIMIT = 50_000;
-const THINKING_LEVELS = new Set<ThinkingLevel>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+const THINKING_LEVELS = new Set<ThinkingLevel>([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
 
 function getSubagentRuns(): Map<string, StoredSubagentExecution> {
   if (!globalThis.__piSubagentRuns) globalThis.__piSubagentRuns = new Map();
@@ -123,8 +140,12 @@ function parseSubagentModel(runtime: ModelRuntime, value: string | undefined) {
   throw new Error(`Subagent model is ambiguous; use provider/modelId: ${requested}`);
 }
 
-function requestParentSessionId(request: { parentContext?: { sessionManager: { getSessionId(): string } }; parentSessionId?: string }): string {
-  const sessionId = request.parentSessionId?.trim() || request.parentContext?.sessionManager.getSessionId();
+function requestParentSessionId(request: {
+  parentContext?: { sessionManager: { getSessionId(): string } };
+  parentSessionId?: string;
+}): string {
+  const sessionId =
+    request.parentSessionId?.trim() || request.parentContext?.sessionManager.getSessionId();
   if (!sessionId) throw new Error("Parent session is required");
   return sessionId;
 }
@@ -159,7 +180,8 @@ export function createSubagentController(
     const parentSessionId = requestParentSessionId(request);
     const parent = dependencies.getSession(parentSessionId);
     if (!parent?.isAlive()) throw new Error("Parent session is no longer available");
-    if (!parent.sessionFile) throw new Error("Parent session must be persisted before starting a subagent");
+    if (!parent.sessionFile)
+      throw new Error("Parent session must be persisted before starting a subagent");
 
     const parentSandboxPolicy = parent.sandboxPolicy ?? {
       mode: "off" as const,
@@ -172,9 +194,14 @@ export function createSubagentController(
       if (!profile) throw new Error(`Unknown or disabled subagent profile: ${request.profile}`);
 
       const runInBackground = request.runInBackground ?? profile.runInBackground;
-      const isolation = profile.isolation === "off" ? undefined : request.isolation ?? profile.isolation;
+      const isolation =
+        profile.isolation === "off" ? undefined : (request.isolation ?? profile.isolation);
       if (isolation === "worktree") {
-        isolatedWorktree = await addWorktree(parent.cwd, `pi-web-agent-${randomUUID()}`, parentSandboxPolicy);
+        isolatedWorktree = await addWorktree(
+          parent.cwd,
+          `pi-web-agent-${randomUUID()}`,
+          parentSandboxPolicy,
+        );
       }
       const childCwd = isolatedWorktree?.path ?? parent.cwd;
       const sandboxPolicy = isolatedWorktree
@@ -187,18 +214,24 @@ export function createSubagentController(
         throw new Error("max_turns must be a non-negative number");
       }
       const turnLimit = maxTurns && maxTurns > 0 ? Math.floor(maxTurns) : undefined;
-      const thinking = request.thinking ?? profile.thinking ?? parent.inner.agent.state?.thinkingLevel;
+      const thinking =
+        request.thinking ?? profile.thinking ?? parent.inner.agent.state?.thinkingLevel;
       if (thinking && !THINKING_LEVELS.has(thinking as ThinkingLevel)) {
         throw new Error(`Invalid subagent thinking level: ${thinking}`);
       }
 
       const agentDir = getAgentDir();
-      const parentModelRuntime = (parent.inner as unknown as { modelRuntime: ModelRuntime }).modelRuntime;
+      const parentModelRuntime = (parent.inner as unknown as { modelRuntime: ModelRuntime })
+        .modelRuntime;
       const settingsManager = SettingsManager.create(childCwd, agentDir);
       const inheritedParentContext = inheritContext
         ? `The following is the active conversation context from the parent session. Use it only as background for the delegated task:\n${parentContextText(parent)}`
         : undefined;
-      const inputFiles = loadSubagentInputFiles(parent.cwd, request.inputFiles ?? [], parentSandboxPolicy);
+      const inputFiles = loadSubagentInputFiles(
+        parent.cwd,
+        request.inputFiles ?? [],
+        parentSandboxPolicy,
+      );
       const promptPlan = buildSubagentPromptPlan({
         profileSystemPrompt: profile.systemPrompt,
         tools: profile.tools,
@@ -238,19 +271,28 @@ export function createSubagentController(
             }),
           ],
         },
-        ...((profile.loadExtensions || profile.loadSkills)
+        ...(profile.loadExtensions || profile.loadSkills
           ? { resourceLoaderReloadOptions: projectTrustReloadOptions(childCwd, agentDir) }
           : {}),
       });
 
       if (profile.loadSkills) {
-        services.resourceLoader = await withSkillPolicy(services.resourceLoader, childCwd, agentDir);
+        services.resourceLoader = await withSkillPolicy(
+          services.resourceLoader,
+          childCwd,
+          agentDir,
+        );
       }
 
       const extensionToolNames = profile.loadExtensions
         ? profile.extensionTools?.length
-          ? selectSubagentExtensionTools(services.resourceLoader.getExtensions().extensions, profile.extensionTools)
-          : services.resourceLoader.getExtensions().extensions.flatMap((extension) => [...extension.tools.keys()])
+          ? selectSubagentExtensionTools(
+              services.resourceLoader.getExtensions().extensions,
+              profile.extensionTools,
+            )
+          : services.resourceLoader
+              .getExtensions()
+              .extensions.flatMap((extension) => [...extension.tools.keys()])
         : [];
       const activeTools = resolveShellTools(
         withSubagentExtensionTools(profile.tools, extensionToolNames),
@@ -261,7 +303,9 @@ export function createSubagentController(
         ? SessionManager.create(childCwd, undefined, { parentSession: parent.sessionFile })
         : SessionManager.create(parent.cwd, undefined, { parentSession: parent.sessionFile });
       const createdAt = new Date().toISOString();
-      const parentGoal = readSessionGoal(parent.inner.sessionManager.getEntries() as unknown as SessionEntry[]);
+      const parentGoal = readSessionGoal(
+        parent.inner.sessionManager.getEntries() as unknown as SessionEntry[],
+      );
       const metadata: SubagentMetadata = {
         version: 1,
         parentSessionId,
@@ -272,16 +316,22 @@ export function createSubagentController(
         task: request.task,
         runInBackground,
         createdAt,
-        ...(parentGoal && parentGoal.status !== "completed" ? { parentGoalId: parentGoal.goalId } : {}),
+        ...(parentGoal && parentGoal.status !== "completed"
+          ? { parentGoalId: parentGoal.goalId }
+          : {}),
         resourceSnapshot: {
           version: 1,
           appendSystemPrompt: [...appendSystemPrompt],
           tools: [...activeTools],
           loadSkills: profile.loadSkills,
-        loadExtensions: profile.loadExtensions,
-        ...(promptPlan.exactSystemPrompt !== undefined ? { exactSystemPrompt: promptPlan.exactSystemPrompt } : {}),
+          loadExtensions: profile.loadExtensions,
+          ...(promptPlan.exactSystemPrompt !== undefined
+            ? { exactSystemPrompt: promptPlan.exactSystemPrompt }
+            : {}),
         },
-        ...(isolatedWorktree ? { worktreePath: isolatedWorktree.path, worktreeBranch: isolatedWorktree.branch } : {}),
+        ...(isolatedWorktree
+          ? { worktreePath: isolatedWorktree.path, worktreeBranch: isolatedWorktree.branch }
+          : {}),
       };
       sessionManager.appendCustomEntry(SUBAGENT_META_TYPE, metadata);
       appendSessionSandbox(sessionManager, "inherit", sandboxPolicy);
@@ -320,7 +370,9 @@ export function createSubagentController(
         status: "queued",
         createdAt,
         ...(metadata.parentGoalId ? { parentGoalId: metadata.parentGoalId } : {}),
-        ...(isolatedWorktree ? { worktreePath: isolatedWorktree.path, worktreeBranch: isolatedWorktree.branch } : {}),
+        ...(isolatedWorktree
+          ? { worktreePath: isolatedWorktree.path, worktreeBranch: isolatedWorktree.branch }
+          : {}),
       };
 
       let turnCount = 0;
@@ -332,7 +384,9 @@ export function createSubagentController(
             turnCount += 1;
             if (!softLimitReached && turnCount >= turnLimit) {
               softLimitReached = true;
-              void inner.steer("You have reached your turn limit. Wrap up immediately and provide your final answer now.");
+              void inner.steer(
+                "You have reached your turn limit. Wrap up immediately and provide your final answer now.",
+              );
             } else if (softLimitReached && turnCount >= turnLimit + 1) {
               maxTurnsReached = true;
               void inner.abort();
@@ -340,7 +394,9 @@ export function createSubagentController(
           })
         : () => {};
       let resolveCompletion!: (run: SubagentRunInfo) => void;
-      const completion = new Promise<SubagentRunInfo>((resolve) => { resolveCompletion = resolve; });
+      const completion = new Promise<SubagentRunInfo>((resolve) => {
+        resolveCompletion = resolve;
+      });
       const stored: StoredSubagentExecution = {
         run: initialRun,
         completion,
@@ -356,12 +412,21 @@ export function createSubagentController(
         if (stored.run.status === "queued") stored.cancelQueued?.();
         else void inner.abort();
       };
-      if (!runInBackground) request.signal?.addEventListener("abort", handleParentAbort, { once: true });
+      if (!runInBackground)
+        request.signal?.addEventListener("abort", handleParentAbort, { once: true });
 
       const execute = async (): Promise<SubagentRunInfo> => {
         if (stored.abortRequested) {
-          const result: SubagentRunInfo = { ...initialRun, status: "aborted", completedAt: new Date().toISOString() };
-          sessionManager.appendCustomEntry(SUBAGENT_RESULT_TYPE, { version: 1, status: "aborted", completedAt: result.completedAt });
+          const result: SubagentRunInfo = {
+            ...initialRun,
+            status: "aborted",
+            completedAt: new Date().toISOString(),
+          };
+          sessionManager.appendCustomEntry(SUBAGENT_RESULT_TYPE, {
+            version: 1,
+            status: "aborted",
+            completedAt: result.completedAt,
+          });
           await cleanupWorktree(parent.cwd, isolatedWorktree, parentSandboxPolicy);
           stored.run = result;
           request.onUpdate?.(result);
@@ -383,7 +448,10 @@ export function createSubagentController(
               ? {
                   preflightResult: (success: boolean) => {
                     if (success && inner.agent.state) {
-                      inner.agent.state.messages = replaceLeadingSystemPrompt(inner.agent.state.messages, profile.systemPrompt);
+                      inner.agent.state.messages = replaceLeadingSystemPrompt(
+                        inner.agent.state.messages,
+                        profile.systemPrompt,
+                      );
                     }
                   },
                 }
@@ -414,7 +482,11 @@ export function createSubagentController(
           request.signal?.removeEventListener("abort", handleParentAbort);
         }
 
-        const cleanupError = await cleanupWorktree(parent.cwd, isolatedWorktree, parentSandboxPolicy);
+        const cleanupError = await cleanupWorktree(
+          parent.cwd,
+          isolatedWorktree,
+          parentSandboxPolicy,
+        );
         if (cleanupError) result = { ...result, worktreeCleanupError: cleanupError };
         const persisted: SubagentResultMetadata = {
           version: 1,
@@ -422,7 +494,9 @@ export function createSubagentController(
           completedAt: result.completedAt!,
           ...(result.result ? { result: result.result } : {}),
           ...(result.error ? { error: result.error } : {}),
-          ...(result.worktreeCleanupError ? { worktreeCleanupError: result.worktreeCleanupError } : {}),
+          ...(result.worktreeCleanupError
+            ? { worktreeCleanupError: result.worktreeCleanupError }
+            : {}),
         };
         sessionManager.appendCustomEntry(SUBAGENT_RESULT_TYPE, persisted);
         stored.run = result;
@@ -435,10 +509,25 @@ export function createSubagentController(
 
       const finishQueuedAbort = async () => {
         if (stored.run.status !== "queued") return;
-        const result: SubagentRunInfo = { ...initialRun, status: "aborted", completedAt: new Date().toISOString() };
-        const cleanupError = await cleanupWorktree(parent.cwd, isolatedWorktree, parentSandboxPolicy);
-        const finalResult = cleanupError ? { ...result, worktreeCleanupError: cleanupError } : result;
-        sessionManager.appendCustomEntry(SUBAGENT_RESULT_TYPE, { version: 1, status: "aborted", completedAt: finalResult.completedAt, ...(cleanupError ? { worktreeCleanupError: cleanupError } : {}) });
+        const result: SubagentRunInfo = {
+          ...initialRun,
+          status: "aborted",
+          completedAt: new Date().toISOString(),
+        };
+        const cleanupError = await cleanupWorktree(
+          parent.cwd,
+          isolatedWorktree,
+          parentSandboxPolicy,
+        );
+        const finalResult = cleanupError
+          ? { ...result, worktreeCleanupError: cleanupError }
+          : result;
+        sessionManager.appendCustomEntry(SUBAGENT_RESULT_TYPE, {
+          version: 1,
+          status: "aborted",
+          completedAt: finalResult.completedAt,
+          ...(cleanupError ? { worktreeCleanupError: cleanupError } : {}),
+        });
         stored.run = finalResult;
         request.onUpdate?.(finalResult);
         getSubagentRuns().delete(initialRun.sessionId);
@@ -452,7 +541,10 @@ export function createSubagentController(
         execute,
         (state) => {
           if (state === "queued") {
-            sessionManager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "queued" });
+            sessionManager.appendCustomEntry(SUBAGENT_STATUS_TYPE, {
+              version: 1,
+              status: "queued",
+            });
           }
           request.onUpdate?.({ ...stored.run, status: state });
           stored.run = { ...stored.run, status: state };
@@ -463,13 +555,22 @@ export function createSubagentController(
       );
       stored.cancelQueued = queued.cancel;
       void queued.promise.then(resolveCompletion, (error) => {
-        resolveCompletion({ ...initialRun, status: "failed", completedAt: new Date().toISOString(), error: error instanceof Error ? error.message : String(error) });
+        resolveCompletion({
+          ...initialRun,
+          status: "failed",
+          completedAt: new Date().toISOString(),
+          error: error instanceof Error ? error.message : String(error),
+        });
       });
 
       return { run: stored.run, completion: stored.completion };
     } catch (error) {
       if (isolatedWorktree) {
-        try { await removeWorktree(parent.cwd, isolatedWorktree.path); } catch { /* preserve setup failure and avoid force deletion */ }
+        try {
+          await removeWorktree(parent.cwd, isolatedWorktree.path);
+        } catch {
+          /* preserve setup failure and avoid force deletion */
+        }
       }
       throw error;
     }
@@ -481,14 +582,18 @@ export function createSubagentController(
     const parentSessionId = requestParentSessionId(request);
     const existing = await get(request.sessionId);
     if (!existing) throw new Error(`Subagent not found: ${request.sessionId}`);
-    if (existing.parentSessionId !== parentSessionId) throw new Error("Subagent does not belong to this parent session");
-    if (existing.status === "running" || existing.status === "queued") throw new Error("Subagent is already running");
+    if (existing.parentSessionId !== parentSessionId)
+      throw new Error("Subagent does not belong to this parent session");
+    if (existing.status === "running" || existing.status === "queued")
+      throw new Error("Subagent is already running");
     const parent = dependencies.getSession(parentSessionId);
     if (!parent?.isAlive()) throw new Error("Parent session is no longer available");
-    const sessionPath = existing.sessionPath || await dependencies.resolveSessionPath(request.sessionId);
+    const sessionPath =
+      existing.sessionPath || (await dependencies.resolveSessionPath(request.sessionId));
     if (!sessionPath) throw new Error(`Subagent session file not found: ${request.sessionId}`);
     let wrapper = dependencies.getSession(request.sessionId);
-    if (!wrapper?.isAlive()) wrapper = await dependencies.reopenSession(request.sessionId, sessionPath);
+    if (!wrapper?.isAlive())
+      wrapper = await dependencies.reopenSession(request.sessionId, sessionPath);
     if (!wrapper.isAlive()) throw new Error("Subagent session is no longer available");
     if (wrapper.isRunning()) throw new Error("Subagent is already running");
 
@@ -514,7 +619,9 @@ export function createSubagentController(
       resumedAt: new Date().toISOString(),
     });
     let resolveCompletion!: (run: SubagentRunInfo) => void;
-    const completion = new Promise<SubagentRunInfo>((resolve) => { resolveCompletion = resolve; });
+    const completion = new Promise<SubagentRunInfo>((resolve) => {
+      resolveCompletion = resolve;
+    });
     const stored: StoredSubagentExecution = { run: initialRun, completion, abortRequested: false };
     getSubagentRuns().set(request.sessionId, stored);
     setActiveSubagentStatus(request.sessionId, "queued");
@@ -525,12 +632,21 @@ export function createSubagentController(
       if (stored.run.status === "queued") stored.cancelQueued?.();
       else void wrapper!.inner.abort();
     };
-    if (!runInBackground) request.signal?.addEventListener("abort", handleParentAbort, { once: true });
+    if (!runInBackground)
+      request.signal?.addEventListener("abort", handleParentAbort, { once: true });
 
     const execute = async (): Promise<SubagentRunInfo> => {
       if (stored.abortRequested) {
-        const result: SubagentRunInfo = { ...initialRun, status: "aborted", completedAt: new Date().toISOString() };
-        manager.appendCustomEntry(SUBAGENT_RESULT_TYPE, { version: 1, status: "aborted", completedAt: result.completedAt });
+        const result: SubagentRunInfo = {
+          ...initialRun,
+          status: "aborted",
+          completedAt: new Date().toISOString(),
+        };
+        manager.appendCustomEntry(SUBAGENT_RESULT_TYPE, {
+          version: 1,
+          status: "aborted",
+          completedAt: result.completedAt,
+        });
         stored.run = result;
         getSubagentRuns().delete(request.sessionId);
         setActiveSubagentStatus(request.sessionId, null);
@@ -545,13 +661,20 @@ export function createSubagentController(
       try {
         await wrapper!.inner.prompt(request.task, { source: "rpc" });
         const text = wrapper!.inner.getLastAssistantText()?.trim();
-        result = { ...initialRun, status: stored.abortRequested ? "aborted" : "completed", completedAt: new Date().toISOString(), ...(text ? { result: text } : {}) };
+        result = {
+          ...initialRun,
+          status: stored.abortRequested ? "aborted" : "completed",
+          completedAt: new Date().toISOString(),
+          ...(text ? { result: text } : {}),
+        };
       } catch (error) {
         result = {
           ...initialRun,
           status: stored.abortRequested || request.signal?.aborted ? "aborted" : "failed",
           completedAt: new Date().toISOString(),
-          ...(!stored.abortRequested && !request.signal?.aborted ? { error: error instanceof Error ? error.message : String(error) } : {}),
+          ...(!stored.abortRequested && !request.signal?.aborted
+            ? { error: error instanceof Error ? error.message : String(error) }
+            : {}),
         };
       } finally {
         request.signal?.removeEventListener("abort", handleParentAbort);
@@ -572,8 +695,16 @@ export function createSubagentController(
     };
     const finishQueuedAbort = () => {
       if (stored.run.status !== "queued") return;
-      const result: SubagentRunInfo = { ...initialRun, status: "aborted", completedAt: new Date().toISOString() };
-      manager.appendCustomEntry(SUBAGENT_RESULT_TYPE, { version: 1, status: "aborted", completedAt: result.completedAt });
+      const result: SubagentRunInfo = {
+        ...initialRun,
+        status: "aborted",
+        completedAt: new Date().toISOString(),
+      };
+      manager.appendCustomEntry(SUBAGENT_RESULT_TYPE, {
+        version: 1,
+        status: "aborted",
+        completedAt: result.completedAt,
+      });
       stored.run = result;
       request.onUpdate?.(result);
       getSubagentRuns().delete(request.sessionId);
@@ -581,15 +712,29 @@ export function createSubagentController(
       dependencies.invalidateSessionList();
       resolveCompletion(result);
     };
-    const queued = getSubagentQueue().enqueue(parentSessionId, readSubagentSettings().maxConcurrent, execute, (state) => {
-      if (state === "queued") manager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "queued" });
-      stored.run = { ...stored.run, status: state };
-      setActiveSubagentStatus(request.sessionId, state);
-      request.onUpdate?.(stored.run);
-      dependencies.invalidateSessionList();
-    }, finishQueuedAbort);
+    const queued = getSubagentQueue().enqueue(
+      parentSessionId,
+      readSubagentSettings().maxConcurrent,
+      execute,
+      (state) => {
+        if (state === "queued")
+          manager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "queued" });
+        stored.run = { ...stored.run, status: state };
+        setActiveSubagentStatus(request.sessionId, state);
+        request.onUpdate?.(stored.run);
+        dependencies.invalidateSessionList();
+      },
+      finishQueuedAbort,
+    );
     stored.cancelQueued = queued.cancel;
-    void queued.promise.then(resolveCompletion, (error) => resolveCompletion({ ...initialRun, status: "failed", completedAt: new Date().toISOString(), error: error instanceof Error ? error.message : String(error) }));
+    void queued.promise.then(resolveCompletion, (error) =>
+      resolveCompletion({
+        ...initialRun,
+        status: "failed",
+        completedAt: new Date().toISOString(),
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
     return { run: stored.run, completion };
   }
 
@@ -609,7 +754,11 @@ export function createSubagentController(
     const sessionPath = await dependencies.resolveSessionPath(sessionId);
     if (!sessionPath) return null;
     const manager = SessionManager.open(sessionPath);
-    return readSubagentRun(manager.getEntries() as unknown as SessionEntry[], sessionId, sessionPath);
+    return readSubagentRun(
+      manager.getEntries() as unknown as SessionEntry[],
+      sessionId,
+      sessionPath,
+    );
   }
 
   async function steer(sessionId: string, message: string): Promise<void> {
@@ -627,13 +776,49 @@ export function createSubagentController(
       parent = await dependencies.reopenSession(run.parentSessionId, sessionFile);
     }
     await parent.waitUntilReady();
-    if (!parent.isAlive()) throw new Error(`Parent session is no longer available: ${run.parentSessionId}`);
-    await parent.inner.sendCustomMessage({
-      customType: "pi-web:subagent-notification",
-      content: subagentFinalText(run),
-      display: true,
-      details: subagentToolDetails(run),
-    }, { deliverAs: "followUp", triggerTurn: true });
+    if (!parent.isAlive())
+      throw new Error(`Parent session is no longer available: ${run.parentSessionId}`);
+    await parent.inner.sendCustomMessage(
+      {
+        customType: "pi-web:subagent-notification",
+        content: subagentFinalText(run),
+        display: true,
+        details: subagentToolDetails(run),
+      },
+      { deliverAs: "followUp", triggerTurn: true },
+    );
+  }
+
+  async function waitForPendingSubagents(
+    parentSessionId: string,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    if (signal?.aborted) return false;
+    const pending = [...getSubagentRuns().values()].filter(
+      (stored) =>
+        stored.run.parentSessionId === parentSessionId &&
+        stored.run.runInBackground &&
+        !stored.run.parentToolCallId.startsWith("ui:"),
+    );
+    if (pending.length === 0) return false;
+    if (!signal) {
+      await Promise.allSettled(pending.map((stored) => stored.completion));
+      return true;
+    }
+    let onAbort: (() => void) | undefined;
+    const abortPromise = new Promise<void>((resolve) => {
+      onAbort = () => resolve();
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      await Promise.race([
+        Promise.allSettled(pending.map((stored) => stored.completion)),
+        abortPromise,
+      ]);
+    } finally {
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    }
+    return true;
   }
 
   async function abort(sessionId: string): Promise<void> {
@@ -650,7 +835,7 @@ export function createSubagentController(
   }
 
   return {
-    extensionRuntime: { start, resume, get, steer, notifyParent },
+    extensionRuntime: { start, resume, get, steer, notifyParent, waitForPendingSubagents },
     get,
     steer,
     abort,

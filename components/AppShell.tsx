@@ -575,10 +575,25 @@ export function AppShell() {
     [selectedSession?.id, sideTabs],
   );
 
+  const [activeCwd, setActiveCwd] = useState<string | null>(null);
+  const activeWorkspaceCwd = selectedSession?.cwd ?? newSessionCwd ?? activeCwd;
+  const activeWorkspaceRoot = selectedSession?.projectRoot ?? null;
+  const visibleTerminalTabs = useMemo(
+    () =>
+      activeWorkspaceCwd
+        ? terminalTabs.filter(
+            (tab) =>
+              tab.cwd === activeWorkspaceCwd ||
+              (activeWorkspaceRoot !== null && tab.cwd === activeWorkspaceRoot),
+          )
+        : terminalTabs,
+    [activeWorkspaceCwd, activeWorkspaceRoot, terminalTabs],
+  );
+
   const panelTabs: Tab[] = useMemo(
     () => [
       ...fileTabs,
-      ...terminalTabs.map((tab) => ({
+      ...visibleTerminalTabs.map((tab) => ({
         id: tab.id,
         label: getFileName(tab.cwd) || tab.cwd,
         filePath: tab.cwd,
@@ -587,8 +602,16 @@ export function AppShell() {
       })),
       ...visibleSideTabs,
     ],
-    [fileTabs, terminalTabs, visibleSideTabs],
+    [fileTabs, visibleTerminalTabs, visibleSideTabs],
   );
+
+  useEffect(() => {
+    if (!activeFileTabId) return;
+    if (panelTabs.some((tab) => tab.id === activeFileTabId)) return;
+    const fallback = panelTabs.at(-1)?.id ?? null;
+    setActiveFileTabId(fallback);
+    if (!fallback) setRightPanelOpen(false);
+  }, [activeFileTabId, panelTabs]);
 
   const sideSourceSessionIdRef = useRef(selectedSession?.id ?? null);
   useEffect(() => {
@@ -606,11 +629,11 @@ export function AppShell() {
       return;
     }
     if (sideTabs.some((tab) => tab.id === activeFileTabId)) {
-      const fallback = terminalTabs.at(-1)?.id ?? fileTabs.at(-1)?.id ?? null;
+      const fallback = visibleTerminalTabs.at(-1)?.id ?? fileTabs.at(-1)?.id ?? null;
       setActiveFileTabId(fallback);
       setRightPanelOpen(Boolean(fallback));
     }
-  }, [activeFileTabId, fileTabs, selectedSession?.id, sideTabs, terminalTabs]);
+  }, [activeFileTabId, fileTabs, selectedSession?.id, sideTabs, visibleTerminalTabs]);
 
   useEffect(() => {
     try {
@@ -690,7 +713,6 @@ export function AppShell() {
   );
 
   const initialSessionId = initialNavigation.sessionId;
-  const [activeCwd, setActiveCwd] = useState<string | null>(null);
   const activeProjectKeyRef = useRef<string | null>(null);
   // True once the initial ?session= URL param has been resolved (or confirmed absent)
   const [initialSessionRestored, setInitialSessionRestored] = useState<boolean>(
@@ -861,6 +883,7 @@ export function AppShell() {
       if (currentProject !== newProject) {
         // File tabs are keyed by absolute path, so tabs opened in the previous
         // project must not linger. Same-project worktree switches keep them.
+        setNewSessionProjectId(null);
         setFileTabs([]);
         if (!activeFileTabId || activeFileTabId.startsWith("file:")) {
           setActiveFileTabId(null);
@@ -958,6 +981,15 @@ export function AppShell() {
       const draftKey = `new:${sessionId}:${cwd}`;
       rekeyDraft(parkedNewSessionDraftKey(cwd), draftKey);
       activeNewSessionDraftKeyRef.current = draftKey;
+      const previousProject =
+        activeProjectKeyRef.current ?? (selectedSession ? workspaceKeyOf(selectedSession) : null);
+      if (previousProject !== cwd) {
+        setFileTabs([]);
+        setActiveFileTabId(null);
+        setRightPanelOpen(false);
+      }
+      activeProjectKeyRef.current = cwd;
+      setActiveCwd(cwd);
       setNewSessionDraftId(sessionId);
       setSelectedSession(null);
       setNewSessionCwd(cwd);
@@ -968,13 +1000,15 @@ export function AppShell() {
       setSystemPrompt(null);
       setSystemTools(null);
       setSystemInfoLoading(false);
+      setSessionStats(null);
+      setContextUsage(null);
       setActiveTopPanel(null);
       if (isMobile) setSidebarOpen(false);
       router.replace(typeof window !== "undefined" ? window.location.pathname : "/", {
         scroll: false,
       });
     },
-    [invalidateWorkspaceRestore, router, isMobile],
+    [invalidateWorkspaceRestore, router, isMobile, selectedSession],
   );
 
   // Client-built transient SessionInfo (new session / fork) lacks the
@@ -1415,14 +1449,26 @@ export function AppShell() {
   );
 
   const handleToggleTerminal = useCallback(() => {
-    if (!activeCwd || isMobile) return;
-    const toggle = resolveTerminalToggle(terminalTabs, activeCwd, activeFileTabId, rightPanelOpen);
+    if (!activeWorkspaceCwd || isMobile) return;
+    const toggle = resolveTerminalToggle(
+      visibleTerminalTabs,
+      activeWorkspaceCwd,
+      activeFileTabId,
+      rightPanelOpen,
+    );
     if (toggle.action === "hide") {
       setRightPanelOpen(false);
       return;
     }
-    handleOpenTerminal(activeCwd);
-  }, [activeCwd, activeFileTabId, handleOpenTerminal, isMobile, rightPanelOpen, terminalTabs]);
+    handleOpenTerminal(activeWorkspaceCwd);
+  }, [
+    activeWorkspaceCwd,
+    activeFileTabId,
+    handleOpenTerminal,
+    isMobile,
+    rightPanelOpen,
+    visibleTerminalTabs,
+  ]);
 
   const createIndependentChat = useCallback(async () => {
     try {
@@ -1446,16 +1492,17 @@ export function AppShell() {
 
   const handleTerminalClosed = (tab: TerminalTab) => {
     const replacement = tab.closing === "restart" ? newTerminalTab(tab.cwd, tab.sessionId) : null;
-    const remaining = terminalTabs.filter((item) => item.id !== tab.id);
+    const remainingVisible = visibleTerminalTabs.filter((item) => item.id !== tab.id);
     setTerminalTabs((tabs) =>
       tabs.flatMap((item) => (item.id !== tab.id ? [item] : replacement ? [replacement] : [])),
     );
     setActiveFileTabId((current) =>
       current !== tab.id
         ? current
-        : (replacement?.id ?? remaining.at(-1)?.id ?? fileTabs.at(-1)?.id ?? null),
+        : (replacement?.id ?? remainingVisible.at(-1)?.id ?? fileTabs.at(-1)?.id ?? null),
     );
-    if (!replacement && !remaining.length && !fileTabs.length) setRightPanelOpen(false);
+    if (!replacement && !remainingVisible.length && !fileTabs.length && !visibleSideTabs.length)
+      setRightPanelOpen(false);
   };
 
   const handleCloseFileTab = useCallback(
@@ -2931,7 +2978,7 @@ export function AppShell() {
                   })
                 }
               />
-            ) : !terminalTabs.some((tab) => tab.id === activeFileTabId) ? (
+            ) : !visibleTerminalTabs.some((tab) => tab.id === activeFileTabId) ? (
               <div
                 style={{
                   height: "100%",
@@ -2945,33 +2992,38 @@ export function AppShell() {
                 {translate("files.noneOpen")}
               </div>
             ) : null}
-            {terminalTabs.map((tab) => (
-              <div
-                key={tab.id}
-                hidden={tab.id !== activeFileTabId}
-                style={{ width: "100%", height: "100%" }}
-              >
-                <TerminalPanel
-                  tab={tab}
-                  active={rightPanelOpen && tab.id === activeFileTabId}
-                  onRestart={() =>
-                    setTerminalTabs((tabs) =>
-                      tabs.map((item) =>
-                        item.id === tab.id ? { ...item, closing: "restart" } : item,
-                      ),
-                    )
-                  }
-                  onClosed={() => handleTerminalClosed(tab)}
-                  onCloseError={() =>
-                    setTerminalTabs((tabs) =>
-                      tabs.map((item) =>
-                        item.id === tab.id ? { ...item, closing: undefined } : item,
-                      ),
-                    )
-                  }
-                />
-              </div>
-            ))}
+            {terminalTabs.map((tab) => {
+              const isVisibleTerminal = visibleTerminalTabs.some(
+                (visible) => visible.id === tab.id,
+              );
+              return (
+                <div
+                  key={tab.id}
+                  hidden={!isVisibleTerminal || tab.id !== activeFileTabId}
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <TerminalPanel
+                    tab={tab}
+                    active={rightPanelOpen && isVisibleTerminal && tab.id === activeFileTabId}
+                    onRestart={() =>
+                      setTerminalTabs((tabs) =>
+                        tabs.map((item) =>
+                          item.id === tab.id ? { ...item, closing: "restart" } : item,
+                        ),
+                      )
+                    }
+                    onClosed={() => handleTerminalClosed(tab)}
+                    onCloseError={() =>
+                      setTerminalTabs((tabs) =>
+                        tabs.map((item) =>
+                          item.id === tab.id ? { ...item, closing: undefined } : item,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

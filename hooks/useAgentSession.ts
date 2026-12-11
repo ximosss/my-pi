@@ -48,6 +48,7 @@ import {
   CHAT_SCROLL_REATTACH_TOLERANCE,
   CHAT_SCROLL_TAIL_TOLERANCE,
   getLiveFollowAttached,
+  isScrollAtTail,
   VISIBLE_PAGE_SIZE,
 } from "@/lib/chat-lazy-load";
 import {
@@ -465,6 +466,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const pendingBranchScrollRef = useRef(false);
   const isNearBottomRef = useRef(true);
   const previousScrollTopRef = useRef(0);
+  const previousScrollHeightRef = useRef(0);
   const liveFollowFrameRef = useRef<number | null>(null);
   const executeBashRef =
     useRef<(command: string, excludeFromContext: boolean) => Promise<void> | undefined>(undefined);
@@ -565,6 +567,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // streaming content follows the tail.
     container.scrollTo({ top: container.scrollHeight, behavior });
     previousScrollTopRef.current = container.scrollTop;
+    previousScrollHeightRef.current = container.scrollHeight;
   }, []);
 
   const currentModel =
@@ -1403,9 +1406,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             agentRunningRef.current = true;
             setAgentRunning(true);
             setAgentPhase({ kind: "waiting_model" });
-            if (!deferInitialScrollRef.current && isNearBottomRef.current) {
-              setPromptAnchorActive(true);
-            }
+            setPromptAnchorActive(true);
           }
           break;
         }
@@ -1415,9 +1416,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           agentRunningRef.current = true;
           setAgentRunning(true);
           setAgentPhase({ kind: "waiting_model" });
-          if (!deferInitialScrollRef.current && isNearBottomRef.current) {
-            setPromptAnchorActive(true);
-          }
+          setPromptAnchorActive(true);
           dispatch({ type: "start" });
           break;
         case "agent_end":
@@ -1520,20 +1519,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
               }
             }
           }
-          // Live-follow the streaming output only when the user is already near
-          // the bottom of the message list. If they scrolled up, leave them there.
-          if (
-            !pendingScrollToUserRef.current &&
-            isNearBottomRef.current &&
-            liveFollowFrameRef.current === null
-          ) {
-            // Defer the scroll so React has time to update the DOM with the new
-            // streaming content; otherwise scrollIntoView may target stale layout.
-            liveFollowFrameRef.current = requestAnimationFrame(() => {
-              liveFollowFrameRef.current = null;
-              if (isNearBottomRef.current) scrollToBottom("auto");
-            });
-          }
+          // Default scroll behavior: keep the viewport anchored to the current
+          // reading position (with the newly sent prompt pinned at the top) so
+          // streaming replies and tool outputs grow downward without shifting
+          // visible content upward.
           break;
         }
         case "message_end": {
@@ -1671,7 +1660,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       notifyPromptStage,
       onAgentEnd,
       scheduleEventStreamClose,
-      scrollToBottom,
       settleUiStage,
       syncLiveModel,
     ],
@@ -2639,6 +2627,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       behavior: "instant",
     });
     previousScrollTopRef.current = container.scrollTop;
+    previousScrollHeightRef.current = container.scrollHeight;
   }, []);
 
   const scrollUserMsgToTop = useCallback(() => {
@@ -2657,12 +2646,25 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     isNearBottomRef.current = true;
     container.scrollTo({ top: targetTop, behavior: "auto" });
     previousScrollTopRef.current = container.scrollTop;
+    previousScrollHeightRef.current = container.scrollHeight;
   }, []);
 
   const handleScrollPositionChange = useCallback(() => {
     const container = scrollContainerRef.current;
     if (container) {
       const { scrollTop, clientHeight, scrollHeight } = container;
+      // When process details or tool outputs collapse, the browser clamps
+      // scrollTop upward before the prompt anchor spacer grows back. Ignore
+      // that involuntary shrink-clamp so recovery sees the user's real pre-
+      // collapse position instead of mistaking the clamp for manual upward scroll.
+      const isShrinkClamp =
+        scrollHeight < previousScrollHeightRef.current &&
+        scrollTop < previousScrollTopRef.current &&
+        isScrollAtTail(scrollTop, clientHeight, scrollHeight);
+      if (isShrinkClamp) {
+        previousScrollHeightRef.current = scrollHeight;
+        return;
+      }
       const isAgentRunning = agentRunningRef.current;
       const wasAttached = isNearBottomRef.current;
       const isAttached = getLiveFollowAttached(
@@ -2675,14 +2677,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       );
       isNearBottomRef.current = isAttached;
       previousScrollTopRef.current = scrollTop;
-      if (!wasAttached && isAttached && isAgentRunning) {
-        scrollToBottom("auto");
-      } else if (!isAttached && liveFollowFrameRef.current !== null) {
+      previousScrollHeightRef.current = scrollHeight;
+      if (!isAttached && liveFollowFrameRef.current !== null) {
         cancelAnimationFrame(liveFollowFrameRef.current);
         liveFollowFrameRef.current = null;
       }
     }
-  }, [scrollToBottom]);
+  }, []);
 
   // Load session on mount
   useEffect(() => {
@@ -2702,9 +2703,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
                 ? { kind: "waiting_model" }
                 : { kind: "running_command" },
             );
-            if (!deferInitialScrollRef.current) {
-              setPromptAnchorActive(true);
-            }
+            setPromptAnchorActive(true);
             dispatch({ type: "resume" });
             if (!agentState.state.isStreaming && agentState.state.isPromptRunning) {
               void waitForPromptSettlement(session.id);
@@ -2777,15 +2776,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     onBranchDataChange(data?.tree ?? [], activeLeafId, handleLeafChange);
   }, [data?.tree, activeLeafId, handleLeafChange, onBranchDataChange]);
 
+  const hasRenderedMessages = messages.length > 0;
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
     previousScrollTopRef.current = container.scrollTop;
+    previousScrollHeightRef.current = container.scrollHeight;
     container.addEventListener("scroll", handleScrollPositionChange, { passive: true });
     return () => {
       container.removeEventListener("scroll", handleScrollPositionChange);
     };
-  }, [messages.length, loading, handleScrollPositionChange]);
+  }, [hasRenderedMessages, loading, handleScrollPositionChange]);
 
   useLayoutEffect(() => {
     if (!pendingBranchScrollRef.current) return;
@@ -2803,11 +2804,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       } else if (!initialScrollDoneRef.current) {
         initialScrollDoneRef.current = true;
         scrollToBottom("instant");
-      } else if (!agentRunningRef.current && isNearBottomRef.current) {
-        scrollToBottom("auto");
       }
     }
-  }, [messages.length, agentRunning, scrollToBottom, scrollUserMsgToTop]);
+  }, [messages.length, scrollToBottom, scrollUserMsgToTop]);
 
   // Load the model list with bounded retries; loadModels exposes each failure.
   useEffect(() => {
