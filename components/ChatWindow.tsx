@@ -68,6 +68,7 @@ interface Props {
   sessionRunning?: boolean;
   runningSessionIds?: ReadonlySet<string>;
   newSessionCwd: string | null;
+  newSessionPending?: boolean;
   newSessionProjectId?: string | null;
   newSessionDraftKey: string | null;
   onAgentEnd?: () => void;
@@ -256,6 +257,7 @@ export function ChatWindow({
   sessionRunning,
   runningSessionIds,
   newSessionCwd,
+  newSessionPending = false,
   newSessionProjectId,
   newSessionDraftKey,
   onAgentEnd,
@@ -454,6 +456,7 @@ export function ChatWindow({
     handleNavigate,
     handleModelChange,
     ensureSessionForAttachments,
+    resolvedNewSessionCwd,
     handleCompact,
     handleSteer,
     handleFollowUp,
@@ -477,6 +480,7 @@ export function ChatWindow({
     session,
     sessionRunning,
     newSessionCwd,
+    newSessionPending,
     newSessionProjectId,
     newSessionDraftKey,
     newSessionSandbox,
@@ -1162,7 +1166,7 @@ export function ChatWindow({
     !streamState.isStreaming &&
     !sessionBusy;
   const hasStreamingContent = Boolean(streamState.streamingMessage?.content.length);
-  const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
+  const messageCwd = session?.cwd ?? resolvedNewSessionCwd ?? undefined;
   const promptAnchorSpacerRef = useRef<HTMLDivElement | null>(null);
   const promptAnchorSpacerHeightRef = useRef(0);
   const promptAnchorMeasureFrameRef = useRef<number | null>(null);
@@ -1365,7 +1369,7 @@ export function ChatWindow({
       onSoundToggle={onSoundToggle}
       onAudioUnlock={unlockAudio}
       draftKey={session?.id ?? newSessionDraftKey ?? undefined}
-      cwd={session?.cwd ?? newSessionCwd}
+      cwd={session?.cwd ?? resolvedNewSessionCwd}
       sessionId={session?.id}
       onEnsureSession={ensureSessionForAttachments}
     />

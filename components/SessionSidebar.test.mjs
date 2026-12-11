@@ -171,7 +171,7 @@ test("renders explicit Projects and Recents from session membership", () => {
     source,
     /onNewSession\?\.\(makeTemporarySessionId\(\), project\.primaryRoot, project\.id\)/,
   );
-  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), cwd, null\)/);
+  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), null, null\)/);
 });
 
 test("project collapse state is stored as collapsed ids and survives project refreshes", () => {
@@ -224,10 +224,11 @@ test("top-level New creates only local unassigned Recents chats", () => {
     source.indexOf("  const handleNewSession ="),
     source.indexOf("  const handleNewProjectSession ="),
   );
-  assert.match(handler, /const cwd = await requestDefaultCwd\(\)/);
+  assert.doesNotMatch(handler, /requestDefaultCwd\(|\/api\/default-cwd/);
   assert.doesNotMatch(handler, /if \(!selectedCwd\)|projectFor\(|isRemoteProjectSelection\(/);
+  assert.match(handler, /setSelectedCwd\(null\)/);
   assert.doesNotMatch(source, /onClick=\{handleNewSession\}\s*disabled=\{!selectedCwd\}/);
-  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), cwd, null\)/);
+  assert.match(source, /onNewSession\?\.\(makeTemporarySessionId\(\), null, null\)/);
   assert.match(
     source,
     /onNewSession\?\.\(makeTemporarySessionId\(\), project\.primaryRoot, project\.id\)/,

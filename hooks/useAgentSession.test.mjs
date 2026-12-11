@@ -158,7 +158,10 @@ test("the composer identifies the active Project", () => {
 });
 
 test("Sandbox controls are available and styled consistently before the first prompt", () => {
-  assert.match(source, /isNew && newSessionCwd[\s\S]*?override: "inherit"/);
+  assert.match(
+    source,
+    /isNew && \(newSessionCwd \|\| newSessionPending\)[\s\S]*?override: "inherit"/,
+  );
   assert.match(source, /sessionIdRef\.current \?\? \(await ensureNewSession\(\)\)/);
   assert.match(chatWindowSource, /newSessionSandbox/);
   assert.match(chatInputSource, /sandboxDropdownOpen/);
@@ -321,7 +324,7 @@ test("stale fresh-session completion cannot replace the active composer", () => 
     appShellSource.indexOf("  const handleAgentEnd = useCallback"),
   );
 
-  assert.match(newSessionSource, /const draftKey = `new:\$\{sessionId\}:\$\{cwd\}`/);
+  assert.match(newSessionSource, /const draftKey = `new:\$\{sessionId\}:\$\{cwd \?\? "pending"\}`/);
   assert.match(newSessionSource, /activeNewSessionDraftKeyRef\.current = draftKey/);
   assert.match(createdSource, /activeNewSessionDraftKeyRef\.current !== sourceDraftKey/);
   assert.match(cwdChangeSource, /const currentFreshCwd = newSessionCwd \?\? activeCwd/);

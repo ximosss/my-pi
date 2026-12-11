@@ -173,6 +173,7 @@ export function AppShell() {
   }, []);
   // The temporary id distinguishes consecutive fresh composers in one cwd.
   const [newSessionCwd, setNewSessionCwd] = useState<string | null>(null);
+  const [pendingNewWorkspace, setPendingNewWorkspace] = useState(false);
   const [newSessionProjectId, setNewSessionProjectId] = useState<string | null>(null);
   const [newSessionDraftId, setNewSessionDraftId] = useState("initial");
   const activeNewSessionDraftKeyRef = useRef<string | null>(null);
@@ -579,14 +580,16 @@ export function AppShell() {
   const activeWorkspaceRoot = selectedSession?.projectRoot ?? null;
   const visibleTerminalTabs = useMemo(
     () =>
-      activeWorkspaceCwd
-        ? terminalTabs.filter(
-            (tab) =>
-              tab.cwd === activeWorkspaceCwd ||
-              (activeWorkspaceRoot !== null && tab.cwd === activeWorkspaceRoot),
-          )
-        : terminalTabs,
-    [activeWorkspaceCwd, activeWorkspaceRoot, terminalTabs],
+      pendingNewWorkspace
+        ? []
+        : activeWorkspaceCwd
+          ? terminalTabs.filter(
+              (tab) =>
+                tab.cwd === activeWorkspaceCwd ||
+                (activeWorkspaceRoot !== null && tab.cwd === activeWorkspaceRoot),
+            )
+          : terminalTabs,
+    [activeWorkspaceCwd, activeWorkspaceRoot, pendingNewWorkspace, terminalTabs],
   );
 
   const panelTabs: Tab[] = useMemo(
@@ -831,8 +834,9 @@ export function AppShell() {
       invalidateWorkspaceRestore();
       const currentFreshCwd = newSessionCwd ?? activeCwd;
       setActiveCwd(cwd);
-      // Skip if cwd is null (initial mount).
+      // Skip if cwd is null (initial mount or deferred independent new chat).
       if (!cwd) return;
+      setPendingNewWorkspace(false);
       const newProject = projectKey ?? projectRoot ?? cwd;
       const currentProject =
         activeProjectKeyRef.current ?? (selectedSession ? workspaceKeyOf(selectedSession) : null);
@@ -939,6 +943,7 @@ export function AppShell() {
           return;
         }
       }
+      setPendingNewWorkspace(false);
       setNewSessionCwd(null);
       setNewSessionProjectId(null);
       setSelectedSession(session);
@@ -975,10 +980,10 @@ export function AppShell() {
   );
 
   const handleNewSession = useCallback(
-    (sessionId: string, cwd: string, projectId: string | null = null) => {
+    (sessionId: string, cwd: string | null, projectId: string | null = null) => {
       invalidateWorkspaceRestore();
-      const draftKey = `new:${sessionId}:${cwd}`;
-      rekeyDraft(parkedNewSessionDraftKey(cwd), draftKey);
+      const draftKey = `new:${sessionId}:${cwd ?? "pending"}`;
+      if (cwd) rekeyDraft(parkedNewSessionDraftKey(cwd), draftKey);
       activeNewSessionDraftKeyRef.current = draftKey;
       const previousProject =
         activeProjectKeyRef.current ?? (selectedSession ? workspaceKeyOf(selectedSession) : null);
@@ -992,6 +997,7 @@ export function AppShell() {
       setNewSessionDraftId(sessionId);
       setSelectedSession(null);
       setNewSessionCwd(cwd);
+      setPendingNewWorkspace(cwd === null);
       setNewSessionProjectId(projectId);
       setSessionKey((k) => k + 1);
       setBranchTree([]);
@@ -1143,8 +1149,11 @@ export function AppShell() {
       if (activeNewSessionDraftKeyRef.current !== sourceDraftKey) return;
       invalidateWorkspaceRestore();
       activeNewSessionDraftKeyRef.current = null;
+      setPendingNewWorkspace(false);
       setNewSessionCwd(null);
       setNewSessionProjectId(null);
+      setActiveCwd(session.cwd);
+      activeProjectKeyRef.current = workspaceKeyOf(session);
       setSelectedSession(session);
       hydrateSelectedSession(session.id);
       router.replace(`?session=${encodeURIComponent(session.id)}`, { scroll: false });
@@ -1280,6 +1289,7 @@ export function AppShell() {
       activeNewSessionDraftKeyRef.current = null;
       setRefreshKey((k) => k + 1);
       setSessionKey((k) => k + 1);
+      setPendingNewWorkspace(false);
       setNewSessionCwd(null);
       setNewSessionProjectId(null);
       setSelectedSession((prev) => ({
@@ -1382,6 +1392,7 @@ export function AppShell() {
         setNewSessionDraftId(draftId);
         activeNewSessionDraftKeyRef.current = cwd ? `new:${draftId}:${cwd}` : null;
         setSelectedSession(null);
+        setPendingNewWorkspace(false);
         setNewSessionCwd(cwd ?? null);
         setNewSessionProjectId(selectedSession.projectId ?? null);
         setSessionKey((k) => k + 1);
@@ -1448,7 +1459,22 @@ export function AppShell() {
   );
 
   const handleToggleTerminal = useCallback(() => {
-    if (!activeWorkspaceCwd || isMobile) return;
+    if (isMobile) return;
+    if (!activeWorkspaceCwd) {
+      if (!pendingNewWorkspace) return;
+      void fetch("/api/default-cwd", { method: "POST" })
+        .then((res) => (res.ok ? (res.json() as Promise<{ cwd?: string }>) : null))
+        .then((data) => {
+          if (!data?.cwd) return;
+          setPendingNewWorkspace(false);
+          setNewSessionCwd(data.cwd);
+          setActiveCwd(data.cwd);
+          activeProjectKeyRef.current = data.cwd;
+          handleOpenTerminal(data.cwd);
+        })
+        .catch(() => {});
+      return;
+    }
     const toggle = resolveTerminalToggle(
       visibleTerminalTabs,
       activeWorkspaceCwd,
@@ -1465,18 +1491,17 @@ export function AppShell() {
     activeFileTabId,
     handleOpenTerminal,
     isMobile,
+    pendingNewWorkspace,
     rightPanelOpen,
     visibleTerminalTabs,
   ]);
 
-  const createIndependentChat = useCallback(async () => {
-    try {
-      const response = await fetch("/api/default-cwd", { method: "POST" });
-      const data = (await response.json()) as { cwd?: string };
-      if (response.ok && data.cwd) handleNewSession(crypto.randomUUID(), data.cwd, null);
-    } catch {
-      // Keep the current chat intact if workspace allocation fails.
-    }
+  const createIndependentChat = useCallback(() => {
+    const sessionId =
+      typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    handleNewSession(sessionId, null, null);
   }, [handleNewSession]);
   const openSearch = useCallback(() => {
     setActiveTopPanel(null);
@@ -1543,17 +1568,21 @@ export function AppShell() {
     );
   }, [selectedSession]);
 
-  // Show chat area if a session is selected, or if we have a cwd to start a new session in
+  // Show chat area if a session is selected, or if we have a cwd or deferred independent chat
   const effectiveNewSessionCwd =
-    newSessionCwd ?? (selectedSession === null && activeCwd ? activeCwd : null);
+    newSessionCwd ??
+    (selectedSession === null && !pendingNewWorkspace && activeCwd ? activeCwd : null);
+  const isPendingNewSession =
+    selectedSession === null && pendingNewWorkspace && effectiveNewSessionCwd === null;
   const newSessionDraftKey =
-    selectedSession === null && effectiveNewSessionCwd
-      ? `new:${newSessionDraftId}:${effectiveNewSessionCwd}`
+    selectedSession === null && (effectiveNewSessionCwd || isPendingNewSession)
+      ? `new:${newSessionDraftId}:${effectiveNewSessionCwd ?? "pending"}`
       : null;
   useLayoutEffect(() => {
     activeNewSessionDraftKeyRef.current = newSessionDraftKey;
   }, [newSessionDraftKey]);
-  const showChat = selectedSession !== null || effectiveNewSessionCwd !== null;
+  const showChat =
+    selectedSession !== null || effectiveNewSessionCwd !== null || isPendingNewSession;
   const projectTrustCwd = selectedSession?.cwd ?? effectiveNewSessionCwd;
   // While restoring initial session from URL, don't show the placeholder
   const showPlaceholder = initialSessionRestored && !showChat;
@@ -1640,6 +1669,7 @@ export function AppShell() {
         selectedSessionId={selectedSession?.id ?? null}
         onSelectSession={handleSelectSession}
         onNewSession={handleNewSession}
+        pendingNewSession={isPendingNewSession}
         initialSessionId={initialSessionId}
         skipInitialProjectSelection={initialNavigation.requestedCwd !== null}
         onInitialRestoreDone={handleInitialRestoreDone}
@@ -2619,6 +2649,7 @@ export function AppShell() {
                 )}
                 runningSessionIds={runningSessionIds}
                 newSessionCwd={effectiveNewSessionCwd}
+                newSessionPending={isPendingNewSession}
                 newSessionProjectId={newSessionProjectId}
                 newSessionDraftKey={newSessionDraftKey}
                 onAgentEnd={handleAgentEnd}

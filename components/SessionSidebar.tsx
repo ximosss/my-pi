@@ -137,7 +137,8 @@ interface Props {
     entryId?: string,
     blockIndex?: number,
   ) => void;
-  onNewSession?: (sessionId: string, cwd: string, projectId?: string | null) => void;
+  onNewSession?: (sessionId: string, cwd: string | null, projectId?: string | null) => void;
+  pendingNewSession?: boolean;
   initialSessionId?: string | null;
   skipInitialProjectSelection?: boolean;
   onInitialRestoreDone?: () => void;
@@ -399,6 +400,7 @@ export function SessionSidebar({
   selectedSessionId,
   onSelectSession,
   onNewSession,
+  pendingNewSession = false,
   initialSessionId,
   skipInitialProjectSelection,
   onInitialRestoreDone,
@@ -765,11 +767,16 @@ export function SessionSidebar({
   // in a project share one list; selecting a session follows its checkout.
   const lastSyncedCwdPropRef = useRef<string | null>(null);
   useEffect(() => {
+    if (pendingNewSession && !selectedCwdProp) {
+      lastSyncedCwdPropRef.current = null;
+      setSelectedCwd(null);
+      return;
+    }
     if (selectedCwdProp && selectedCwdProp !== lastSyncedCwdPropRef.current) {
       lastSyncedCwdPropRef.current = selectedCwdProp;
       setSelectedCwd(selectedCwdProp);
     }
-  }, [selectedCwdProp]);
+  }, [pendingNewSession, selectedCwdProp]);
 
   // Load worktrees for the current effective cwd
   const [wtRefreshKey, setWtRefreshKey] = useState(0);
@@ -826,10 +833,12 @@ export function SessionSidebar({
   }, [selectedCwd, selectedSessionId, wtRefreshKey, refreshKey]);
 
   // Auto-select cwd and restore session from URL on first load
+  const initialAutoSelectedRef = useRef(false);
   useEffect(() => {
-    if (allSessions.length === 0 || skipInitialProjectSelection) return;
+    if (allSessions.length === 0 || skipInitialProjectSelection || pendingNewSession) return;
 
-    if (selectedCwd === null) {
+    if (selectedCwd === null && !initialAutoSelectedRef.current) {
+      initialAutoSelectedRef.current = true;
       // If restoring a session, set cwd to match that session
       if (initialSessionId && !restoredRef.current) {
         restoredRef.current = true;
@@ -850,6 +859,7 @@ export function SessionSidebar({
     selectedCwd,
     initialSessionId,
     skipInitialProjectSelection,
+    pendingNewSession,
     onSelectSession,
     onInitialRestoreDone,
   ]);
@@ -975,15 +985,15 @@ export function SessionSidebar({
     [],
   );
 
-  const handleNewSession = useCallback(async () => {
-    // Global New always gets a private local workspace, regardless of the
-    // previously selected chat or Project. Project + keeps its explicit cwd.
-    const cwd = await requestDefaultCwd();
-    if (!cwd) return;
-    if (cwd !== selectedCwd) setSelectedCwd(cwd);
-    // Pi will be spawned lazily when the user sends the first message.
-    onNewSession?.(makeTemporarySessionId(), cwd, null);
-  }, [makeTemporarySessionId, selectedCwd, onNewSession, requestDefaultCwd]);
+  const handleNewSession = useCallback(() => {
+    // Global New defers allocating a private ~/pi-chats/<uuid> workspace until
+    // the user actually sends a message or initializes the session, avoiding
+    // empty directories when switching back to existing chats.
+    initialAutoSelectedRef.current = true;
+    lastSyncedCwdPropRef.current = null;
+    setSelectedCwd(null);
+    onNewSession?.(makeTemporarySessionId(), null, null);
+  }, [makeTemporarySessionId, onNewSession]);
 
   const handleNewProjectSession = useCallback(
     (project: SidebarProject) => {

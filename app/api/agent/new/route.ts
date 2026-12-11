@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { existsSync } from "fs";
 import { randomUUID } from "crypto";
+import { createChatWorkspace } from "@/lib/chat-workspace";
 import { allowFileRoot } from "@/lib/file-access";
 import { invalidateSessionListCache } from "@/lib/session-reader";
 import { startRpcSession } from "@/lib/rpc-manager";
@@ -36,8 +37,12 @@ export async function POST(req: Request) {
   let commandType: string | undefined;
   let promptAccepted = false;
   try {
-    const body = (await req.json()) as { cwd?: string; [key: string]: unknown };
-    const { cwd, ...requestedCommand } = body;
+    const body = (await req.json()) as {
+      cwd?: string | null;
+      allocateWorkspace?: boolean;
+      [key: string]: unknown;
+    };
+    const { cwd: rawCwd, allocateWorkspace, ...requestedCommand } = body;
     const command: Record<string, unknown> = {
       ...requestedCommand,
       ...(requestedCommand.thinkingLevel === undefined
@@ -50,9 +55,10 @@ export async function POST(req: Request) {
       typeof command.projectId === "string" ? getRemoteProject(command.projectId) : undefined;
     if (remoteProject) {
       if (
-        !cwd ||
-        typeof cwd !== "string" ||
-        (cwd !== remoteProject.primaryRoot && !cwd.startsWith(`${remoteProject.primaryRoot}/`))
+        !rawCwd ||
+        typeof rawCwd !== "string" ||
+        (rawCwd !== remoteProject.primaryRoot &&
+          !rawCwd.startsWith(`${remoteProject.primaryRoot}/`))
       ) {
         return NextResponse.json(
           { error: "Session directory is outside the selected remote Project" },
@@ -62,7 +68,7 @@ export async function POST(req: Request) {
       const response = await remoteFetch(remoteProject.connectionId, "/api/agent/new", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cwd, ...command, projectId: remoteProject.remoteProjectId }),
+        body: JSON.stringify({ cwd: rawCwd, ...command, projectId: remoteProject.remoteProjectId }),
       });
       const data = transformRemoteSessionReferences(
         await response.json(),
@@ -72,25 +78,6 @@ export async function POST(req: Request) {
         status: response.status,
         headers: { "Cache-Control": "no-store" },
       });
-    }
-
-    if (!cwd || typeof cwd !== "string") {
-      return NextResponse.json(
-        {
-          error: "cwd is required",
-          ...(commandType === "prompt" ? { code: "prompt_rejected", accepted: false } : {}),
-        },
-        { status: 400 },
-      );
-    }
-    if (!existsSync(cwd)) {
-      return NextResponse.json(
-        {
-          error: `Directory does not exist: ${cwd}`,
-          ...(commandType === "prompt" ? { code: "prompt_rejected", accepted: false } : {}),
-        },
-        { status: 400 },
-      );
     }
 
     // Use a one-time key so startRpcSession's lock doesn't conflict with real session ids
@@ -113,15 +100,51 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Invalid project id" }, { status: 400 });
       }
       explicitProjectId = projectId;
+    }
+
+    let cwd: string;
+    if (allocateWorkspace === true && (rawCwd === undefined || rawCwd === null)) {
       if (explicitProjectId) {
-        const project = getProject(explicitProjectId);
-        if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
-        if (!(await isPathInProject(cwd, project))) {
-          return NextResponse.json(
-            { error: "Session directory is outside the selected project" },
-            { status: 400 },
-          );
-        }
+        return NextResponse.json(
+          {
+            error: "Cannot allocate an independent workspace for a Project session",
+            ...(commandType === "prompt" ? { code: "prompt_rejected", accepted: false } : {}),
+          },
+          { status: 400 },
+        );
+      }
+      cwd = createChatWorkspace();
+      allowFileRoot(cwd);
+    } else {
+      if (!rawCwd || typeof rawCwd !== "string") {
+        return NextResponse.json(
+          {
+            error: "cwd is required",
+            ...(commandType === "prompt" ? { code: "prompt_rejected", accepted: false } : {}),
+          },
+          { status: 400 },
+        );
+      }
+      if (!existsSync(rawCwd)) {
+        return NextResponse.json(
+          {
+            error: `Directory does not exist: ${rawCwd}`,
+            ...(commandType === "prompt" ? { code: "prompt_rejected", accepted: false } : {}),
+          },
+          { status: 400 },
+        );
+      }
+      cwd = rawCwd;
+    }
+
+    if (explicitProjectId) {
+      const project = getProject(explicitProjectId);
+      if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+      if (!(await isPathInProject(cwd, project))) {
+        return NextResponse.json(
+          { error: "Session directory is outside the selected project" },
+          { status: 400 },
+        );
       }
     }
 
@@ -151,6 +174,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         success: true,
         sessionId: realSessionId,
+        cwd,
         data: null,
         model: state.model ? { provider: state.model.provider, modelId: state.model.id } : null,
         thinkingLevel: state.thinkingLevel,
@@ -163,6 +187,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       success: true,
       sessionId: realSessionId,
+      cwd,
       data: result,
       model: state.model ? { provider: state.model.provider, modelId: state.model.id } : null,
       thinkingLevel: state.thinkingLevel,

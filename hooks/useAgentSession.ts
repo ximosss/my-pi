@@ -183,6 +183,8 @@ export interface UseAgentSessionOptions {
   session: SessionInfo | null;
   sessionRunning?: boolean;
   newSessionCwd: string | null;
+  /** True when starting an independent chat whose ~/pi-chats/<uuid> workspace is allocated lazily. */
+  newSessionPending?: boolean;
   /** null is an explicit Recent chat; undefined preserves legacy callers. */
   newSessionProjectId?: string | null;
   newSessionDraftKey: string | null;
@@ -335,6 +337,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
     session,
     newSessionCwd,
+    newSessionPending = false,
     newSessionProjectId,
     newSessionDraftKey,
     onAgentEnd,
@@ -354,7 +357,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     onSessionStatsPanelOpen,
   } = opts;
 
-  const isNew = session === null && newSessionCwd !== null;
+  const isNew = session === null && (newSessionCwd !== null || newSessionPending);
+  const [allocatedNewSessionCwd, setAllocatedNewSessionCwd] = useState<string | null>(null);
+  const resolvedNewSessionCwd = newSessionCwd ?? allocatedNewSessionCwd;
+  const resolvedNewSessionCwdRef = useRef<string | null>(resolvedNewSessionCwd);
+  resolvedNewSessionCwdRef.current = resolvedNewSessionCwd;
 
   const [data, setData] = useState<SessionData | null>(null);
   const [loading, setLoading] = useState(!isNew);
@@ -394,12 +401,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     override: SandboxOverride;
     effective: SandboxPolicy;
   } | null>(() =>
-    isNew && newSessionCwd
+    isNew && (newSessionCwd || newSessionPending)
       ? {
           override: "inherit",
           effective: {
             mode: opts.newSessionSandbox?.mode ?? "off",
-            projectRoot: opts.newSessionSandbox?.projectRoot ?? newSessionCwd,
+            projectRoot: opts.newSessionSandbox?.projectRoot ?? newSessionCwd ?? "",
             network: opts.newSessionSandbox?.network ?? false,
           },
         }
@@ -525,12 +532,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   useEffect(() => {
     setSandboxError(null);
     if (!existingSessionId) {
-      if (isNew && newSessionCwd && !sessionIdRef.current) {
+      if (isNew && (resolvedNewSessionCwd || newSessionPending) && !sessionIdRef.current) {
         setSandbox({
           override: "inherit",
           effective: {
             mode: opts.newSessionSandbox?.mode ?? "off",
-            projectRoot: opts.newSessionSandbox?.projectRoot ?? newSessionCwd,
+            projectRoot: opts.newSessionSandbox?.projectRoot ?? resolvedNewSessionCwd ?? "",
             network: opts.newSessionSandbox?.network ?? false,
           },
         });
@@ -562,7 +569,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       active = false;
       window.removeEventListener("pi-web:sandbox-changed", loadSandbox);
     };
-  }, [existingSessionId, isNew, newSessionCwd, opts.newSessionSandbox]);
+  }, [existingSessionId, isNew, newSessionPending, opts.newSessionSandbox, resolvedNewSessionCwd]);
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
     const container = scrollContainerRef.current;
@@ -836,7 +843,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const promoteNewSession = useCallback(
     (messageCount = 0, firstMessage = "(no messages)") => {
       const sid = sessionIdRef.current;
-      if (!isNew || !newSessionCwd || !sid || newSessionPromotedRef.current) return;
+      const effectiveCwd = resolvedNewSessionCwdRef.current;
+      if (!isNew || !effectiveCwd || !sid || newSessionPromotedRef.current) return;
       newSessionPromotedRef.current = true;
       const provisionalDraftKey = newSessionDraftKey;
       if (!provisionalDraftKey) return;
@@ -850,7 +858,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         {
           id: sid,
           path: "",
-          cwd: newSessionCwd,
+          cwd: effectiveCwd,
           name: undefined,
           created: new Date().toISOString(),
           modified: new Date().toISOString(),
@@ -862,19 +870,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         provisionalDraftKey,
       );
     },
-    [
-      isNew,
-      newSessionCwd,
-      newSessionProjectId,
-      newSessionDraftKey,
-      onSessionCreated,
-      opts.chatInputRef,
-    ],
+    [isNew, newSessionProjectId, newSessionDraftKey, onSessionCreated, opts.chatInputRef],
   );
 
   const ensureNewSession = useCallback(async () => {
     if (sessionIdRef.current) return sessionIdRef.current;
-    if (!isNew || !newSessionCwd) return sessionIdRef.current;
+    const targetCwd = resolvedNewSessionCwdRef.current;
+    if (!isNew || (!targetCwd && !newSessionPending)) return sessionIdRef.current;
     if (ensuringNewSessionRef.current) return ensuringNewSessionRef.current;
 
     const promise = (async () => {
@@ -887,7 +889,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          cwd: newSessionCwd,
+          ...(targetCwd ? { cwd: targetCwd } : { allocateWorkspace: true }),
           type: "ensure_session",
           ...(newSessionProjectId !== undefined ? { projectId: newSessionProjectId } : {}),
           ...(selectedModel
@@ -899,11 +901,16 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const result = (await res.json()) as {
         sessionId: string;
+        cwd?: string;
         model?: SelectedModel | null;
         thinkingLevel?: ThinkingLevelOption;
       };
       const realId = result.sessionId;
       sessionIdRef.current = realId;
+      if (result.cwd) {
+        resolvedNewSessionCwdRef.current = result.cwd;
+        setAllocatedNewSessionCwd(result.cwd);
+      }
       if (result.model && newSessionModelOverrideRef.current === selectedModel) {
         setPendingModel(result.model);
         if (!selectedModel) setNewSessionDefaultModel(result.model);
@@ -920,7 +927,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } finally {
       ensuringNewSessionRef.current = null;
     }
-  }, [isNew, newSessionCwd, newSessionProjectId]);
+  }, [isNew, newSessionPending, newSessionProjectId]);
+
+  const ensureSessionForAttachments = useCallback(async () => {
+    const sid = sessionIdRef.current ?? (await ensureNewSession());
+    if (!sid) return null;
+    return { sessionId: sid, cwd: session?.cwd ?? resolvedNewSessionCwdRef.current };
+  }, [ensureNewSession, session?.cwd]);
 
   const loadSessionTools = useCallback(async () => {
     const sid = sessionIdRef.current ?? (await ensureNewSession());
@@ -1772,7 +1785,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       let promptRequestStarted = false;
 
       try {
-        if (isNew && newSessionCwd) {
+        if (isNew && (resolvedNewSessionCwdRef.current || newSessionPending)) {
           const selectedModel = newSessionModel;
           const existingSid = sessionIdRef.current ?? (await ensuringNewSessionRef.current);
           const sid = existingSid ?? (await ensureNewSession());
@@ -1849,7 +1862,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     },
     [
       isNew,
-      newSessionCwd,
+      newSessionPending,
       newSessionModel,
       session,
       ensureNewSession,
@@ -3001,7 +3014,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     handleFork,
     handleNavigate,
     handleModelChange,
-    ensureSessionForAttachments: ensureNewSession,
+    ensureSessionForAttachments,
+    resolvedNewSessionCwd,
     handleCompact,
     handleSteer,
     handleFollowUp,

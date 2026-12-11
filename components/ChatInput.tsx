@@ -56,7 +56,7 @@ import { OpenAICodexUsageBadge } from "./OpenAICodexUsageBadge";
 import { ApprovalModeControl } from "./ApprovalModeControl";
 import type { ApprovalMode } from "@/lib/session-approval";
 import { DEFAULT_SESSION_APPROVAL_MODE } from "@/lib/session-defaults";
-import { useChatFileUpload } from "@/hooks/useChatFileUpload";
+import { useChatFileUpload, type EnsureUploadSessionResult } from "@/hooks/useChatFileUpload";
 import { ChatAttachmentCards } from "./ChatAttachmentCards";
 import { ImagePreview } from "./ImagePreview";
 import {
@@ -137,7 +137,7 @@ interface Props {
   /** Session working directory — enables the @ file autocomplete menu */
   cwd?: string | null;
   sessionId?: string | null;
-  onEnsureSession?: () => Promise<string | null>;
+  onEnsureSession?: () => Promise<EnsureUploadSessionResult>;
   projectContext?: { name: string; primaryRoot: string } | null;
   hasActiveSession?: boolean;
 }

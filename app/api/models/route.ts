@@ -1,4 +1,5 @@
 import { stat } from "fs/promises";
+import { tmpdir } from "os";
 import { resolve } from "path";
 import {
   createAgentSessionServices,
@@ -128,7 +129,17 @@ export async function GET(req: Request) {
       },
     });
   }
-  const requestedCwd = url.searchParams.get("cwd") || process.cwd();
+  const requestedCwd = url.searchParams.get("cwd");
+  if (!requestedCwd) {
+    // Unassigned lazy new chats have no workspace directory yet; load global
+    // models without probing process.cwd() or requiring an allowed project root.
+    const globalCwd = resolve(tmpdir());
+    try {
+      return Response.json(await loadModelsWithCache(globalCwd, () => loadModels(globalCwd)));
+    } catch {
+      return Response.json(withSafeModelLoadFailure(EMPTY_MODELS));
+    }
+  }
   const cwd = resolve(requestedCwd);
 
   let cwdStat;
