@@ -7,6 +7,7 @@ import {
   getToolSourceGroup,
   type ToolEntry,
 } from "@/lib/tool-types";
+import { ToolGroupToggle } from "./ToolGroupToggle";
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -254,13 +255,15 @@ export function ToolDefinitionsPanel({
                       {group.isBuiltIn ? translate("tools.builtInGroup") : group.label}
                     </span>
                     {canEdit ? (
-                      <button
-                        type="button"
-                        className="tool-definitions-group-toggle"
-                        onClick={() => toggleGroup(group)}
-                      >
-                        {allEnabled ? translate("tools.turnOff") : translate("tools.turnOn")}
-                      </button>
+                      <ToolGroupToggle
+                        activeCount={groupActiveCount}
+                        totalCount={group.tools.length}
+                        groupLabel={group.isBuiltIn ? translate("tools.builtInGroup") : group.label}
+                        actionLabel={
+                          allEnabled ? translate("tools.turnOff") : translate("tools.turnOn")
+                        }
+                        onToggle={() => toggleGroup(group)}
+                      />
                     ) : (
                       <span className="tool-definitions-group-count">
                         {groupActiveCount}/{group.tools.length}
@@ -488,18 +491,6 @@ export function ToolDefinitionsPanel({
           text-transform: uppercase;
           letter-spacing: 0.03em;
           color: var(--text-dim);
-        }
-        .tool-definitions-group-toggle {
-          border: none;
-          background: transparent;
-          color: var(--accent);
-          font-size: 10px;
-          cursor: pointer;
-          padding: 0 2px;
-          white-space: nowrap;
-        }
-        .tool-definitions-group-toggle:hover {
-          text-decoration: underline;
         }
         .tool-definitions-group-count {
           font-size: 10px;

@@ -6,6 +6,7 @@ import { sendAgentCommand } from "@/lib/agent-client";
 import type { ToolCatalogEntry, ToolsResponse } from "@/lib/api-types";
 import { getLastSettingsSelection, setLastSettingsSelection } from "@/lib/settings-navigation";
 import { getToolParameterFields } from "./ToolDefinitionsPanel";
+import { ToolGroupToggle } from "./ToolGroupToggle";
 import {
   ConfigBanner,
   ConfigButton,
@@ -231,50 +232,50 @@ export function ToolsConfig({ cwd, sessionId, onClose, onReloaded, embedded = fa
             ) : groups.length === 0 ? (
               <ConfigEmptyState>{t("tools.noTools")}</ConfigEmptyState>
             ) : (
-              groups.map((group) => (
-                <div key={group.id}>
-                  <div className="tools-config-group-row">
-                    <ConfigSidebarGroupLabel>
-                      {group.isBuiltIn ? t("tools.builtInGroup") : group.label}
-                    </ConfigSidebarGroupLabel>
-                    <button
-                      type="button"
-                      className="tools-config-group-action"
-                      disabled={saving}
-                      onClick={() => {
-                        const allEnabled = group.tools.every(
-                          (tool) => tool.policy.effectiveEnabled,
-                        );
-                        void patchPolicy({
-                          toolNames: group.tools.map((tool) => tool.name),
-                          scope: "project",
-                          enabled: !allEnabled,
-                        });
-                      }}
-                    >
-                      {group.tools.every((tool) => tool.policy.effectiveEnabled)
-                        ? t("tools.turnOff")
-                        : t("tools.turnOn")}
-                    </button>
+              groups.map((group) => {
+                const groupLabel = group.isBuiltIn ? t("tools.builtInGroup") : group.label;
+                const activeCount = group.tools.filter(
+                  (tool) => tool.policy.effectiveEnabled,
+                ).length;
+                const allEnabled = activeCount === group.tools.length;
+                return (
+                  <div key={group.id}>
+                    <div className="tools-config-group-row">
+                      <ConfigSidebarGroupLabel>{groupLabel}</ConfigSidebarGroupLabel>
+                      <ToolGroupToggle
+                        activeCount={activeCount}
+                        totalCount={group.tools.length}
+                        groupLabel={groupLabel}
+                        actionLabel={allEnabled ? t("tools.turnOff") : t("tools.turnOn")}
+                        disabled={saving}
+                        onToggle={() => {
+                          void patchPolicy({
+                            toolNames: group.tools.map((tool) => tool.name),
+                            scope: "project",
+                            enabled: !allEnabled,
+                          });
+                        }}
+                      />
+                    </div>
+                    {group.tools.map((tool) => {
+                      const selected = tool.name === selectedTool?.name;
+                      return (
+                        <ConfigSidebarItem
+                          key={tool.name}
+                          active={selected}
+                          onClick={() => setSelectedName(tool.name)}
+                        >
+                          <ConfigStatusDot active={tool.policy.effectiveEnabled} />
+                          <ConfigSidebarText>{tool.name}</ConfigSidebarText>
+                          <span className="tool-definitions-tokens">
+                            {formatApproxTokens(tool.schemaChars)}
+                          </span>
+                        </ConfigSidebarItem>
+                      );
+                    })}
                   </div>
-                  {group.tools.map((tool) => {
-                    const selected = tool.name === selectedTool?.name;
-                    return (
-                      <ConfigSidebarItem
-                        key={tool.name}
-                        active={selected}
-                        onClick={() => setSelectedName(tool.name)}
-                      >
-                        <ConfigStatusDot active={tool.policy.effectiveEnabled} />
-                        <ConfigSidebarText>{tool.name}</ConfigSidebarText>
-                        <span className="tool-definitions-tokens">
-                          {formatApproxTokens(tool.schemaChars)}
-                        </span>
-                      </ConfigSidebarItem>
-                    );
-                  })}
-                </div>
-              ))
+                );
+              })
             )}
           </ConfigSidebarList>
         </ConfigSidebar>

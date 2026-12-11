@@ -3532,20 +3532,114 @@ span.token.table {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding-right: 10px;
 }
 
-.tools-config-group-action {
-  border: none;
-  background: transparent;
-  color: var(--accent);
-  font-size: 10px;
-  cursor: pointer;
-  padding: 2px 4px;
+.tools-config-group-row > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.tools-config-group-action:hover:not(:disabled) {
-  text-decoration: underline;
+.tool-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 2px 3px 2px 5px;
+  margin: -2px -3px -2px 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease,
+    opacity 0.14s ease;
+}
+
+.tool-group-toggle:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
+
+.tool-group-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.tool-group-toggle:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.tool-group-toggle-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tool-group-toggle-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 24px;
+  height: 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-selected);
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.tool-group-toggle-knob {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition:
+    transform 0.14s ease,
+    background 0.14s ease;
+}
+
+.tool-group-toggle.is-mixed .tool-group-toggle-track {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 26%, var(--bg-selected));
+}
+
+.tool-group-toggle.is-mixed .tool-group-toggle-knob {
+  transform: translateX(5px);
+  background: color-mix(in srgb, var(--accent) 85%, var(--text));
+}
+
+.tool-group-toggle.is-on .tool-group-toggle-track {
+  border-color: color-mix(in srgb, var(--accent) 75%, var(--border));
+  background: color-mix(in srgb, var(--accent) 78%, var(--bg-panel));
+}
+
+.tool-group-toggle.is-on .tool-group-toggle-knob {
+  transform: translateX(10px);
+  background: var(--bg);
+}
+
+.tool-group-toggle:hover:not(:disabled) .tool-group-toggle-track {
+  border-color: var(--border-strong, var(--text-dim));
+}
+
+.tool-group-toggle.is-on:hover:not(:disabled) .tool-group-toggle-track {
+  border-color: var(--accent);
+  background: var(--accent);
 }
 
 .tools-config-meta-row {

@@ -54,6 +54,7 @@ import type { SandboxOverride, SandboxPolicy } from "@/lib/sandbox/types";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { OpenAICodexUsageBadge } from "./OpenAICodexUsageBadge";
 import { ApprovalModeControl } from "./ApprovalModeControl";
+import { ToolGroupToggle } from "./ToolGroupToggle";
 import type { ApprovalMode } from "@/lib/session-approval";
 import { DEFAULT_SESSION_APPROVAL_MODE } from "@/lib/session-defaults";
 import { useChatFileUpload, type EnsureUploadSessionResult } from "@/hooks/useChatFileUpload";
@@ -3555,106 +3556,106 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput(
                               {t("tools.noTools")}
                             </div>
                           ) : (
-                            groupedComposerTools.map((group) => (
-                              <div key={group.id} style={{ paddingBottom: 4 }}>
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "space-between",
-                                    padding: "5px 10px 3px",
-                                    fontSize: 10,
-                                    fontWeight: 600,
-                                    color: "var(--text-dim)",
-                                    textTransform: "uppercase",
-                                    letterSpacing: "0.03em",
-                                  }}
-                                >
-                                  <span
-                                    style={{
-                                      overflow: "hidden",
-                                      textOverflow: "ellipsis",
-                                      whiteSpace: "nowrap",
-                                    }}
-                                  >
-                                    {group.isBuiltIn ? t("tools.builtInGroup") : group.label}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    disabled={toolsChanging}
-                                    onClick={() => {
-                                      if (!tools) return;
-                                      const allOn = group.items.every((item) => item.active);
-                                      const next = new Set(
-                                        tools
-                                          .filter((item) => item.active)
-                                          .map((item) => item.name),
-                                      );
-                                      for (const item of group.items) {
-                                        if (allOn) next.delete(item.name);
-                                        else next.add(item.name);
-                                      }
-                                      void onToolsChange([...next]);
-                                    }}
-                                    style={{
-                                      border: "none",
-                                      background: "transparent",
-                                      color: "var(--accent)",
-                                      fontSize: 10,
-                                      cursor: "pointer",
-                                      padding: 0,
-                                    }}
-                                  >
-                                    {group.items.every((item) => item.active)
-                                      ? t("tools.turnOff")
-                                      : t("tools.turnOn")}
-                                  </button>
-                                </div>
-                                {group.items.map((tool) => (
-                                  <label
-                                    key={tool.name}
+                            groupedComposerTools.map((group) => {
+                              const groupLabel = group.isBuiltIn
+                                ? t("tools.builtInGroup")
+                                : group.label;
+                              const activeCount = group.items.filter((item) => item.active).length;
+                              const allOn = activeCount === group.items.length;
+                              return (
+                                <div key={group.id} style={{ paddingBottom: 4 }}>
+                                  <div
                                     style={{
                                       display: "flex",
                                       alignItems: "center",
+                                      justifyContent: "space-between",
                                       gap: 8,
-                                      padding: "5px 10px",
-                                      cursor: toolsChanging ? "wait" : "pointer",
-                                      fontSize: 12,
-                                      color: tool.active ? "var(--text)" : "var(--text-muted)",
+                                      padding: "5px 10px 3px",
+                                      fontSize: 10,
+                                      fontWeight: 600,
+                                      color: "var(--text-dim)",
+                                      textTransform: "uppercase",
+                                      letterSpacing: "0.03em",
                                     }}
                                   >
-                                    <input
-                                      type="checkbox"
-                                      checked={tool.active}
+                                    <span
+                                      title={groupLabel}
+                                      style={{
+                                        minWidth: 0,
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                        whiteSpace: "nowrap",
+                                      }}
+                                    >
+                                      {groupLabel}
+                                    </span>
+                                    <ToolGroupToggle
+                                      activeCount={activeCount}
+                                      totalCount={group.items.length}
+                                      groupLabel={groupLabel}
+                                      actionLabel={allOn ? t("tools.turnOff") : t("tools.turnOn")}
                                       disabled={toolsChanging}
-                                      style={{ accentColor: "var(--accent)", cursor: "pointer" }}
-                                      onChange={(event) => {
+                                      onToggle={() => {
                                         if (!tools) return;
                                         const next = new Set(
                                           tools
                                             .filter((item) => item.active)
                                             .map((item) => item.name),
                                         );
-                                        if (event.target.checked) next.add(tool.name);
-                                        else next.delete(tool.name);
+                                        for (const item of group.items) {
+                                          if (allOn) next.delete(item.name);
+                                          else next.add(item.name);
+                                        }
                                         void onToolsChange([...next]);
                                       }}
                                     />
-                                    <code
+                                  </div>
+                                  {group.items.map((tool) => (
+                                    <label
+                                      key={tool.name}
                                       style={{
-                                        fontSize: 11,
-                                        fontWeight: tool.active ? 600 : 400,
-                                        overflow: "hidden",
-                                        textOverflow: "ellipsis",
-                                        whiteSpace: "nowrap",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: 8,
+                                        padding: "5px 10px",
+                                        cursor: toolsChanging ? "wait" : "pointer",
+                                        fontSize: 12,
+                                        color: tool.active ? "var(--text)" : "var(--text-muted)",
                                       }}
                                     >
-                                      {tool.name}
-                                    </code>
-                                  </label>
-                                ))}
-                              </div>
-                            ))
+                                      <input
+                                        type="checkbox"
+                                        checked={tool.active}
+                                        disabled={toolsChanging}
+                                        style={{ accentColor: "var(--accent)", cursor: "pointer" }}
+                                        onChange={(event) => {
+                                          if (!tools) return;
+                                          const next = new Set(
+                                            tools
+                                              .filter((item) => item.active)
+                                              .map((item) => item.name),
+                                          );
+                                          if (event.target.checked) next.add(tool.name);
+                                          else next.delete(tool.name);
+                                          void onToolsChange([...next]);
+                                        }}
+                                      />
+                                      <code
+                                        style={{
+                                          fontSize: 11,
+                                          fontWeight: tool.active ? 600 : 400,
+                                          overflow: "hidden",
+                                          textOverflow: "ellipsis",
+                                          whiteSpace: "nowrap",
+                                        }}
+                                      >
+                                        {tool.name}
+                                      </code>
+                                    </label>
+                                  ))}
+                                </div>
+                              );
+                            })
                           )}
                         </div>
                       </div>

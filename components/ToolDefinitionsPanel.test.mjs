@@ -46,3 +46,15 @@ test("preserves the two-column layout on narrow screens", () => {
     /@media \(max-width: 640px\)[\s\S]*?\.tool-definitions-panel \{[\s\S]*?display: block/,
   );
 });
+
+test("uses the compact tri-state ToolGroupToggle across all grouped tool surfaces", async () => {
+  const toggleSource = await readFile(new URL("./ToolGroupToggle.tsx", import.meta.url), "utf8");
+  const toolsConfigSource = await readFile(new URL("./ToolsConfig.tsx", import.meta.url), "utf8");
+  const chatInputSource = await readFile(new URL("./ChatInput.tsx", import.meta.url), "utf8");
+
+  assert.match(toggleSource, /aria-pressed=\{allEnabled \? true : partial \? "mixed" : false\}/);
+  assert.match(toggleSource, /className=\{`tool-group-toggle is-\$\{state\}`\}/);
+  for (const source of [panelSource, toolsConfigSource, chatInputSource]) {
+    assert.match(source, /<ToolGroupToggle/);
+  }
+});
