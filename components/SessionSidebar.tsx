@@ -1328,13 +1328,7 @@ export function SessionSidebar({
         />
       )}
       {/* Header */}
-      <div
-        style={{
-          padding: "12px 10px 10px",
-          borderBottom: "1px solid var(--border)",
-          flexShrink: 0,
-        }}
-      >
+      <div className="sidebar-header-block">
         <div className="sidebar-header-row">
           <div className="sidebar-brand">
             <AppWordmark />
@@ -1370,20 +1364,7 @@ export function SessionSidebar({
           <button
             onClick={() => setDropdownOpen((v) => !v)}
             title={selectedProject?.root ?? selectedCwd ?? ""}
-            style={{
-              width: "100%",
-              display: "flex",
-              alignItems: "center",
-              padding: "6px 10px",
-              background: selectedCwd ? "var(--bg-hover)" : "rgba(37,99,235,0.06)",
-              border: selectedCwd ? "1px solid var(--border)" : "1px solid rgba(37,99,235,0.4)",
-              borderRadius: 7,
-              cursor: "pointer",
-              fontSize: 12,
-              color: "var(--text)",
-              textAlign: "left",
-              transition: "border-color 0.15s, background 0.15s",
-            }}
+            className={selectedCwd ? "sidebar-selector-btn" : "sidebar-selector-btn is-empty"}
           >
             {selectedCwd ? (
               <PathLabel
@@ -1430,14 +1411,14 @@ export function SessionSidebar({
             open={dropdownOpen}
             style={{
               position: "absolute",
-              top: "calc(100% + 4px)",
+              top: "calc(100% + 5px)",
               left: 0,
               right: 0,
               zIndex: 100,
-              background: "var(--bg)",
-              border: "1px solid var(--border)",
-              borderRadius: 8,
-              boxShadow: "0 6px 20px rgba(0,0,0,0.10)",
+              background: "var(--bg-panel)",
+              border: "1px solid var(--border-subtle)",
+              borderRadius: "var(--ui-radius-lg)",
+              boxShadow: "var(--ui-shadow-md), var(--surface-highlight)",
               overflow: "hidden",
             }}
           >
@@ -1628,22 +1609,14 @@ export function SessionSidebar({
                   aria-controls="sidebar-git-overview"
                   aria-label={t("sidebar.gitOverview")}
                   title={`${t("sidebar.gitOverview")}: ${currentWorktree?.branch ?? t("sidebar.detachedHead")}`}
+                  className="sidebar-selector-btn"
                   style={{
-                    width: "100%",
-                    height: 29,
-                    boxSizing: "border-box",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
+                    height: 30,
+                    minHeight: 30,
                     padding: "0 10px",
-                    background: "var(--bg-hover)",
-                    border: "1px solid var(--border)",
-                    borderRadius: 7,
-                    cursor: "pointer",
                     fontSize: 11,
                     lineHeight: 1.35,
                     color: "var(--text-muted)",
-                    textAlign: "left",
                   }}
                 >
                   <svg
@@ -1691,14 +1664,14 @@ export function SessionSidebar({
                   open={wtDropdownOpen}
                   style={{
                     position: "absolute",
-                    top: "calc(100% + 4px)",
+                    top: "calc(100% + 5px)",
                     left: 0,
                     right: 0,
                     zIndex: 100,
-                    background: "var(--bg)",
-                    border: "1px solid var(--border)",
-                    borderRadius: 8,
-                    boxShadow: "0 6px 20px rgba(0,0,0,0.10)",
+                    background: "var(--bg-panel)",
+                    border: "1px solid var(--border-subtle)",
+                    borderRadius: "var(--ui-radius-lg)",
+                    boxShadow: "var(--ui-shadow-md), var(--surface-highlight)",
                     overflow: "hidden",
                   }}
                 >
@@ -1784,34 +1757,16 @@ export function SessionSidebar({
         )}
         {!loading && !error && (
           <>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "14px 12px 6px",
-                color: "var(--text-dim)",
-                fontSize: 11,
-                fontWeight: 600,
-                textTransform: "uppercase",
-                letterSpacing: "0.06em",
-              }}
-            >
+            <div className="sidebar-section-heading">
               <span>{t("projects.title")}</span>
               <button
                 type="button"
                 onClick={() => onProjectPickerChange(true)}
                 title={t("projects.addProject")}
                 aria-label={t("projects.addProject")}
-                style={{
-                  border: 0,
-                  background: "none",
-                  color: "var(--text-muted)",
-                  cursor: "pointer",
-                  padding: 3,
-                }}
+                className="sidebar-section-icon-btn"
               >
-                <UiIcon name="plus" size={16} />
+                <UiIcon name="plus" size={14} />
               </button>
             </div>
             {orderedProjects.map((project) => {
@@ -1819,16 +1774,7 @@ export function SessionSidebar({
               const expanded = !collapsedProjectIds.has(project.id);
               return (
                 <div key={project.id}>
-                  <div
-                    data-project-menu
-                    style={{
-                      position: "relative",
-                      display: "flex",
-                      alignItems: "center",
-                      minHeight: 38,
-                      padding: "0 8px",
-                    }}
-                  >
+                  <div data-project-menu className="sidebar-project-row">
                     <button
                       type="button"
                       aria-expanded={expanded}
@@ -1897,16 +1843,9 @@ export function SessionSidebar({
                       onClick={() => handleNewProjectSession(project)}
                       title={t("projects.newChat", { name: project.name })}
                       aria-label={t("projects.newChat", { name: project.name })}
-                      style={{
-                        border: 0,
-                        background: "none",
-                        color: "var(--text-muted)",
-                        cursor: "pointer",
-                        fontSize: 17,
-                        padding: "4px",
-                      }}
+                      className="sidebar-section-icon-btn"
                     >
-                      <UiIcon name="plus" size={15} />
+                      <UiIcon name="plus" size={14} />
                     </button>
                     <button
                       type="button"
@@ -1916,33 +1855,15 @@ export function SessionSidebar({
                       title={t("projects.menu", { name: project.name })}
                       aria-label={t("projects.menu", { name: project.name })}
                       aria-expanded={projectMenuId === project.id}
+                      className="sidebar-section-icon-btn"
                       style={{
-                        border: 0,
-                        background: projectMenuId === project.id ? "var(--bg-selected)" : "none",
-                        borderRadius: 5,
-                        color: "var(--text-dim)",
-                        cursor: "pointer",
-                        fontSize: 14,
-                        padding: "4px",
+                        background: projectMenuId === project.id ? "var(--bg-selected)" : undefined,
                       }}
                     >
-                      <UiIcon name="more" size={15} />
+                      <UiIcon name="more" size={14} />
                     </button>
                     {projectMenuId === project.id && (
-                      <div
-                        style={{
-                          position: "absolute",
-                          zIndex: 80,
-                          top: 34,
-                          right: 6,
-                          width: 138,
-                          padding: 4,
-                          background: "var(--bg)",
-                          border: "1px solid var(--border)",
-                          borderRadius: 7,
-                          boxShadow: "0 6px 20px rgba(0,0,0,0.18)",
-                        }}
-                      >
+                      <div className="sidebar-project-menu">
                         <button
                           type="button"
                           onClick={() => {
@@ -2077,19 +1998,7 @@ export function SessionSidebar({
               </div>
             )}
 
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "16px 12px 6px",
-                color: "var(--text-dim)",
-                fontSize: 11,
-                fontWeight: 600,
-                textTransform: "uppercase",
-                letterSpacing: "0.06em",
-              }}
-            >
+            <div className="sidebar-section-heading">
               <button
                 type="button"
                 onClick={() => setRecentsOpen((open) => !open)}
@@ -2101,7 +2010,6 @@ export function SessionSidebar({
                   padding: 0,
                   font: "inherit",
                   letterSpacing: "inherit",
-                  textTransform: "inherit",
                 }}
               >
                 <span className="sidebar-recents-label">
@@ -2130,7 +2038,7 @@ export function SessionSidebar({
       {(selectedCwdProp || selectedCwd) && (
         <div
           style={{
-            borderTop: "1px solid var(--border)",
+            borderTop: "1px solid var(--border-subtle)",
             display: "flex",
             flexDirection: "column",
             flex: explorerOpen ? "1 1 0" : "0 0 auto",
@@ -2138,7 +2046,7 @@ export function SessionSidebar({
             overflow: "hidden",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", flexShrink: 0, paddingBlock: 2 }}>
             <button
               onClick={() =>
                 setExplorerOpen((open) => {
@@ -2152,15 +2060,14 @@ export function SessionSidebar({
                 alignItems: "center",
                 gap: 6,
                 flex: 1,
-                padding: "6px 10px",
+                padding: "7px 14px",
                 background: "none",
                 border: "none",
-                color: "var(--text-muted)",
+                color: "var(--text-dim)",
                 cursor: "pointer",
-                fontSize: 11,
-                fontWeight: 600,
-                letterSpacing: "0.05em",
-                textTransform: "uppercase",
+                fontSize: 11.5,
+                fontWeight: 500,
+                letterSpacing: "0.015em",
                 textAlign: "left",
               }}
             >
@@ -2660,380 +2567,69 @@ function SessionItem({
   // Fixed-height outer wrapper — content swaps in place so the list never reflows
   return (
     <div
-      onClick={confirmDelete || renaming ? undefined : onClick}
-      onContextMenu={confirmDelete || renaming ? undefined : handleContextMenu}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => {
-        setHovered(false);
-      }}
+      className="sidebar-session-slot"
       style={{
         height: SESSION_LIST_ITEM_HEIGHT,
-        display: "flex",
-        alignItems: "center",
-        paddingLeft: depth > 0 ? depth * 12 + 14 : 14,
-        paddingRight: 8,
-        cursor: confirmDelete || renaming ? "default" : "pointer",
-        background: confirmDelete
-          ? "rgba(239,68,68,0.06)"
-          : isSelected
-            ? "var(--bg-selected)"
-            : hovered
-              ? "var(--bg-hover)"
-              : "transparent",
-        borderLeft: confirmDelete
-          ? "2px solid #ef4444"
-          : isSelected
-            ? "2px solid var(--accent)"
-            : "2px solid transparent",
-        transition: "background 0.1s",
+        paddingLeft: depth > 0 ? depth * 12 + 8 : 8,
         opacity: deleting ? 0.5 : 1,
-        gap: 6,
-        overflow: "hidden",
       }}
     >
-      {confirmDelete ? (
-        /* ── Delete confirmation: same height, two flat buttons ── */
-        <>
-          <div
-            style={{
-              flex: 1,
-              minWidth: 0,
-              fontSize: 12,
-              color: "var(--text)",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {t("sidebar.deleteSession", {
-              title: title.slice(0, 22) + (title.length > 22 ? "…" : ""),
-            })}
-          </div>
-          <div style={{ display: "flex", gap: 5, flexShrink: 0 }}>
-            <button
-              onClick={handleDeleteConfirm}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 4,
-                height: 30,
-                padding: "0 11px",
-                background: "#ef4444",
-                border: "none",
-                borderRadius: 6,
-                color: "#fff",
-                cursor: "pointer",
-                fontSize: 12,
-                fontWeight: 600,
-                whiteSpace: "nowrap",
-              }}
-            >
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="3 6 5 6 21 6" />
-                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                <path d="M10 11v6M14 11v6" />
-                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-              </svg>
-              {t("sidebar.delete")}
-            </button>
-            <button
-              onClick={handleDeleteCancel}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                height: 30,
-                padding: "0 11px",
-                background: "var(--bg)",
-                border: "1px solid var(--border)",
-                borderRadius: 6,
-                color: "var(--text-muted)",
-                cursor: "pointer",
-                fontSize: 12,
-                fontWeight: 500,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {t("sidebar.cancel")}
-            </button>
-          </div>
-        </>
-      ) : renaming ? (
-        /* ── Rename: input fills the same row ── */
-        <input
-          ref={inputRef}
-          value={renameValue}
-          onChange={(e) => setRenameValue(e.target.value)}
-          onBlur={commitRename}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") commitRename();
-            if (e.key === "Escape") setRenaming(false);
-          }}
-          autoFocus
-          style={{
-            flex: 1,
-            fontSize: 12,
-            padding: "5px 8px",
-            border: "1px solid var(--accent)",
-            borderRadius: 5,
-            outline: "none",
-            background: "var(--bg)",
-            color: "var(--text)",
-            height: 30,
-          }}
-        />
-      ) : (
-        /* ── Normal view ── */
-        <>
-          {/* Subagent indicator for child sessions */}
-          {depth > 0 && <UiIcon name="agent" size={14} />}
-          <div style={{ flex: 1, minWidth: 0 }}>
+      <div
+        onClick={confirmDelete || renaming ? undefined : onClick}
+        onContextMenu={confirmDelete || renaming ? undefined : handleContextMenu}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => {
+          setHovered(false);
+        }}
+        className="sidebar-session-card"
+        data-selected={isSelected || undefined}
+        data-hovered={hovered && !isSelected && !confirmDelete ? "true" : undefined}
+        data-confirm-delete={confirmDelete || undefined}
+        style={{
+          cursor: confirmDelete || renaming ? "default" : "pointer",
+        }}
+      >
+        {confirmDelete ? (
+          /* ── Delete confirmation: same height, two flat buttons ── */
+          <>
             <div
               style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 5,
+                flex: 1,
                 minWidth: 0,
                 fontSize: 12,
-                fontWeight: isSelected ? 500 : 400,
-                lineHeight: 1.4,
                 color: "var(--text)",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
               }}
-              title={title}
             >
-              <span
+              {t("sidebar.deleteSession", {
+                title: title.slice(0, 22) + (title.length > 22 ? "…" : ""),
+              })}
+            </div>
+            <div style={{ display: "flex", gap: 5, flexShrink: 0 }}>
+              <button
+                onClick={handleDeleteConfirm}
                 style={{
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 4,
+                  height: 28,
+                  padding: "0 10px",
+                  background: "var(--status-danger)",
+                  border: "none",
+                  borderRadius: "var(--ui-radius-sm)",
+                  color: "#fff",
+                  cursor: "pointer",
+                  fontSize: 12,
+                  fontWeight: 600,
                   whiteSpace: "nowrap",
-                  minWidth: 0,
-                }}
-              >
-                {title}
-              </span>
-            </div>
-            <div
-              style={{
-                marginTop: 2,
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                color: "var(--text-dim)",
-                fontSize: 11,
-                minWidth: 0,
-              }}
-            >
-              {isRunning ? (
-                <RunningSessionIndicator />
-              ) : isUnread ? (
-                <UnreadSessionIndicator />
-              ) : (
-                <span title={session.modified}>{formatRelativeTime(session.modified, locale)}</span>
-              )}
-              <span>{t("sidebar.messagesCount", { count: session.messageCount })}</span>
-              {session.isWorktree && session.branch && (
-                <span
-                  title={`Worktree: ${session.cwd}`}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 3,
-                    color: "var(--accent)",
-                    minWidth: 0,
-                    overflow: "hidden",
-                  }}
-                >
-                  <svg
-                    width="9"
-                    height="9"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    style={{ flexShrink: 0 }}
-                  >
-                    <line x1="6" y1="3" x2="6" y2="15" />
-                    <circle cx="18" cy="6" r="3" />
-                    <circle cx="6" cy="18" r="3" />
-                    <path d="M18 9a9 9 0 0 1-9 9" />
-                  </svg>
-                  <span
-                    style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                  >
-                    {session.branch}
-                  </span>
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Collapse toggle — always visible when has children */}
-          {hasChildren && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleCollapse?.();
-              }}
-              title={t(collapsed ? "sidebar.expandSubagents" : "sidebar.collapseSubagents")}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 20,
-                height: 20,
-                padding: 0,
-                flexShrink: 0,
-                background: "none",
-                border: "none",
-                color: "var(--text-dim)",
-                cursor: "pointer",
-                transform: collapsed ? "rotate(-90deg)" : "none",
-                transition: "transform 0.15s",
-              }}
-            >
-              <svg
-                width="10"
-                height="10"
-                viewBox="0 0 10 10"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="2 3.5 5 6.5 8 3.5" />
-              </svg>
-            </button>
-          )}
-
-          {/* Action buttons — shown on hover */}
-          {hovered && !session.transient && (
-            <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-              {onMove && (
-                <button
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onMove();
-                  }}
-                  title={t("projects.moveChatTitle")}
-                  aria-label={t("projects.moveChatTitle")}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: 32,
-                    height: 32,
-                    padding: 0,
-                    background: "var(--bg-hover)",
-                    border: "1px solid var(--border)",
-                    borderRadius: 7,
-                    color: "var(--text-muted)",
-                    cursor: "pointer",
-                    flexShrink: 0,
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M5 12h13M14 8l4 4-4 4" />
-                    <path d="M5 5v14" />
-                  </svg>
-                </button>
-              )}
-              <button
-                onClick={startRename}
-                title={t("sidebar.rename")}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: 32,
-                  height: 32,
-                  padding: 0,
-                  background: "var(--bg-hover)",
-                  border: "1px solid var(--border)",
-                  borderRadius: 7,
-                  color: "var(--text-muted)",
-                  cursor: "pointer",
-                  flexShrink: 0,
-                  transition: "background 0.12s, color 0.12s, border-color 0.12s",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "var(--bg-selected)";
-                  e.currentTarget.style.color = "var(--accent)";
-                  e.currentTarget.style.borderColor = "rgba(37,99,235,0.35)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "var(--bg-hover)";
-                  e.currentTarget.style.color = "var(--text-muted)";
-                  e.currentTarget.style.borderColor = "var(--border)";
                 }}
               >
                 <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
-                </svg>
-              </button>
-              <button
-                onClick={handleDeleteClick}
-                title={t("sidebar.deleteWithShiftClick")}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: 32,
-                  height: 32,
-                  padding: 0,
-                  background: "var(--bg-hover)",
-                  border: "1px solid var(--border)",
-                  borderRadius: 7,
-                  color: "var(--text-muted)",
-                  cursor: "pointer",
-                  flexShrink: 0,
-                  transition: "background 0.12s, color 0.12s, border-color 0.12s",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "rgba(239,68,68,0.08)";
-                  e.currentTarget.style.color = "#ef4444";
-                  e.currentTarget.style.borderColor = "rgba(239,68,68,0.35)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "var(--bg-hover)";
-                  e.currentTarget.style.color = "var(--text-muted)";
-                  e.currentTarget.style.borderColor = "var(--border)";
-                }}
-              >
-                <svg
-                  width="14"
-                  height="14"
+                  width="12"
+                  height="12"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -3046,11 +2642,259 @@ function SessionItem({
                   <path d="M10 11v6M14 11v6" />
                   <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
                 </svg>
+                {t("sidebar.delete")}
+              </button>
+              <button
+                onClick={handleDeleteCancel}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  height: 28,
+                  padding: "0 10px",
+                  background: "var(--bg)",
+                  border: "1px solid var(--border-subtle)",
+                  borderRadius: "var(--ui-radius-sm)",
+                  color: "var(--text-muted)",
+                  cursor: "pointer",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {t("sidebar.cancel")}
               </button>
             </div>
-          )}
-        </>
-      )}
+          </>
+        ) : renaming ? (
+          /* ── Rename: input fills the same row ── */
+          <input
+            ref={inputRef}
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.target.value)}
+            onBlur={commitRename}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commitRename();
+              if (e.key === "Escape") setRenaming(false);
+            }}
+            autoFocus
+            style={{
+              flex: 1,
+              fontSize: 12.5,
+              padding: "5px 8px",
+              border: "1px solid var(--accent)",
+              borderRadius: "var(--ui-radius-sm)",
+              outline: "none",
+              background: "var(--bg)",
+              color: "var(--text)",
+              height: 30,
+            }}
+          />
+        ) : (
+          /* ── Normal view ── */
+          <>
+            {/* Subagent indicator for child sessions */}
+            {depth > 0 && <UiIcon name="agent" size={14} />}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 5,
+                  minWidth: 0,
+                  fontSize: 12.5,
+                  fontWeight: isSelected ? 600 : 400,
+                  lineHeight: 1.38,
+                  color: isSelected ? "var(--text)" : "var(--text)",
+                }}
+                title={title}
+              >
+                <span
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    minWidth: 0,
+                  }}
+                >
+                  {title}
+                </span>
+              </div>
+              <div
+                style={{
+                  marginTop: 2,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  color: "var(--text-dim)",
+                  fontSize: 11,
+                  minWidth: 0,
+                }}
+              >
+                {isRunning ? (
+                  <RunningSessionIndicator />
+                ) : isUnread ? (
+                  <UnreadSessionIndicator />
+                ) : (
+                  <span title={session.modified}>
+                    {formatRelativeTime(session.modified, locale)}
+                  </span>
+                )}
+                <span>{t("sidebar.messagesCount", { count: session.messageCount })}</span>
+                {session.isWorktree && session.branch && (
+                  <span
+                    title={`Worktree: ${session.cwd}`}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 3,
+                      color: "var(--accent)",
+                      minWidth: 0,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <svg
+                      width="9"
+                      height="9"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      style={{ flexShrink: 0 }}
+                    >
+                      <line x1="6" y1="3" x2="6" y2="15" />
+                      <circle cx="18" cy="6" r="3" />
+                      <circle cx="6" cy="18" r="3" />
+                      <path d="M18 9a9 9 0 0 1-9 9" />
+                    </svg>
+                    <span
+                      style={{
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {session.branch}
+                    </span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Collapse toggle — always visible when has children */}
+            {hasChildren && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleCollapse?.();
+                }}
+                title={t(collapsed ? "sidebar.expandSubagents" : "sidebar.collapseSubagents")}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: 20,
+                  height: 20,
+                  padding: 0,
+                  flexShrink: 0,
+                  background: "none",
+                  border: "none",
+                  color: "var(--text-dim)",
+                  cursor: "pointer",
+                  transform: collapsed ? "rotate(-90deg)" : "none",
+                  transition: "transform 0.15s",
+                }}
+              >
+                <svg
+                  width="10"
+                  height="10"
+                  viewBox="0 0 10 10"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <polyline points="2 3.5 5 6.5 8 3.5" />
+                </svg>
+              </button>
+            )}
+
+            {/* Action buttons — shown on hover */}
+            {hovered && !session.transient && (
+              <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+                {onMove && (
+                  <button
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onMove();
+                    }}
+                    title={t("projects.moveChatTitle")}
+                    aria-label={t("projects.moveChatTitle")}
+                    className="sidebar-session-action"
+                  >
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M5 12h13M14 8l4 4-4 4" />
+                      <path d="M5 5v14" />
+                    </svg>
+                  </button>
+                )}
+                <button
+                  onClick={startRename}
+                  title={t("sidebar.rename")}
+                  className="sidebar-session-action"
+                >
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
+                  </svg>
+                </button>
+                <button
+                  onClick={handleDeleteClick}
+                  title={t("sidebar.deleteWithShiftClick")}
+                  className="sidebar-session-action is-danger"
+                >
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <polyline points="3 6 5 6 21 6" />
+                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                    <path d="M10 11v6M14 11v6" />
+                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                  </svg>
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

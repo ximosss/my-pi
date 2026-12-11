@@ -29,10 +29,14 @@ test("tracks the visual viewport while the software keyboard is open", () => {
   assert.match(appShellSource, /paddingBottom: "env\(safe-area-inset-bottom\)"/);
   assert.match(appShellSource, /paddingLeft: "env\(safe-area-inset-left\)"/);
   assert.match(appShellSource, /paddingRight: "env\(safe-area-inset-right\)"/);
-  assert.match(appShellSource, /height: "calc\(36px \+ env\(safe-area-inset-top\)\)"/);
+  assert.match(
+    cssSource,
+    /\.shell-topbar \{[\s\S]*?height: calc\(44px \+ env\(safe-area-inset-top\)\);[\s\S]*?padding-top: env\(safe-area-inset-top\);/,
+  );
+  assert.match(appShellSource, /className="shell-topbar shell-topbar-center"/);
   assert.match(
     appShellSource,
-    /\/\* Right panel tab bar \*\/[\s\S]*?height: "calc\(36px \+ env\(safe-area-inset-top\)\)"/,
+    /\/\* Right panel tab bar \*\/[\s\S]*?className="shell-topbar shell-topbar-panel"/,
   );
   assert.match(appShellSource, /height: "var\(--app-viewport-height, 100dvh\)"/);
   assert.match(appShellSource, /data-mobile-toolbar-file=\{mobile \? "true" : undefined\}/);
