@@ -1335,49 +1335,17 @@ export function SessionSidebar({
           flexShrink: 0,
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 10,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <div className="sidebar-header-row">
+          <div className="sidebar-brand">
             <AppWordmark />
-            {headerAction}
           </div>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div className="sidebar-header-actions">
             <button
               type="button"
               onClick={handleNewSession}
               aria-label={t("sidebar.new")}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                background: "var(--bg-hover)",
-                border: "1px solid var(--border)",
-                color: "var(--text-muted)",
-                cursor: "pointer",
-                width: 32,
-                height: 32,
-                padding: 0,
-                borderRadius: 8,
-                flexShrink: 0,
-                transition: "background 0.12s, color 0.12s, border-color 0.12s",
-              }}
               title={t("sidebar.new")}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = "var(--bg-selected)";
-                e.currentTarget.style.color = "var(--accent)";
-                e.currentTarget.style.borderColor = "rgba(37,99,235,0.35)";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = "var(--bg-hover)";
-                e.currentTarget.style.color = "var(--text-muted)";
-                e.currentTarget.style.borderColor = "var(--border)";
-              }}
+              className="sidebar-header-button"
             >
               <UiIcon name="plus" size={15} />
             </button>
@@ -1389,10 +1357,11 @@ export function SessionSidebar({
               aria-keyshortcuts="Meta+K Control+K"
               aria-haspopup="dialog"
               aria-expanded={searchOpen}
-              className="sidebar-search-button"
+              className="sidebar-header-button sidebar-search-button"
             >
-              <UiIcon name="search" />
+              <UiIcon name="search" size={15} />
             </button>
+            {headerAction}
           </div>
         </div>
 

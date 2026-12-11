@@ -552,19 +552,51 @@ export function SettingsPanel({
 }: Props) {
   const { t } = useI18n();
   const [section, setSection] = useState<SettingsSection>(initialSection);
+  const [navQuery, setNavQuery] = useState("");
   const [mountedSections, setMountedSections] = useState<ReadonlySet<SettingsSection>>(
     () => new Set([section]),
   );
-  const sections: { id: SettingsSection; label: string; requiresProject: boolean }[] = [
-    { id: "general", label: t("settings.general"), requiresProject: false },
-    { id: "connections", label: t("connections.title"), requiresProject: false },
-    { id: "models", label: t("common.models"), requiresProject: false },
-    { id: "scheduled", label: t("scheduled.title"), requiresProject: false },
-    { id: "tools", label: t("common.tools"), requiresProject: true },
-    { id: "skills", label: t("common.skills"), requiresProject: true },
-    { id: "agents", label: t("common.agents"), requiresProject: true },
-    { id: "plugins", label: t("common.plugins"), requiresProject: true },
+  const sectionGroups: {
+    id: "app" | "workspace";
+    label: string;
+    items: { id: SettingsSection; label: string; requiresProject: boolean }[];
+  }[] = [
+    {
+      id: "app",
+      label: t("settings.groupApp"),
+      items: [
+        { id: "general", label: t("settings.general"), requiresProject: false },
+        { id: "models", label: t("common.models"), requiresProject: false },
+        { id: "connections", label: t("connections.title"), requiresProject: false },
+        { id: "scheduled", label: t("scheduled.title"), requiresProject: false },
+      ],
+    },
+    {
+      id: "workspace",
+      label: t("settings.groupWorkspace"),
+      items: [
+        { id: "tools", label: t("common.tools"), requiresProject: true },
+        { id: "skills", label: t("common.skills"), requiresProject: true },
+        { id: "agents", label: t("common.agents"), requiresProject: true },
+        { id: "plugins", label: t("common.plugins"), requiresProject: true },
+      ],
+    },
   ];
+  const sections = sectionGroups.flatMap((group) => group.items);
+  const normalizedNavQuery = navQuery.trim().toLowerCase();
+  const visibleGroups = sectionGroups
+    .map((group) => ({
+      ...group,
+      items: normalizedNavQuery
+        ? group.items.filter(
+            (item) =>
+              item.label.toLowerCase().includes(normalizedNavQuery) ||
+              item.id.toLowerCase().includes(normalizedNavQuery) ||
+              group.label.toLowerCase().includes(normalizedNavQuery),
+          )
+        : group.items,
+    }))
+    .filter((group) => group.items.length > 0);
 
   useEffect(() => setLastSettingsSection(initialSection), [initialSection]);
 
@@ -617,49 +649,96 @@ export function SettingsPanel({
       className="settings-dialog-backdrop"
     >
       <div className="settings-dialog-surface">
-        <div className="settings-dialog-header">
-          <strong className="settings-dialog-title">{t("settings.title")}</strong>
-          <ConfigSelect
-            label={t("settings.title")}
-            value={section}
-            onChange={(value) => activateSection(value as SettingsSection)}
-            className="settings-mobile-section-picker"
-            options={sections.map(({ id, label, requiresProject }) => ({
-              value: id,
-              label,
-              disabled: requiresProject && !cwd,
-            }))}
-          />
-          <nav aria-label={t("settings.title")} className="settings-section-tabs">
-            {sections.map((item) => {
-              const selected = section === item.id;
-              const disabled = item.requiresProject && !cwd;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="settings-section-tab"
-                  disabled={disabled}
-                  title={disabled ? t("settings.projectRequired") : item.label}
-                  aria-current={selected ? "page" : undefined}
-                  onClick={() => activateSection(item.id)}
-                >
-                  <SettingsSectionIcon section={item.id} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
+        <aside className="settings-sidebar">
+          <div className="settings-sidebar-top">
+            <button
+              type="button"
+              onClick={onClose}
+              title={t("i18n.close")}
+              aria-label={t("settings.backToApp")}
+              className="settings-back-button"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="settings-back-icon"
+              >
+                <path d="M19 12H5" />
+                <path d="m12 19-7-7 7-7" />
+              </svg>
+              <span>{t("settings.backToApp")}</span>
+            </button>
+            <ConfigSelect
+              label={t("settings.title")}
+              value={section}
+              onChange={(value) => activateSection(value as SettingsSection)}
+              className="settings-mobile-section-picker"
+              options={sections.map(({ id, label, requiresProject }) => ({
+                value: id,
+                label,
+                disabled: requiresProject && !cwd,
+              }))}
+            />
+          </div>
+
+          <div className="settings-sidebar-search">
+            <UiIcon name="search" size={14} className="settings-sidebar-search-icon" />
+            <input
+              type="search"
+              value={navQuery}
+              onChange={(event) => setNavQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && navQuery) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setNavQuery("");
+                }
+              }}
+              placeholder={t("settings.searchPlaceholder")}
+              aria-label={t("settings.searchPlaceholder")}
+              className="settings-sidebar-search-input"
+            />
+          </div>
+
+          <nav aria-label={t("settings.title")} className="settings-sidebar-nav">
+            {visibleGroups.length > 0 ? (
+              visibleGroups.map((group) => (
+                <div key={group.id} className="settings-nav-group">
+                  <div className="settings-nav-group-label">{group.label}</div>
+                  <div className="settings-nav-group-list">
+                    {group.items.map((item) => {
+                      const selected = section === item.id;
+                      const disabled = item.requiresProject && !cwd;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="settings-nav-item"
+                          disabled={disabled}
+                          title={disabled ? t("settings.projectRequired") : item.label}
+                          aria-current={selected ? "page" : undefined}
+                          onClick={() => activateSection(item.id)}
+                        >
+                          <SettingsSectionIcon section={item.id} size={16} strokeWidth={1.75} />
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="settings-nav-empty">{t("settings.noMatchingSections")}</div>
+            )}
           </nav>
-          <button
-            type="button"
-            onClick={onClose}
-            title={t("i18n.close")}
-            aria-label={t("i18n.close")}
-            className="config-close-button settings-dialog-close"
-          >
-            ×
-          </button>
-        </div>
+        </aside>
 
         <main className="settings-dialog-main">
           {sectionHost(

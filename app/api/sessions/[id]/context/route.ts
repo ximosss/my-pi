@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { resolveSessionPath, buildSessionContext } from "@/lib/session-reader";
+import { resolveSessionContextUsage } from "@/lib/session-context-usage";
+import type { SessionEntry } from "@/lib/types";
 import { getRpcSession } from "@/lib/rpc-manager";
 
-export async function GET(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const url = new URL(req.url);
   const leafId = url.searchParams.get("leafId") ?? undefined;
@@ -37,8 +36,27 @@ export async function GET(
       excludeLeaf: Boolean(before),
       sessionId: id,
     });
+    const targetLeafId = leafId ?? sm.getLeafId();
+    const liveContextUsage =
+      !before &&
+      liveRpc?.isAlive() &&
+      (!leafId || leafId === liveRpc.inner.sessionManager.getLeafId())
+        ? liveRpc.inner.getContextUsage?.()
+        : undefined;
+    const contextUsage = before
+      ? undefined
+      : await resolveSessionContextUsage(
+          sm.getEntries() as unknown as SessionEntry[],
+          targetLeafId,
+          liveContextUsage,
+        );
 
-    return NextResponse.json({ context, tail, before: before ?? null });
+    return NextResponse.json({
+      context,
+      ...(before ? {} : { contextUsage }),
+      tail,
+      before: before ?? null,
+    });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }

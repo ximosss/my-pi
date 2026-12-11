@@ -115,3 +115,10 @@ test("switching filters by source and closing removes only the selected side", (
   );
   assert.match(source, /setSideTabs\(\(tabs\) => tabs\.filter\(\(tab\) => tab\.id !== tabId\)\)/);
 });
+
+test("hides the outer right-panel toggle button while the right panel is open", () => {
+  assert.match(
+    source,
+    /const renderMainFileToggle = \(mobile: boolean\) => \{\s*if \(rightPanelOpen\) return null;/,
+  );
+});

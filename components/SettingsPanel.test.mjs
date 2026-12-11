@@ -151,37 +151,41 @@ test("orders General settings in responsive horizontal bands", () => {
 });
 
 test("keeps General free of divider rows", () => {
-  assert.match(panelSource, /className="settings-dialog-header"/);
+  assert.match(panelSource, /className="settings-sidebar"/);
   assert.match(
     cssSource,
-    /\.settings-dialog-header \{[\s\S]*?display: flex[\s\S]*?align-items: center[\s\S]*?min-height: 50px/,
+    /\.settings-sidebar \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?width: 236px/,
   );
   assert.doesNotMatch(panelSource, /sections\.find\(\(item\) => item\.id === section\)/);
   assert.doesNotMatch(panelSource, /<section style=\{\{[^}]*borderBottom/);
   assert.doesNotMatch(panelSource, /borderLeft: index > 0/);
 });
 
-test("uses top navigation on desktop and one compact section picker on mobile", () => {
+test("uses a grouped vertical waterfall sidebar on desktop and a compact section picker on mobile", () => {
   assert.match(panelSource, /className="settings-mobile-section-picker"/);
-  assert.match(panelSource, /className="settings-section-tabs"/);
-  assert.match(panelSource, /className="settings-section-tab"/);
-  assert.match(cssSource, /\.settings-section-tabs \{[\s\S]*?gap: 4px/);
+  assert.match(panelSource, /className="settings-back-button"/);
+  assert.match(panelSource, /className="settings-sidebar-search"/);
+  assert.match(panelSource, /className="settings-sidebar-nav"/);
+  assert.match(panelSource, /className="settings-nav-group"/);
+  assert.match(panelSource, /className="settings-nav-group-label"/);
+  assert.match(panelSource, /className="settings-nav-item"/);
+  assert.match(cssSource, /\.settings-dialog-surface \{[\s\S]*?flex-direction: row/);
+  assert.match(cssSource, /\.settings-sidebar-nav \{[\s\S]*?flex-direction: column/);
   assert.match(
     cssSource,
-    /\.settings-section-tab \{[\s\S]*?flex: 0 0 auto;[\s\S]*?width: auto;[\s\S]*?padding: 0 10px/,
+    /\.settings-nav-item \{[\s\S]*?display: flex;[\s\S]*?align-items: center;[\s\S]*?width: 100%/,
   );
   assert.match(cssSource, /\.settings-section-icon \{[\s\S]*?flex-shrink: 0/);
-  assert.doesNotMatch(cssSource, /\.settings-section-tab\[aria-current="page"\]::after/);
   assert.doesNotMatch(cssSource, /\.config-sidebar-item\[aria-current="page"\]::before/);
   assert.doesNotMatch(cssSource, /box-shadow: 0 0 0 1px var\(--accent\)/);
-  assert.match(cssSource, /\.settings-section-tab:focus-visible:not\(\[aria-current="page"\]\)/);
+  assert.match(cssSource, /\.settings-nav-item:focus-visible:not\(\[aria-current="page"\]\)/);
   assert.match(
     cssSource,
-    /\.settings-section-tab:focus-visible\[aria-current="page"\][\s\S]*?outline: none/,
+    /\.settings-nav-item:focus-visible\[aria-current="page"\][\s\S]*?outline: none/,
   );
   assert.match(
     cssSource,
-    /@media \(max-width: 640px\)[\s\S]*?\.settings-section-tabs \{[\s\S]*?display: none/,
+    /@media \(max-width: 640px\)[\s\S]*?\.settings-sidebar-search,\s*\.settings-sidebar-nav \{[\s\S]*?display: none/,
   );
   assert.match(
     cssSource,

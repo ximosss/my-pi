@@ -1,6 +1,12 @@
 export interface ModelsData {
   models: Record<string, string>;
-  modelList: { id: string; name: string; provider: string; input?: string[] }[];
+  modelList: {
+    id: string;
+    name: string;
+    provider: string;
+    input?: string[];
+    contextWindow?: number;
+  }[];
   defaultModel: { provider: string; modelId: string } | null;
   thinkingLevels: Record<string, string[]>;
   thinkingLevelMaps: Record<string, Record<string, string | null>>;
@@ -24,7 +30,8 @@ declare global {
 const MODELS_CACHE_TTL_MS = 60_000;
 const MAX_MODELS_CACHE_ENTRIES = 32;
 // Never interpolate the caught error here; SDK errors can contain paths and provider details.
-const SAFE_MODEL_LOAD_FAILURE_MESSAGE = "Model list is temporarily unavailable. Check your configuration and try again.";
+const SAFE_MODEL_LOAD_FAILURE_MESSAGE =
+  "Model list is temporarily unavailable. Check your configuration and try again.";
 
 function getModelsCacheState(): ModelsCacheState {
   if (!globalThis.__piModelsCacheState) {
@@ -37,6 +44,10 @@ function getModelsCacheState(): ModelsCacheState {
   return globalThis.__piModelsCacheState;
 }
 
+export function getModelsCacheGeneration(): number {
+  return getModelsCacheState().generation;
+}
+
 export function invalidateModelsCache(): void {
   const state = getModelsCacheState();
   state.generation += 1;
@@ -44,7 +55,10 @@ export function invalidateModelsCache(): void {
   state.inFlight.clear();
 }
 
-export function withModelRuntimeError(data: ModelsData, modelError: string | undefined): ModelsData {
+export function withModelRuntimeError(
+  data: ModelsData,
+  modelError: string | undefined,
+): ModelsData {
   return modelError ? { ...data, modelError } : data;
 }
 
@@ -52,7 +66,10 @@ export function withSafeModelLoadFailure(data: ModelsData): ModelsData {
   return { ...data, modelError: SAFE_MODEL_LOAD_FAILURE_MESSAGE };
 }
 
-export function loadModelsWithCache(cwd: string, loader: () => Promise<ModelsData>): Promise<ModelsData> {
+export function loadModelsWithCache(
+  cwd: string,
+  loader: () => Promise<ModelsData>,
+): Promise<ModelsData> {
   const state = getModelsCacheState();
   const cached = state.entries.get(cwd);
   if (cached) {

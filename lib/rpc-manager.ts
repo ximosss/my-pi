@@ -42,6 +42,7 @@ import {
   invalidateSessionListCache,
   resolveSessionPath,
 } from "./session-reader";
+import { computeSessionContextUsage } from "./session-context-usage";
 import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust";
 import { persistExplicitStartupPreferences } from "./startup-preferences";
 import { DEFAULT_SESSION_APPROVAL_MODE } from "./session-defaults";
@@ -871,7 +872,27 @@ export class AgentSessionWrapper {
 
         case "get_state": {
           const model = this.inner.model;
-          const contextUsage = this.inner.getContextUsage();
+          const rawContextUsage = this.inner.getContextUsage();
+          let contextUsage =
+            rawContextUsage && rawContextUsage.contextWindow > 0
+              ? {
+                  percent: rawContextUsage.percent,
+                  contextWindow: rawContextUsage.contextWindow,
+                  tokens: rawContextUsage.tokens,
+                }
+              : null;
+          if (!contextUsage || contextUsage.tokens === 0) {
+            const contextWindow = contextUsage?.contextWindow ?? model?.contextWindow;
+            const entries = this.inner.sessionManager?.getEntries?.() as SessionEntry[] | undefined;
+            const leafId = this.inner.sessionManager?.getLeafId?.() ?? null;
+            if (entries && contextWindow && contextWindow > 0) {
+              const computed = computeSessionContextUsage(entries, leafId, contextWindow);
+              contextUsage =
+                computed && (computed.tokens === null || computed.tokens > 0) ? computed : null;
+            } else if (contextUsage?.tokens === 0) {
+              contextUsage = null;
+            }
+          }
           return {
             sessionId: this.inner.sessionId,
             sessionFile: this.inner.sessionFile ?? "",
@@ -888,13 +909,7 @@ export class AgentSessionWrapper {
               steering: [...this.inner.getSteeringMessages()],
               followUp: [...this.inner.getFollowUpMessages()],
             },
-            contextUsage: contextUsage
-              ? {
-                  percent: contextUsage.percent,
-                  contextWindow: contextUsage.contextWindow,
-                  tokens: contextUsage.tokens,
-                }
-              : null,
+            contextUsage,
             // New SDKs replay agent.state.systemPrompt from transcript messages, which
             // can be empty in legacy sessions. Read the effective session prompt instead.
             systemPrompt:

@@ -1,6 +1,10 @@
 import { stat } from "fs/promises";
 import { resolve } from "path";
-import { createAgentSessionServices, getAgentDir, type SettingsManager } from "@earendil-works/pi-coding-agent";
+import {
+  createAgentSessionServices,
+  getAgentDir,
+  type SettingsManager,
+} from "@earendil-works/pi-coding-agent";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import {
   loadModelsWithCache,
@@ -20,11 +24,13 @@ const modelNameCollator = new Intl.Collator(undefined, { numeric: true, sensitiv
 
 function compareModelEntries(
   a: { id: string; name: string; provider: string },
-  b: { id: string; name: string; provider: string }
+  b: { id: string; name: string; provider: string },
 ): number {
-  return modelNameCollator.compare(a.name || a.id, b.name || b.id)
-    || modelNameCollator.compare(a.provider, b.provider)
-    || modelNameCollator.compare(a.id, b.id);
+  return (
+    modelNameCollator.compare(a.name || a.id, b.name || b.id) ||
+    modelNameCollator.compare(a.provider, b.provider) ||
+    modelNameCollator.compare(a.id, b.id)
+  );
 }
 
 async function loadModels(cwd: string): Promise<ModelsData> {
@@ -48,17 +54,19 @@ async function loadModels(cwd: string): Promise<ModelsData> {
   const settings: SettingsManager = services.settingsManager;
   // `enabledModels` supports globs and fuzzy patterns, so resolve it the same
   // way the CLI does instead of comparing pattern strings literally (#307).
-  const scope = await resolveVisibleModels(
-    services.modelRuntime,
-    settings.getEnabledModels(),
-  );
+  const scope = await resolveVisibleModels(services.modelRuntime, settings.getEnabledModels());
   const { visible, thinkingLevelPins, warnings } = scope;
-  modelList = visible.map((m) => ({
-    id: m.id,
-    name: m.name,
-    provider: m.provider,
-    input: m.input,
-  })).sort(compareModelEntries);
+  modelList = visible
+    .map((m) => ({
+      id: m.id,
+      name: m.name,
+      provider: m.provider,
+      input: m.input,
+      ...(typeof m.contextWindow === "number" && m.contextWindow > 0
+        ? { contextWindow: m.contextWindow }
+        : {}),
+    }))
+    .sort(compareModelEntries);
   for (const m of visible) {
     const key = `${m.provider}:${m.id}`;
     nameMap.set(key, m.name);
@@ -108,8 +116,17 @@ export async function GET(req: Request) {
     const params = new URLSearchParams();
     const requestedRemoteCwd = url.searchParams.get("cwd");
     if (requestedRemoteCwd) params.set("cwd", requestedRemoteCwd);
-    const response = await remoteFetch(link.connectionId, `/api/models${params.size > 0 ? `?${params}` : ""}`);
-    return new Response(response.body, { status: response.status, headers: { "Content-Type": response.headers.get("content-type") ?? "application/json", "Cache-Control": "no-store" } });
+    const response = await remoteFetch(
+      link.connectionId,
+      `/api/models${params.size > 0 ? `?${params}` : ""}`,
+    );
+    return new Response(response.body, {
+      status: response.status,
+      headers: {
+        "Content-Type": response.headers.get("content-type") ?? "application/json",
+        "Cache-Control": "no-store",
+      },
+    });
   }
   const requestedCwd = url.searchParams.get("cwd") || process.cwd();
   const cwd = resolve(requestedCwd);

@@ -1629,9 +1629,9 @@ export function AppShell() {
             onClick={() => setSettingsSection(getLastSettingsSection(projectTrustCwd))}
             title={translate("common.settings")}
             aria-label={translate("common.settings")}
-            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-muted hover:bg-bg-hover hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
+            className="sidebar-header-button"
           >
-            <UiIcon name="settings" size={16} />
+            <UiIcon name="settings" size={15} />
           </button>
         }
         onOpenSearch={openSearch}
@@ -1731,14 +1731,15 @@ export function AppShell() {
           : translate("title.generate");
 
   const renderMainFileToggle = (mobile: boolean) => {
+    if (rightPanelOpen) return null;
     return (
       <button
         type="button"
         onClick={handleRightPanelToggle}
         aria-controls="file-panel"
-        aria-expanded={rightPanelOpen}
-        title={rightPanelOpen ? translate("files.hidePanel") : translate("files.showPanel")}
-        aria-label={rightPanelOpen ? translate("files.hidePanel") : translate("files.showPanel")}
+        aria-expanded={false}
+        title={translate("files.showPanel")}
+        aria-label={translate("files.showPanel")}
         data-mobile-toolbar-file={mobile ? "true" : undefined}
         style={{
           display: "flex",
@@ -1747,10 +1748,10 @@ export function AppShell() {
           width: TOP_BAR_ICON_BUTTON_SIZE,
           height: "100%",
           padding: 0,
-          background: rightPanelOpen ? "var(--bg-selected)" : "none",
+          background: "none",
           border: "none",
           borderLeft: "1px solid var(--border)",
-          color: rightPanelOpen ? "var(--text)" : "var(--text-muted)",
+          color: "var(--text-muted)",
           cursor: "pointer",
           flexShrink: 0,
           transition: "color 0.12s, background 0.12s",
@@ -1759,7 +1760,7 @@ export function AppShell() {
           event.currentTarget.style.color = "var(--text)";
         }}
         onMouseLeave={(event) => {
-          event.currentTarget.style.color = rightPanelOpen ? "var(--text)" : "var(--text-muted)";
+          event.currentTarget.style.color = "var(--text-muted)";
         }}
       >
         <svg
@@ -2061,7 +2062,9 @@ export function AppShell() {
                       </svg>
                       {contextUsage?.percent != null && (
                         <span className="chat-workbench-context">
-                          {contextUsage.percent.toFixed(0)}%
+                          {contextUsage.percent > 0 && contextUsage.percent < 1
+                            ? "<1%"
+                            : `${contextUsage.percent.toFixed(0)}%`}
                         </span>
                       )}
                     </button>

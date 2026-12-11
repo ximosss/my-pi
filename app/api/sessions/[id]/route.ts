@@ -18,21 +18,22 @@ import { abortSubagent, getRpcSession, getRpcSessionInfos } from "@/lib/rpc-mana
 import { projectTreeForResponse } from "@/lib/project-tree";
 import { computeSessionTotalActiveMs } from "@/lib/session-timing";
 import { computeSessionStats } from "@/lib/session-stats";
+import { resolveSessionContextUsage } from "@/lib/session-context-usage";
 import type { SessionEntry } from "@/lib/types";
 import { readSubagentRun, readSubagentSessionResources, SUBAGENT_META_TYPE } from "@/lib/subagents";
 import { readSessionToolSelection } from "@/lib/session-tool-selection";
 import { jsonResponse } from "@/lib/json-response";
-import { appendSessionProjectMembership, readSessionProjectMembership } from "@/lib/session-project";
+import {
+  appendSessionProjectMembership,
+  readSessionProjectMembership,
+} from "@/lib/session-project";
 import { readHandoffRelation } from "@/lib/session-handoff";
 import { readSideRelation } from "@/lib/session-side";
 import { readSessionGoal } from "@/lib/session-goal";
 import { getProject, isPathInProject, isProjectId } from "@/lib/projects";
 import { readSessionApprovalMode } from "@/lib/session-approval";
 
-export async function GET(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const rpc = getRpcSession(id);
@@ -63,82 +64,121 @@ export async function GET(
     // the same aggregation the SDK's getSessionStats() uses. Lets the client
     // keep monotonic token/cost counters across compaction and page reloads.
     const stats = computeSessionStats(entries as unknown as SessionEntry[]);
+    const liveContextUsage = liveRpc?.isAlive() ? liveRpc.inner.getContextUsage?.() : undefined;
+    const contextUsage = await resolveSessionContextUsage(
+      entries as unknown as SessionEntry[],
+      leafId,
+      liveContextUsage,
+    );
     const sessionName = sm.getSessionName();
-    const firstUserEntry = entries.find((entry) => entry.type === "message" && entry.message.role === "user");
-    const firstUserMessage = firstUserEntry?.type === "message" ? firstUserEntry.message : undefined;
+    const firstUserEntry = entries.find(
+      (entry) => entry.type === "message" && entry.message.role === "user",
+    );
+    const firstUserMessage =
+      firstUserEntry?.type === "message" ? firstUserEntry.message : undefined;
 
     const header = sm.getHeader();
     let modified = header?.timestamp ?? new Date().toISOString();
-    try { modified = statSync(filePath).mtime.toISOString(); } catch { /* use header timestamp */ }
+    try {
+      modified = statSync(filePath).mtime.toISOString();
+    } catch {
+      /* use header timestamp */
+    }
     const parentSessionId = header?.parentSession
       ? await resolveSessionIdByPath(header.parentSession)
       : undefined;
-    const subagent = header
-      ? readSubagentRun(entries as never, header.id, filePath)
-      : null;
-    const toolNames = readSubagentSessionResources(entries as never)?.tools
-      ?? readSessionToolSelection(entries as never);
+    const subagent = header ? readSubagentRun(entries as never, header.id, filePath) : null;
+    const toolNames =
+      readSubagentSessionResources(entries as never)?.tools ??
+      readSessionToolSelection(entries as never);
     const membership = readSessionProjectMembership(entries as never);
     const handoff = readHandoffRelation(entries as never, "successor");
     const side = readSideRelation(entries as never);
     const goal = side ? null : readSessionGoal(entries as never);
-    const info = header ? (await attachSessionProjectInfo([{
-      path: filePath,
-      id: header.id,
-      cwd: header.cwd ?? "",
-      name: sessionName,
-      created: header.timestamp,
-      modified,
-      messageCount: stats.totalMessages,
-      firstMessage: firstUserMessage
-        ? (() => {
-            const c = (firstUserMessage as { content: unknown }).content;
-            return typeof c === "string" ? c : (Array.isArray(c) ? (c.find((b: { type: string }) => b.type === "text") as { text: string } | undefined)?.text ?? "" : "") || "(no messages)";
-          })()
-        : "(no messages)",
-      parentSessionId,
-      ...(membership.explicit ? { projectId: membership.projectId } : {}),
-      ...(side
-        ? { relation: { kind: "side" as const, sourceSessionId: side.sourceSessionId } }
-        : subagent
-          ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: liveRpc?.isRunning() ? "running" as const : subagent.status, hasResult: Boolean(subagent.result?.trim()) } }
-          : handoff
-          ? { relation: { kind: "handoff" as const, sourceSessionId: handoff.peerSessionId } }
-          : header.parentSession
-            ? { relation: { kind: "fork" as const, ...(parentSessionId ? { originSessionId: parentSessionId } : {}) } }
-            : {}),
-      transient: !filePath || !existsSync(filePath),
-    }]))[0] : null;
+    const info = header
+      ? (
+          await attachSessionProjectInfo([
+            {
+              path: filePath,
+              id: header.id,
+              cwd: header.cwd ?? "",
+              name: sessionName,
+              created: header.timestamp,
+              modified,
+              messageCount: stats.totalMessages,
+              firstMessage: firstUserMessage
+                ? (() => {
+                    const c = (firstUserMessage as { content: unknown }).content;
+                    return typeof c === "string"
+                      ? c
+                      : (Array.isArray(c)
+                          ? ((
+                              c.find((b: { type: string }) => b.type === "text") as
+                                { text: string } | undefined
+                            )?.text ?? "")
+                          : "") || "(no messages)";
+                  })()
+                : "(no messages)",
+              parentSessionId,
+              ...(membership.explicit ? { projectId: membership.projectId } : {}),
+              ...(side
+                ? { relation: { kind: "side" as const, sourceSessionId: side.sourceSessionId } }
+                : subagent
+                  ? {
+                      relation: {
+                        kind: "subagent" as const,
+                        parentSessionId: subagent.parentSessionId,
+                        profile: subagent.profile,
+                        description: subagent.description,
+                        status: liveRpc?.isRunning() ? ("running" as const) : subagent.status,
+                        hasResult: Boolean(subagent.result?.trim()),
+                      },
+                    }
+                  : handoff
+                    ? {
+                        relation: {
+                          kind: "handoff" as const,
+                          sourceSessionId: handoff.peerSessionId,
+                        },
+                      }
+                    : header.parentSession
+                      ? {
+                          relation: {
+                            kind: "fork" as const,
+                            ...(parentSessionId ? { originSessionId: parentSessionId } : {}),
+                          },
+                        }
+                      : {}),
+              transient: !filePath || !existsSync(filePath),
+            },
+          ])
+        )[0]
+      : null;
 
-    return jsonResponse(
-      req,
-      {
-        sessionId: id,
-        filePath,
-        info,
-        leafId,
-        tree,
-        context,
-        stats,
-        totalActiveMs,
-        ...(toolNames !== undefined ? { toolNames } : {}),
-        approvalMode: readSessionApprovalMode(entries as unknown as SessionEntry[]),
-        goal,
-      },
-    );
+    return jsonResponse(req, {
+      sessionId: id,
+      filePath,
+      info,
+      leafId,
+      tree,
+      context,
+      stats,
+      contextUsage,
+      totalActiveMs,
+      ...(toolNames !== undefined ? { toolNames } : {}),
+      approvalMode: readSessionApprovalMode(entries as unknown as SessionEntry[]),
+      goal,
+    });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }
 }
 
 // PATCH /api/sessions/[id]  body: { name?: string; projectId?: string | null }
-export async function PATCH(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
-    const body = await req.json() as { name?: unknown; projectId?: unknown };
+    const body = (await req.json()) as { name?: unknown; projectId?: unknown };
     if (body.name === undefined && body.projectId === undefined) {
       return NextResponse.json({ error: "name or projectId is required" }, { status: 400 });
     }
@@ -152,14 +192,18 @@ export async function PATCH(
     const rpc = getRpcSession(id);
     const liveRpc = rpc?.isAlive() ? rpc : undefined;
     const filePath = liveRpc ? null : await resolveSessionPath(id);
-    if (!liveRpc && !filePath) return NextResponse.json({ error: "Session not found" }, { status: 404 });
+    if (!liveRpc && !filePath)
+      return NextResponse.json({ error: "Session not found" }, { status: 404 });
     const sm = liveRpc?.inner.sessionManager ?? SessionManager.open(filePath!);
 
     if (typeof body.projectId === "string") {
       const project = getProject(body.projectId);
       if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
       if (!(await isPathInProject(sm.getCwd(), project))) {
-        return NextResponse.json({ error: "Session directory is outside the selected project" }, { status: 400 });
+        return NextResponse.json(
+          { error: "Session directory is outside the selected project" },
+          { status: 400 },
+        );
       }
     }
     if (typeof body.name === "string") sm.appendSessionInfo(body.name.trim());
@@ -175,10 +219,7 @@ export async function PATCH(
 }
 
 // DELETE /api/sessions/[id]
-export async function DELETE(
-  _req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const filePath = await resolveSessionPath(id);
@@ -214,11 +255,12 @@ export async function DELETE(
     const childrenByParent = new Map<string, string[]>();
     for (const session of sessions) {
       const relation = session.relation;
-      const relationParentId = relation?.kind === "subagent"
-        ? relation.parentSessionId
-        : relation?.kind === "side"
-          ? relation.sourceSessionId
-          : null;
+      const relationParentId =
+        relation?.kind === "subagent"
+          ? relation.parentSessionId
+          : relation?.kind === "side"
+            ? relation.sourceSessionId
+            : null;
       if (!relationParentId) continue;
       const children = childrenByParent.get(relationParentId) ?? [];
       children.push(session.id);
@@ -235,7 +277,11 @@ export async function DELETE(
           const header = JSON.parse(lines[0]) as { type?: string; id?: string };
           if (header.type !== "session" || typeof header.id !== "string") continue;
           const entries = lines.slice(1).flatMap((line) => {
-            try { return [JSON.parse(line) as SessionEntry]; } catch { return []; }
+            try {
+              return [JSON.parse(line) as SessionEntry];
+            } catch {
+              return [];
+            }
           });
           const subagent = readSubagentRun(entries, header.id, childPath);
           if (!subagent) continue;
@@ -243,9 +289,13 @@ export async function DELETE(
           children.push(header.id);
           childrenByParent.set(subagent.parentSessionId, children);
           sessionPaths.set(header.id, childPath);
-        } catch { /* skip malformed or concurrently removed sessions */ }
+        } catch {
+          /* skip malformed or concurrently removed sessions */
+        }
       }
-    } catch { /* skip if dir unreadable */ }
+    } catch {
+      /* skip if dir unreadable */
+    }
     const deletedSessionIds = new Set<string>([id]);
     const pending = [id];
     while (pending.length > 0) {
@@ -302,12 +352,13 @@ export async function DELETE(
                   continue;
                 }
                 if (
-                  entry.type !== "custom"
-                  || entry.customType !== SUBAGENT_META_TYPE
-                  || typeof entry.data !== "object"
-                  || entry.data === null
-                  || Array.isArray(entry.data)
-                ) continue;
+                  entry.type !== "custom" ||
+                  entry.customType !== SUBAGENT_META_TYPE ||
+                  typeof entry.data !== "object" ||
+                  entry.data === null ||
+                  Array.isArray(entry.data)
+                )
+                  continue;
                 entry.data = {
                   ...entry.data,
                   parentSessionId,
@@ -319,18 +370,30 @@ export async function DELETE(
             }
             writeFileSync(childPath, lines.join("\n"));
           }
-        } catch { /* skip malformed */ }
+        } catch {
+          /* skip malformed */
+        }
       }
-    } catch { /* skip if dir unreadable */ }
+    } catch {
+      /* skip if dir unreadable */
+    }
 
     for (const deletedId of [...deletedSessionIds].reverse()) {
       if (deletedId === id) continue;
-      try { await abortSubagent(deletedId); } catch { /* idle or completed */ }
+      try {
+        await abortSubagent(deletedId);
+      } catch {
+        /* idle or completed */
+      }
       const childRpc = getRpcSession(deletedId);
       if (childRpc?.isRunning()) await childRpc.send({ type: "abort" }).catch(() => {});
       await childRpc?.shutdown();
     }
-    try { await abortSubagent(id); } catch { /* ordinary session */ }
+    try {
+      await abortSubagent(id);
+    } catch {
+      /* ordinary session */
+    }
     await getRpcSession(id)?.shutdown();
     for (const [deletedId, deletedPath] of deletedPaths) {
       try {

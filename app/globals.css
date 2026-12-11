@@ -2642,6 +2642,7 @@ span.token.table {
 .chat-workbench-menu button:focus-visible,
 .chat-composer-controls:focus-visible,
 .chat-composer-stop:focus-visible,
+.sidebar-header-button:focus-visible,
 .sidebar-search-button:focus-visible,
 .command-palette-close:focus-visible {
   outline: 2px solid var(--accent);
@@ -2843,31 +2844,62 @@ span.token.table {
   flex: 0 0 auto;
   align-items: center;
   color: var(--text);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.03em;
   line-height: 1;
   white-space: nowrap;
+  user-select: none;
 }
 
 .app-wordmark.is-large {
   font-size: 25px;
 }
 
+.sidebar-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  margin-bottom: 10px;
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-inline-start: 6px;
+}
+
+.sidebar-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sidebar-header-button,
 .sidebar-search-button,
 .command-palette-close {
   display: grid;
   flex: 0 0 auto;
   width: 32px;
   height: 32px;
+  padding: 0;
   place-items: center;
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--text-muted);
   background: var(--bg-hover);
   cursor: pointer;
+  transition:
+    background-color 0.12s,
+    color 0.12s,
+    border-color 0.12s;
 }
 
+.sidebar-header-button:hover,
 .sidebar-search-button:hover,
 .sidebar-search-button[aria-expanded="true"],
 .command-palette-close:hover {

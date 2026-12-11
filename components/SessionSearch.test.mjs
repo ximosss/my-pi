@@ -30,3 +30,10 @@ test("Sidebar New button keeps only the plus icon with accessible label", () => 
   assert.match(newButton, /<UiIcon name="plus" size=\{15\} \/>/);
   assert.doesNotMatch(newButton, /<UiIcon name="plus" size=\{15\} \/>\s*\{t\("sidebar\.new"\)\}/);
 });
+
+test("Sidebar header places wordmark on the left and New, Search, Settings in one aligned button group", () => {
+  assert.match(
+    sidebarSource,
+    /className="sidebar-brand"[\s\S]*?<AppWordmark \/>[\s\S]*?<\/div>[\s\S]*?className="sidebar-header-actions"[\s\S]*?onClick=\{handleNewSession\}[\s\S]*?onClick=\{onOpenSearch\}[\s\S]*?\{headerAction\}/,
+  );
+});

@@ -71,7 +71,8 @@ export interface HostedToolCallContent {
   rawItem?: Record<string, unknown>;
 }
 
-export type AssistantContentBlock = TextContent | ImageContent | ThinkingContent | ToolCallContent | HostedToolCallContent;
+export type AssistantContentBlock =
+  TextContent | ImageContent | ThinkingContent | ToolCallContent | HostedToolCallContent;
 
 export interface UserMessage {
   role: "user";
@@ -84,6 +85,7 @@ export interface AgentUsage {
   output: number;
   cacheRead: number;
   cacheWrite: number;
+  totalTokens?: number;
   cost: {
     input: number;
     output: number;
@@ -136,7 +138,8 @@ export interface BashExecutionMessage {
   timestamp?: number;
 }
 
-export type AgentMessage = UserMessage | AssistantMessage | ToolResultMessage | CustomMessage | BashExecutionMessage;
+export type AgentMessage =
+  UserMessage | AssistantMessage | ToolResultMessage | CustomMessage | BashExecutionMessage;
 
 export type ExtensionUiRequest =
   | {
@@ -317,13 +320,7 @@ export interface BranchPreview {
 }
 
 export type SubagentSessionStatus =
-  | "starting"
-  | "queued"
-  | "running"
-  | "completed"
-  | "failed"
-  | "aborted"
-  | "interrupted";
+  "starting" | "queued" | "running" | "completed" | "failed" | "aborted" | "interrupted";
 
 export interface SessionTreeNode {
   entry: SessionEntry;

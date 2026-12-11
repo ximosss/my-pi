@@ -76,6 +76,8 @@ export interface SessionData {
   };
   /** Cumulative usage over ALL session-file entries (incl. compacted history). */
   stats?: SessionFileStats;
+  /** Current active-branch context window usage, computed from live or persisted state. */
+  contextUsage?: { percent: number | null; contextWindow: number; tokens: number | null } | null;
 }
 
 interface AgentEvent {
@@ -313,7 +315,7 @@ export interface AttachedImage {
 }
 
 type SelectedModel = { provider: string; modelId: string };
-type ModelEntry = { id: string; name: string; provider: string };
+type ModelEntry = { id: string; name: string; provider: string; contextWindow?: number };
 type ModelsResponse = {
   models: Record<string, string>;
   modelList?: ModelEntry[];
@@ -417,6 +419,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     contextWindow: number;
     tokens: number | null;
   } | null>(null);
+  const contextUsageRef = useRef(contextUsage);
+  contextUsageRef.current = contextUsage;
+  const modelListRef = useRef(modelList);
+  modelListRef.current = modelList;
   const [systemPrompt, setSystemPrompt] = useState<string | null>(null);
   const [forkingEntryId, setForkingEntryId] = useState<string | null>(null);
   const [currentModelOverride, setCurrentModelOverride] = useState<{
@@ -684,6 +690,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setApprovalMode(d.approvalMode ?? "ask");
         setCurrentModelOverride((current) => (modelSwitchPendingRef.current ? current : null));
         setError(null);
+        if (d.contextUsage !== undefined) {
+          setContextUsage(d.contextUsage ?? null);
+        }
         if (d.context.thinkingLevel && d.context.thinkingLevel !== "off") {
           setThinkingLevel(d.context.thinkingLevel as ThinkingLevelOption);
         }
@@ -704,8 +713,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           const liveState = agentState.state;
           syncLiveModel(liveState);
           if (liveState) {
-            if (liveState.contextUsage !== undefined)
+            if (
+              liveState.contextUsage !== undefined &&
+              (liveState.contextUsage !== null || d.contextUsage == null)
+            ) {
               setContextUsage(liveState.contextUsage ?? null);
+            }
             if (liveState.systemPrompt !== undefined)
               setSystemPrompt(liveState.systemPrompt ?? null);
             if (liveState.thinkingLevel !== undefined)
@@ -753,13 +766,23 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const url = `/api/sessions/${encodeURIComponent(sid)}/context?${params}`;
         const res = await fetch(url, { signal: options?.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const d = (await res.json()) as { context: SessionData["context"] };
+        const d = (await res.json()) as {
+          context: SessionData["context"];
+          contextUsage?: {
+            percent: number | null;
+            contextWindow: number;
+            tokens: number | null;
+          } | null;
+        };
         if (
           sessionIdRef.current !== sid ||
           options?.signal?.aborted ||
           !sessionHookMountedRef.current
         )
           return;
+        if (!before && d.contextUsage !== undefined) {
+          setContextUsage(d.contextUsage ?? null);
+        }
         setHistoryCursor(d.context.oldestEntryId);
         setHasEarlierMessages(d.context.hasMore);
         setData((prev) => {
@@ -1272,6 +1295,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             const state = data.state;
             syncLiveModel(state);
             if (!data.running || !state || (!state.isStreaming && !state.isPromptRunning)) {
+              if (state?.contextUsage) setContextUsage(state.contextUsage);
               await finishPromptWithoutStream(sid, runId);
               return;
             }
@@ -1352,7 +1376,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
         if (!agentRunningRef.current) return;
         if (state) {
-          if (state.contextUsage !== undefined) setContextUsage(state.contextUsage ?? null);
+          if (state.contextUsage) setContextUsage(state.contextUsage);
           if (state.systemPrompt !== undefined) setSystemPrompt(state.systemPrompt ?? null);
           if (state.extensionStatuses !== undefined)
             setExtensionStatuses(state.extensionStatuses ?? []);
@@ -1433,8 +1457,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
               .then((r) => r.json())
               .then((d: { state?: AgentStateResponse }) => {
                 syncLiveModel(d.state);
-                if (d.state?.contextUsage !== undefined)
-                  setContextUsage(d.state.contextUsage ?? null);
+                if (d.state?.contextUsage) setContextUsage(d.state.contextUsage);
                 if (d.state?.systemPrompt !== undefined)
                   setSystemPrompt(d.state.systemPrompt ?? null);
                 if (d.state?.extensionStatuses !== undefined)
@@ -1543,6 +1566,32 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             setMessages((prev) => reconcileDeliveredUserMessage(prev, delivered, optimisticKey));
           } else if (completed) {
             setMessages((prev) => [...prev, normalizeToolCalls(completed)]);
+            if (
+              completed.role === "assistant" &&
+              completed.stopReason !== "aborted" &&
+              completed.stopReason !== "error" &&
+              completed.usage
+            ) {
+              const u = completed.usage;
+              const tokens =
+                typeof u.totalTokens === "number" && u.totalTokens > 0
+                  ? u.totalTokens
+                  : (u.input ?? 0) + (u.output ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0);
+              if (tokens > 0) {
+                const matchedModel = modelListRef.current.find(
+                  (m) => m.provider === completed.provider && m.id === completed.model,
+                );
+                const contextWindow =
+                  matchedModel?.contextWindow ?? contextUsageRef.current?.contextWindow;
+                if (contextWindow && contextWindow > 0) {
+                  setContextUsage({
+                    tokens,
+                    contextWindow,
+                    percent: (tokens / contextWindow) * 100,
+                  });
+                }
+              }
+            }
           }
           dispatch({ type: "end" });
           setAgentPhase({ kind: "waiting_model" });
@@ -2718,8 +2767,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (agentState?.state) {
           if (agentState.state.isCompacting !== undefined)
             setIsCompacting(agentState.state.isCompacting);
-          if (agentState.state.contextUsage !== undefined)
-            setContextUsage(agentState.state.contextUsage ?? null);
+          if (agentState.state.contextUsage) setContextUsage(agentState.state.contextUsage);
           if (agentState.state.systemPrompt !== undefined)
             setSystemPrompt(agentState.state.systemPrompt ?? null);
           if (agentState.state.thinkingLevel !== undefined)
