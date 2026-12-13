@@ -65,12 +65,11 @@ import {
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
 } from "@/lib/panel-layout";
-import type { BlockingExtensionUiRequest, SessionInfo, SessionTreeNode } from "@/lib/types";
+import type { BlockingExtensionUiRequest, SessionInfo } from "@/lib/types";
 import type { ProjectTrustStatus } from "@/lib/api-types";
 import type { ChatInputHandle } from "./ChatInput";
-import type { SessionStatsInfo } from "@/lib/pi-types";
 import type { FileViewerState } from "@/lib/file-viewer-state";
-import type { ToolEntry } from "@/lib/tool-types";
+import { useActiveSessionStore } from "@/lib/client";
 import { getSessionFamily } from "@/lib/session-family";
 import { getLastSettingsSection, type SettingsSection } from "@/lib/settings-navigation";
 
@@ -289,73 +288,30 @@ export function AppShell() {
   const topBarRef = useRef<HTMLDivElement>(null);
   const sessionActionsRef = useRef<HTMLButtonElement>(null);
   const sessionActionsMenuRef = useRef<HTMLDivElement>(null);
-  // Branch navigator state — populated by ChatWindow via onBranchDataChange
-  const [branchTree, setBranchTree] = useState<SessionTreeNode[]>([]);
-  const [branchActiveLeafId, setBranchActiveLeafId] = useState<string | null>(null);
-  const branchLeafChangeFnRef = useRef<((leafId: string | null) => void) | null>(null);
+  // Active session inspector telemetry & actions subscribed via Zustand store.
+  const branchTree = useActiveSessionStore((s) => s.branchTree);
+  const branchActiveLeafId = useActiveSessionStore((s) => s.branchActiveLeafId);
   const sessionHasBranches = hasSessionBranches(branchTree);
 
-  const handleBranchDataChange = useCallback(
-    (
-      tree: SessionTreeNode[],
-      activeLeafId: string | null,
-      onLeafChange: (leafId: string | null) => void,
-    ) => {
-      setBranchTree(tree);
-      setBranchActiveLeafId(activeLeafId);
-      branchLeafChangeFnRef.current = onLeafChange;
-    },
-    [],
-  );
-
   const handleBranchLeafChange = useCallback((leafId: string | null) => {
-    branchLeafChangeFnRef.current?.(leafId);
+    useActiveSessionStore.getState().invokeBranchLeafChange(leafId);
   }, []);
 
-  const [systemPrompt, setSystemPrompt] = useState<string | null>(null);
-  const [systemTools, setSystemTools] = useState<ToolEntry[] | null>(null);
-  const [systemInfoLoading, setSystemInfoLoading] = useState(false);
-  const systemInfoLoaderRef = useRef<(() => Promise<void>) | null>(null);
-  const systemToolsUpdaterRef = useRef<((toolNames: string[] | null) => Promise<void>) | null>(
-    null,
-  );
-  const systemInfoLoadIdRef = useRef(0);
-
-  const handleSystemPromptChange = useCallback((prompt: string | null) => {
-    setSystemPrompt(prompt);
-    setSystemInfoLoading(false);
-  }, []);
-
-  const handleSystemToolsChange = useCallback((tools: ToolEntry[] | null) => {
-    setSystemTools(tools);
-  }, []);
-
-  const handleSystemInfoLoaderChange = useCallback((loader: (() => Promise<void>) | null) => {
-    systemInfoLoadIdRef.current += 1;
-    systemInfoLoaderRef.current = loader;
-    setSystemInfoLoading(false);
-  }, []);
-
-  const handleSystemToolsUpdaterChange = useCallback(
-    (updater: ((toolNames: string[] | null) => Promise<void>) | null) => {
-      systemToolsUpdaterRef.current = updater;
-    },
-    [],
-  );
+  const systemPrompt = useActiveSessionStore((s) => s.systemPrompt);
+  const systemTools = useActiveSessionStore((s) => s.systemTools);
+  const systemInfoLoading = useActiveSessionStore((s) => s.systemInfoLoading);
 
   const handleTopPanelToolsChange = useCallback(async (toolNames: string[] | null) => {
-    await systemToolsUpdaterRef.current?.(toolNames);
+    await useActiveSessionStore.getState().updateTopPanelTools(toolNames);
   }, []);
 
-  // Session stats (tokens + cost) — populated by ChatWindow, displayed in top bar
-  const [sessionStats, setSessionStats] = useState<SessionStatsInfo | null>(null);
+  // Session stats & context usage subscribed via Zustand store.
+  const sessionStats = useActiveSessionStore((s) => s.sessionStats);
+  const contextUsage = useActiveSessionStore((s) => s.contextUsage);
   const [autoNameStatus, setAutoNameStatus] = useState<AutoNameStatus>({ kind: "idle" });
   const autoNameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeSessionIdRef = useRef<string | null>(selectedSession?.id ?? null);
   activeSessionIdRef.current = selectedSession?.id ?? null;
-  const handleSessionStatsChange = useCallback((stats: SessionStatsInfo | null) => {
-    setSessionStats(stats);
-  }, []);
   const [copiedSessionField, setCopiedSessionField] = useState<SessionCopyField | null>(null);
   const sessionCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleCopySessionField = useCallback((field: SessionCopyField, value: string) => {
@@ -372,19 +328,6 @@ export function AppShell() {
       if (autoNameTimerRef.current) clearTimeout(autoNameTimerRef.current);
     };
   }, []);
-
-  // Context usage — populated by ChatWindow, displayed in top bar
-  const [contextUsage, setContextUsage] = useState<{
-    percent: number | null;
-    contextWindow: number;
-    tokens: number | null;
-  } | null>(null);
-  const handleContextUsageChange = useCallback(
-    (usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => {
-      setContextUsage(usage);
-    },
-    [],
-  );
 
   // Single active panel — only one dropdown open at a time
   const [activeTopPanel, setActiveTopPanel] = useState<
@@ -450,23 +393,10 @@ export function AppShell() {
     (panel: "system" | "tools") => {
       const opening = activeTopPanel !== panel;
       toggleTopPanel(panel);
-      if (!opening || systemInfoLoading) return;
-
-      const load = systemInfoLoaderRef.current;
-      if (!load) return;
-      const loadId = ++systemInfoLoadIdRef.current;
-      setSystemInfoLoading(true);
-      void load()
-        .catch((error) => {
-          console.error("Failed to load system information:", error);
-        })
-        .finally(() => {
-          if (systemInfoLoadIdRef.current === loadId) {
-            setSystemInfoLoading(false);
-          }
-        });
+      if (!opening) return;
+      void useActiveSessionStore.getState().requestSystemInfoLoad();
     },
-    [activeTopPanel, systemInfoLoading, toggleTopPanel],
+    [activeTopPanel, toggleTopPanel],
   );
 
   const openSessionStatsPanel = useCallback(() => {
@@ -877,11 +807,7 @@ export function AppShell() {
         return prev;
       });
       setSessionKey((k) => k + 1);
-      setBranchTree([]);
-      setBranchActiveLeafId(null);
-      setSystemPrompt(null);
-      setSystemTools(null);
-      setSystemInfoLoading(false);
+      useActiveSessionStore.getState().resetNavigationPanels();
       setActiveTopPanel(null);
       if (currentProject !== newProject) {
         // File tabs are keyed by absolute path, so tabs opened in the previous
@@ -948,12 +874,7 @@ export function AppShell() {
       setNewSessionProjectId(null);
       setSelectedSession(session);
       setSessionKey((k) => k + 1);
-      setBranchTree([]);
-      setBranchActiveLeafId(null);
-      branchLeafChangeFnRef.current = null;
-      setSystemPrompt(null);
-      setSystemTools(null);
-      setSystemInfoLoading(false);
+      useActiveSessionStore.getState().resetNavigationPanels();
       setInitialSessionRestored(true);
       // On mobile, collapse the overlay drawer so the chat is revealed after pick.
       if (isMobile && !isRestore) setSidebarOpen(false);
@@ -1000,13 +921,7 @@ export function AppShell() {
       setPendingNewWorkspace(cwd === null);
       setNewSessionProjectId(projectId);
       setSessionKey((k) => k + 1);
-      setBranchTree([]);
-      setBranchActiveLeafId(null);
-      setSystemPrompt(null);
-      setSystemTools(null);
-      setSystemInfoLoading(false);
-      setSessionStats(null);
-      setContextUsage(null);
+      useActiveSessionStore.getState().resetAll();
       setActiveTopPanel(null);
       if (isMobile) setSidebarOpen(false);
       router.replace(typeof window !== "undefined" ? window.location.pathname : "/", {
@@ -1261,9 +1176,7 @@ export function AppShell() {
       setSelectedSession((current) =>
         current?.id === sessionId ? { ...current, name: title } : current,
       );
-      setSessionStats((current) =>
-        current?.sessionId === sessionId ? { ...current, sessionName: title } : current,
-      );
+      useActiveSessionStore.getState().updateSessionStatsName(sessionId, title);
       setAutoNameStatus({ kind: "success" });
       autoNameTimerRef.current = setTimeout(() => setAutoNameStatus({ kind: "idle" }), 1800);
     } catch (error) {
@@ -1396,11 +1309,7 @@ export function AppShell() {
         setNewSessionCwd(cwd ?? null);
         setNewSessionProjectId(selectedSession.projectId ?? null);
         setSessionKey((k) => k + 1);
-        setBranchTree([]);
-        setBranchActiveLeafId(null);
-        setSystemPrompt(null);
-        setSystemTools(null);
-        setSystemInfoLoading(false);
+        useActiveSessionStore.getState().resetNavigationPanels();
         setActiveTopPanel(null);
         router.replace(typeof window !== "undefined" ? window.location.pathname : "/", {
           scroll: false,
@@ -2661,14 +2570,8 @@ export function AppShell() {
                 onSubagentRequested={openSubagentLaunch}
                 modelsRefreshKey={modelsRefreshKey}
                 chatInputRef={chatInputRef}
-                onBranchDataChange={handleBranchDataChange}
-                onSystemPromptChange={handleSystemPromptChange}
-                onSystemToolsChange={handleSystemToolsChange}
-                onSystemInfoLoaderChange={handleSystemInfoLoaderChange}
-                onSystemToolsUpdaterChange={handleSystemToolsUpdaterChange}
-                onSessionStatsChange={handleSessionStatsChange}
+                publishToShellStore
                 onSessionStatsPanelOpen={openSessionStatsPanel}
-                onContextUsageChange={handleContextUsageChange}
                 onOpenFile={handleOpenLinkedFile}
                 onOpenSession={handleOpenSession}
                 onSubagentAction={handleSubagentActionById}

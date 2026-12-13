@@ -114,6 +114,12 @@ test("New restores the draft after session navigation and workspace auto-restore
         sessionKey: 0,
       });
       context.invalidateWorkspaceRestore = () => context.workspaceRestoreTokenRef.current++;
+      context.useActiveSessionStore = {
+        getState: () => ({
+          resetNavigationPanels() {},
+          resetAll() {},
+        }),
+      };
       for (const [setter] of callbacks.matchAll(/\bset[A-Z]\w*(?=\()/g)) {
         const state = setter[3].toLowerCase() + setter.slice(4);
         context[setter] = (value) => {

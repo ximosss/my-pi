@@ -18,7 +18,6 @@ import type {
   BlockingExtensionUiRequest,
   ExtensionUiRequest,
   SessionInfo,
-  SessionTreeNode,
   ToolResultMessage,
   UserMessage,
 } from "@/lib/types";
@@ -44,10 +43,9 @@ import { ExtensionStatusBar } from "./ExtensionStatusBar";
 import { AnsiText } from "./AnsiText";
 import { useI18n } from "@/hooks/useI18n";
 import { useAgentSession, type AgentPhase, type NoticeItem } from "@/hooks/useAgentSession";
+import { useActiveSessionStore } from "@/lib/client";
 import { useDragDrop } from "@/hooks/useDragDrop";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import type { SessionStatsInfo } from "@/lib/pi-types";
-import type { ToolEntry } from "@/lib/tool-types";
 import { findChatScrollAnchor, type ChatScrollPosition } from "@/lib/chat-scroll-position";
 import {
   captureScrollDistance,
@@ -80,22 +78,9 @@ interface Props {
   onSubagentRequested?: (args: string) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
-  onBranchDataChange?: (
-    tree: SessionTreeNode[],
-    activeLeafId: string | null,
-    onLeafChange: (leafId: string | null) => void,
-  ) => void;
-  onSystemPromptChange?: (prompt: string | null) => void;
-  onSystemToolsChange?: (tools: ToolEntry[] | null) => void;
-  onSystemInfoLoaderChange?: (loader: (() => Promise<void>) | null) => void;
-  onSystemToolsUpdaterChange?: (
-    updater: ((toolNames: string[] | null) => Promise<void>) | null,
-  ) => void;
-  onSessionStatsChange?: (stats: SessionStatsInfo | null) => void;
+  /** When true, publishes active branch/system/tools/stats/context telemetry to the Zustand shell store. */
+  publishToShellStore?: boolean;
   onSessionStatsPanelOpen?: () => void;
-  onContextUsageChange?: (
-    usage: { percent: number | null; contextWindow: number; tokens: number | null } | null,
-  ) => void;
   onOpenFile?: (filePath: string) => void;
   onOpenSession?: (sessionId: string) => void;
   onSubagentAction?: (
@@ -269,14 +254,8 @@ export function ChatWindow({
   onSubagentRequested,
   modelsRefreshKey,
   chatInputRef,
-  onBranchDataChange,
-  onSystemPromptChange,
-  onSystemToolsChange,
-  onSystemInfoLoaderChange,
-  onSystemToolsUpdaterChange,
-  onSessionStatsChange,
+  publishToShellStore = false,
   onSessionStatsPanelOpen,
-  onContextUsageChange,
   onOpenFile,
   onOpenSession,
   onSubagentAction,
@@ -498,11 +477,7 @@ export function ChatWindow({
     onSubagentRequested,
     modelsRefreshKey,
     chatInputRef,
-    onBranchDataChange,
-    onSystemPromptChange,
-    onSystemToolsChange,
-    onSystemInfoLoaderChange,
-    onSystemToolsUpdaterChange,
+    publishToShellStore,
     onSessionStatsPanelOpen,
     deferInitialScroll: Boolean(pendingScrollRestore),
   });
@@ -1094,30 +1069,32 @@ export function ChatWindow({
   const sessionStatsRef = useRef(sessionStats);
   sessionStatsRef.current = sessionStats;
   useEffect(() => {
-    onSessionStatsChange?.(sessionStatsRef.current);
-  }, [statsKey, onSessionStatsChange]);
-  useEffect(
-    () => () => {
-      onSessionStatsChange?.(null);
-    },
-    [onSessionStatsChange],
-  );
+    if (!publishToShellStore) return;
+    useActiveSessionStore.getState().setSessionStats(sessionStatsRef.current);
+  }, [statsKey, publishToShellStore]);
+  useEffect(() => {
+    if (!publishToShellStore) return;
+    return () => {
+      useActiveSessionStore.getState().setSessionStats(null);
+    };
+  }, [publishToShellStore]);
 
-  // Push context usage up to AppShell as well.
+  // Publish context usage to the external Zustand shell store.
   const ctxKey = contextUsage
     ? `${contextUsage.percent ?? "null"}|${contextUsage.contextWindow}|${contextUsage.tokens ?? "null"}`
     : null;
   const contextUsageRef = useRef(contextUsage);
   contextUsageRef.current = contextUsage;
   useEffect(() => {
-    onContextUsageChange?.(contextUsageRef.current);
-  }, [ctxKey, onContextUsageChange]);
-  useEffect(
-    () => () => {
-      onContextUsageChange?.(null);
-    },
-    [onContextUsageChange],
-  );
+    if (!publishToShellStore) return;
+    useActiveSessionStore.getState().setContextUsage(contextUsageRef.current);
+  }, [ctxKey, publishToShellStore]);
+  useEffect(() => {
+    if (!publishToShellStore) return;
+    return () => {
+      useActiveSessionStore.getState().setContextUsage(null);
+    };
+  }, [publishToShellStore]);
 
   const onDrop = useCallback(
     (files: File[]) => {

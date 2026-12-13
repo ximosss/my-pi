@@ -277,7 +277,20 @@ for (const file of files) {
     }
   }
 
-  // Rule 4: Decoupled route & runtime boundaries (Phase 1–2 guarantees)
+  // Rule 3b: Frontend client-core isolation (lib/client/* must never import components/ or app/)
+  if (file.startsWith("lib/client/")) {
+    for (const target of targets) {
+      if (
+        target.startsWith("components/") ||
+        target.startsWith("app/") ||
+        target.startsWith("hooks/")
+      ) {
+        violations.push(`[Client-Core Isolation] ${file} must not import ${target}`);
+      }
+    }
+  }
+
+  // Rule 4: Decoupled route & runtime boundaries (Phase 1–5 guarantees)
   const forbiddenBySource = {
     "lib/sandbox/request-policy.ts": ["lib/rpc-manager.ts"],
     "app/api/project-trust/route.ts": ["lib/rpc-manager.ts", "lib/models-cache.ts"],

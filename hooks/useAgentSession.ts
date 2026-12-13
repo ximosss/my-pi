@@ -56,6 +56,20 @@ import {
   streamReducer,
   type ClientAssistantMessageEvent,
 } from "@/lib/streaming-message";
+import {
+  createNoticeId,
+  normalizeQueuedMessages,
+  noticeReducer,
+  readCompactResult,
+  useActiveSessionStore,
+  type CompactCommandResult,
+  type CompactResultInfo,
+  type NoticeItem,
+  type NoticeType,
+  type QueuedMessages,
+} from "@/lib/client";
+
+export type { CompactResultInfo, NoticeItem, NoticeType, QueuedMessages };
 
 export interface SessionData {
   sessionId: string;
@@ -85,11 +99,6 @@ interface AgentEvent {
   [key: string]: unknown;
 }
 
-interface CompactCommandResult {
-  tokensBefore?: number;
-  estimatedTokensAfter?: number;
-}
-
 interface LastAssistantTextResponse {
   text?: string;
 }
@@ -110,52 +119,17 @@ type AgentStateResponse = {
   approvalMode?: ApprovalMode;
 };
 
-export interface QueuedMessages {
-  steering: string[];
-  followUp: string[];
-}
-
-function normalizeQueuedMessages(
-  q?: { steering?: string[]; followUp?: string[] } | null,
-): QueuedMessages {
-  return { steering: q?.steering ?? [], followUp: q?.followUp ?? [] };
-}
-
 type ExtensionUiDialogRequest = Extract<
   ExtensionUiRequest,
   { method: "select" | "confirm" | "input" | "editor" }
 >;
 type ExtensionUiCustomRequest = Extract<ExtensionUiRequest, { method: "custom" }>;
-export type NoticeType = "info" | "success" | "warning" | "error";
-
-export type NoticeItem = {
-  id: string;
-  message: string;
-  type: NoticeType;
-  exiting?: boolean;
-};
-
-type NoticeState = {
-  visible: NoticeItem[];
-  pending: NoticeItem[];
-};
-
-type NoticeAction =
-  | { type: "add"; notice: NoticeItem }
-  | { type: "mark_oldest_exiting" }
-  | { type: "remove"; id: string };
 
 export type AgentPhase =
   | { kind: "waiting_model" }
   | { kind: "running_command" }
   | { kind: "running_tools"; tools: { id: string; name: string; progress?: string }[] }
   | null;
-
-export interface CompactResultInfo {
-  reason: "manual" | "threshold" | "overflow" | "auto" | string;
-  tokensBefore: number;
-  estimatedTokensAfter: number;
-}
 
 export interface SlashCommandInfo {
   name: string;
@@ -200,19 +174,8 @@ export interface UseAgentSessionOptions {
   onSubagentRequested?: (args: string) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
-  onBranchDataChange?: (
-    tree: SessionTreeNode[],
-    activeLeafId: string | null,
-    onLeafChange: (leafId: string | null) => void,
-  ) => void;
-  onSystemPromptChange?: (prompt: string | null) => void;
-  onSystemToolsChange?: (tools: ToolEntry[] | null) => void;
-  /** Registers an action that lazily starts the session and loads its prompt and tools. */
-  onSystemInfoLoaderChange?: (loader: (() => Promise<void>) | null) => void;
-  /** Registers an action that updates the active tools for the current session. */
-  onSystemToolsUpdaterChange?: (
-    updater: ((toolNames: string[] | null) => Promise<void>) | null,
-  ) => void;
+  /** When true, publishes active branch/system/tools state to the external Zustand shell store. */
+  publishToShellStore?: boolean;
   onSessionStatsPanelOpen?: () => void;
   deferInitialScroll?: boolean;
 }
@@ -231,69 +194,11 @@ const EVENT_STREAM_RECONNECT_DELAY_MS = 1_000;
 const SESSION_LEASE_RENEW_INTERVAL_MS = 30_000;
 // Retry temporary model-list failures without requiring a page refresh.
 const MODELS_RETRY_DELAYS_MS = [2_000, 5_000, 10_000];
-const MAX_NOTICES = 5;
 const NOTICE_VISIBLE_MS = 5000;
 const NOTICE_EXIT_ANIMATION_MS = 180;
-function createNoticeId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function markOldestNoticeExiting(notices: NoticeItem[]): NoticeItem[] {
-  const index = notices.findIndex((notice) => !notice.exiting);
-  if (index === -1) return notices;
-  return notices.map((notice, i) => (i === index ? { ...notice, exiting: true } : notice));
-}
-
-function fillPendingNotices(visible: NoticeItem[], pending: NoticeItem[]): NoticeState {
-  let nextVisible = visible;
-  let nextPending = pending;
-  while (nextPending.length > 0 && nextVisible.length < MAX_NOTICES) {
-    const [next, ...rest] = nextPending;
-    nextVisible = [...nextVisible, next];
-    nextPending = rest;
-  }
-  if (nextPending.length > 0 && !nextVisible.some((notice) => notice.exiting)) {
-    nextVisible = markOldestNoticeExiting(nextVisible);
-  }
-  return { visible: nextVisible, pending: nextPending };
-}
-
-function noticeReducer(state: NoticeState, action: NoticeAction): NoticeState {
-  switch (action.type) {
-    case "add": {
-      if (state.visible.some((notice) => notice.exiting) || state.visible.length >= MAX_NOTICES) {
-        return {
-          visible: state.visible.some((notice) => notice.exiting)
-            ? state.visible
-            : markOldestNoticeExiting(state.visible),
-          pending: [...state.pending, action.notice],
-        };
-      }
-      return { ...state, visible: [...state.visible, action.notice] };
-    }
-    case "mark_oldest_exiting":
-      return { ...state, visible: markOldestNoticeExiting(state.visible) };
-    case "remove": {
-      const visible = state.visible.filter((notice) => notice.id !== action.id);
-      return fillPendingNotices(visible, state.pending);
-    }
-    default:
-      return state;
-  }
-}
-
-function readCompactResult(result: unknown, reason: string): CompactResultInfo | null {
-  if (!result || typeof result !== "object") return null;
-  const r = result as CompactCommandResult;
-  if (typeof r.tokensBefore !== "number" || typeof r.estimatedTokensAfter !== "number") return null;
-  return { reason, tokensBefore: r.tokensBefore, estimatedTokensAfter: r.estimatedTokensAfter };
 }
 
 export interface ChatInputHandle {
@@ -349,11 +254,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     onSideConversationRequested,
     onSubagentRequested,
     modelsRefreshKey,
-    onBranchDataChange,
-    onSystemPromptChange,
-    onSystemToolsChange,
-    onSystemInfoLoaderChange,
-    onSystemToolsUpdaterChange,
+    publishToShellStore = false,
     onSessionStatsPanelOpen,
   } = opts;
 
@@ -526,8 +427,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   useLayoutEffect(() => {
     if (!existingSessionId && (!isNew || sessionIdRef.current)) return;
     setSessionTools(null);
-    onSystemToolsChange?.(null);
-  }, [existingSessionId, isNew, onSystemToolsChange]);
+    if (publishToShellStore) useActiveSessionStore.getState().setSystemTools(null);
+  }, [existingSessionId, isNew, publishToShellStore]);
 
   useEffect(() => {
     setSandboxError(null);
@@ -828,7 +729,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const tools = await sendAgentCommand<ToolEntry[]>(sid, { type: "get_tools" });
         if (!tools || !sessionHookMountedRef.current || sessionIdRef.current !== sid) return null;
         setSessionTools(tools);
-        onSystemToolsChange?.(tools);
+        if (publishToShellStore) useActiveSessionStore.getState().setSystemTools(tools);
         return tools;
       } catch (e) {
         console.error("Failed to load tools:", e);
@@ -837,7 +738,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (sessionHookMountedRef.current) setToolsLoading(false);
       }
     },
-    [onSystemToolsChange],
+    [publishToShellStore],
   );
 
   const promoteNewSession = useCallback(
@@ -2639,7 +2540,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setSessionTools((current) => {
           if (!current) return current;
           const updated = current.map((tool) => ({ ...tool, active: nextActive.has(tool.name) }));
-          onSystemToolsChange?.(updated);
+          if (publishToShellStore) useActiveSessionStore.getState().setSystemTools(updated);
           return updated;
         });
       }
@@ -2666,7 +2567,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (sessionHookMountedRef.current) setToolsChanging(false);
       }
     },
-    [ensureNewSession, loadTools, onSystemToolsChange, syncLiveModel],
+    [ensureNewSession, loadTools, publishToShellStore, syncLiveModel],
   );
 
   const scrollToMessage = useCallback((element: HTMLElement, viewportOffset = 16) => {
@@ -2819,23 +2720,28 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, []);
 
   useEffect(() => {
-    onSystemPromptChange?.(systemPrompt);
-  }, [systemPrompt, onSystemPromptChange]);
+    if (!publishToShellStore) return;
+    useActiveSessionStore.getState().setSystemPrompt(systemPrompt);
+  }, [systemPrompt, publishToShellStore]);
 
   useEffect(() => {
-    onSystemInfoLoaderChange?.(loadSystemInfo);
-    return () => onSystemInfoLoaderChange?.(null);
-  }, [loadSystemInfo, onSystemInfoLoaderChange]);
+    if (!publishToShellStore) return;
+    useActiveSessionStore.getState().setSystemInfoLoader(loadSystemInfo);
+    return () => useActiveSessionStore.getState().setSystemInfoLoader(null);
+  }, [loadSystemInfo, publishToShellStore]);
 
   useEffect(() => {
-    onSystemToolsUpdaterChange?.(handleToolsChange);
-    return () => onSystemToolsUpdaterChange?.(null);
-  }, [handleToolsChange, onSystemToolsUpdaterChange]);
+    if (!publishToShellStore) return;
+    useActiveSessionStore.getState().setSystemToolsUpdater(handleToolsChange);
+    return () => useActiveSessionStore.getState().setSystemToolsUpdater(null);
+  }, [handleToolsChange, publishToShellStore]);
 
   useEffect(() => {
-    if (!onBranchDataChange) return;
-    onBranchDataChange(data?.tree ?? [], activeLeafId, handleLeafChange);
-  }, [data?.tree, activeLeafId, handleLeafChange, onBranchDataChange]);
+    if (!publishToShellStore) return;
+    useActiveSessionStore
+      .getState()
+      .setBranchData(data?.tree ?? [], activeLeafId, handleLeafChange);
+  }, [data?.tree, activeLeafId, handleLeafChange, publishToShellStore]);
 
   const hasRenderedMessages = messages.length > 0;
   useEffect(() => {

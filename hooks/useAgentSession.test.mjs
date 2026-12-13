@@ -94,14 +94,22 @@ test("a rejected submission preserves a different run reported by the server", (
   );
 });
 
-test("opening System or Tools lazily starts a dormant session without sending a prompt", () => {
+test("opening System or Tools lazily starts a dormant session without sending a prompt", async () => {
+  const activeStoreSource = await readFile(
+    new URL("../lib/client/active-session-store.ts", import.meta.url),
+    "utf8",
+  );
   const loadSystemInfoSource = source.slice(
     source.indexOf("  const loadSystemInfo = useCallback"),
     source.indexOf("  const loadSlashCommands = useCallback"),
   );
   const loaderEffectSource = source.slice(
-    source.indexOf("  useEffect(() => {\n    onSystemInfoLoaderChange"),
-    source.indexOf("  useEffect(() => {\n    if (!onBranchDataChange) return;"),
+    source.indexOf(
+      "  useEffect(() => {\n    if (!publishToShellStore) return;\n    useActiveSessionStore.getState().setSystemInfoLoader",
+    ),
+    source.indexOf(
+      "  useEffect(() => {\n    if (!publishToShellStore) return;\n    useActiveSessionStore.getState().setBranchData",
+    ),
   );
 
   assert.match(loadSystemInfoSource, /sessionIdRef\.current \?\? \(await ensureNewSession\(\)\)/);
@@ -113,17 +121,17 @@ test("opening System or Tools lazily starts a dormant session without sending a 
   assert.match(loadSystemInfoSource, /loadTools\(sid\)/);
   assert.doesNotMatch(loadSystemInfoSource, /type: "prompt"/);
   assert.match(loadSystemInfoSource, /setSystemPrompt\(state\.systemPrompt \?\? ""\)/);
-  assert.match(loaderEffectSource, /onSystemInfoLoaderChange\?\.\(loadSystemInfo\)/);
-  assert.match(loaderEffectSource, /onSystemInfoLoaderChange\?\.\(null\)/);
+  assert.match(loaderEffectSource, /setSystemInfoLoader\(loadSystemInfo\)/);
+  assert.match(loaderEffectSource, /setSystemInfoLoader\(null\)/);
   assert.match(appShellSource, /onClick=\{\(\) => handleSystemInfoToggle\("system"\)\}/);
   assert.match(appShellSource, /onClick=\{\(\) => handleSystemInfoToggle\("tools"\)\}/);
-  assert.match(appShellSource, /systemInfoLoaderRef\.current/);
+  assert.match(appShellSource, /useActiveSessionStore\.getState\(\)\.requestSystemInfoLoad\(\)/);
   assert.doesNotMatch(appShellSource, /systemPrompt !== null \|\| systemInfoLoading/);
-  assert.match(appShellSource, /const loadId = \+\+systemInfoLoadIdRef\.current/);
-  assert.match(appShellSource, /systemInfoLoadIdRef\.current === loadId/);
+  assert.match(activeStoreSource, /const loadId = state\.systemInfoLoadId \+ 1/);
+  assert.match(activeStoreSource, /get\(\)\.systemInfoLoadId === loadId/);
   assert.match(
-    appShellSource,
-    /handleSystemInfoLoaderChange[\s\S]*?systemInfoLoadIdRef\.current \+= 1;[\s\S]*?setSystemInfoLoading\(false\)/,
+    activeStoreSource,
+    /setSystemInfoLoader\(loader\)[\s\S]*?systemInfoLoadId: state\.systemInfoLoadId \+ 1,[\s\S]*?systemInfoLoading: false/,
   );
 });
 
@@ -353,7 +361,9 @@ test("abandoned fresh-session drafts are cleared and cannot be recreated by late
   );
   const mountSource = source.slice(
     source.indexOf("  // Load session on mount"),
-    source.indexOf("  useEffect(() => {\n    onSystemPromptChange"),
+    source.indexOf(
+      "  useEffect(() => {\n    if (!publishToShellStore) return;\n    useActiveSessionStore.getState().setSystemPrompt",
+    ),
   );
 
   assert.match(
@@ -518,7 +528,9 @@ test("keeps one reducer-owned assistant partial and consumes Pi JSON deltas", ()
 test("restoring a running session does not clear an SSE snapshot", () => {
   const mountSource = source.slice(
     source.indexOf("// Load session on mount"),
-    source.indexOf("useEffect(() => {\n    onSystemPromptChange"),
+    source.indexOf(
+      "useEffect(() => {\n    if (!publishToShellStore) return;\n    useActiveSessionStore.getState().setSystemPrompt",
+    ),
   );
 
   assert.match(mountSource, /dispatch\(\{ type: "resume" \}\)/);
@@ -763,7 +775,9 @@ test("activates prompt anchor across resumed, streamed, and queued runs and pres
   );
   const mountResumeSource = source.slice(
     source.indexOf("  // Load session on mount"),
-    source.indexOf("  useEffect(() => {\n    onSystemPromptChange"),
+    source.indexOf(
+      "  useEffect(() => {\n    if (!publishToShellStore) return;\n    useActiveSessionStore.getState().setSystemPrompt",
+    ),
   );
 
   assert.match(

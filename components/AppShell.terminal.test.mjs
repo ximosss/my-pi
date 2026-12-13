@@ -70,6 +70,6 @@ test("new session clears previous workspace right-panel state and scopes visible
   );
   assert.match(
     appShellSource,
-    /const handleNewSession = useCallback\([\s\S]*?if \(previousProject !== cwd\) \{[\s\S]*?setFileTabs\(\[\]\);[\s\S]*?setActiveFileTabId\(null\);[\s\S]*?setRightPanelOpen\(false\);[\s\S]*?\}[\s\S]*?setActiveCwd\(cwd\);[\s\S]*?setSessionStats\(null\);[\s\S]*?setContextUsage\(null\);/,
+    /const handleNewSession = useCallback\([\s\S]*?if \(previousProject !== cwd\) \{[\s\S]*?setFileTabs\(\[\]\);[\s\S]*?setActiveFileTabId\(null\);[\s\S]*?setRightPanelOpen\(false\);[\s\S]*?\}[\s\S]*?setActiveCwd\(cwd\);[\s\S]*?useActiveSessionStore\.getState\(\)\.resetAll\(\);/,
   );
 });
