@@ -52,11 +52,11 @@ const LEGACY_GLOBAL_SINGLETONS = new Map([
   ["__piWebTerminals", new Set(["lib/terminal-manager.ts"])],
 ]);
 
-// Remaining legacy bidirectional subsystem pairs (ADR-0010 Phase 2–4 backlog).
-// Resolved in Phase 1 (permanently forbidden): DP1<->DP3, DP3<->DP7, DP3<->DP4.
+// Remaining legacy bidirectional subsystem pairs (ADR-0010 Phase 3–4 backlog).
+// Resolved in Phase 1–2 (permanently forbidden):
+//   DP1<->DP3, DP3<->DP7, DP3<->DP4, DP1<->DP5.
 const ALLOWED_LEGACY_SUBSYSTEM_CYCLES = new Set([
   "DP1<->DP2",
-  "DP1<->DP5",
   "DP1<->DP6",
   "DP2<->DP3",
   "DP2<->DP5",
@@ -87,6 +87,7 @@ function classifySubsystem(file) {
   if (file.startsWith("lib/policy/")) return "DP_POLICY";
   if (
     file === "lib/rpc-manager.ts" ||
+    file.startsWith("lib/runtime/") ||
     [
       "lib/agent-event-stream.ts",
       "lib/agent-event-wire.ts",
@@ -162,6 +163,7 @@ function classifySubsystem(file) {
   }
   if (
     file.startsWith("lib/subagent") ||
+    file.startsWith("lib/workflows/") ||
     file.startsWith("app/api/subagents") ||
     [
       "lib/session-side.ts",
@@ -293,7 +295,7 @@ for (const file of files) {
     }
   }
 
-  // Rule 4: Decoupled route & policy boundaries (Phase 1 guarantees)
+  // Rule 4: Decoupled route & runtime boundaries (Phase 1–2 guarantees)
   const forbiddenBySource = {
     "lib/sandbox/request-policy.ts": ["lib/rpc-manager.ts"],
     "app/api/project-trust/route.ts": ["lib/rpc-manager.ts", "lib/models-cache.ts"],
@@ -305,7 +307,24 @@ for (const file of files) {
     ],
     "app/api/projects/route.ts": ["lib/allowed-roots.ts"],
     "app/api/agent/[id]/route.ts": ["lib/terminal-manager.ts", "lib/file-index-cache.ts"],
+    "app/api/subagents/route.ts": ["lib/rpc-manager.ts"],
+    "app/api/subagents/[id]/route.ts": ["lib/rpc-manager.ts"],
   };
+  if (file === "lib/rpc-manager.ts" || file.startsWith("lib/runtime/")) {
+    for (const target of targets) {
+      if (
+        target.startsWith("lib/workflows/") ||
+        target.startsWith("lib/subagent") ||
+        target === "lib/session-goal.ts" ||
+        target === "lib/session-handoff.ts" ||
+        target === "lib/session-side.ts"
+      ) {
+        violations.push(
+          `[Layer-2 Runtime Isolation] ${file} must not import Layer-3 workflow ${target}`,
+        );
+      }
+    }
+  }
   if (forbiddenBySource[file]) {
     for (const bad of forbiddenBySource[file]) {
       if (targets.has(bad)) {

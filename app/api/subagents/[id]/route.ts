@@ -1,29 +1,31 @@
 import { NextResponse } from "next/server";
-import { abortUserSubagent, getSubagentRun, resumeUserSubagent, steerUserSubagent } from "@/lib/rpc-manager";
+import {
+  abortUserSubagent,
+  getSubagentRun,
+  resumeUserSubagent,
+  steerUserSubagent,
+} from "@/lib/workflows/subagent-service";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(
-  _req: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const run = await getSubagentRun(id);
     if (!run) return NextResponse.json({ error: "Subagent not found" }, { status: 404 });
     return NextResponse.json({ run });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : String(error) },
+      { status: 500 },
+    );
   }
 }
 
-export async function POST(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
-    const body = await req.json() as {
+    const body = (await req.json()) as {
       action?: unknown;
       message?: unknown;
       parentSessionId?: unknown;
@@ -60,14 +62,20 @@ export async function POST(
       });
       return NextResponse.json({ ok: true, run }, { status: 202 });
     } else {
-      return NextResponse.json({ error: "action must be steer, abort, or resume" }, { status: 400 });
+      return NextResponse.json(
+        { error: "action must be steer, abort, or resume" },
+        { status: 400 },
+      );
     }
     return NextResponse.json({ ok: true, run: await getSubagentRun(id) });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const status = /not running|already running|already queued/i.test(message) ? 409
-      : /not found/i.test(message) ? 404
-        : /required|does not belong|unavailable|cannot control/i.test(message) ? 400
+    const status = /not running|already running|already queued/i.test(message)
+      ? 409
+      : /not found/i.test(message)
+        ? 404
+        : /required|does not belong|unavailable|cannot control/i.test(message)
+          ? 400
           : 500;
     return NextResponse.json({ error: message }, { status });
   }

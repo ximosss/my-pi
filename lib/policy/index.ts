@@ -1,4 +1,5 @@
 export {
+  classifySessionKind,
   resolveEffectiveSessionPolicy,
   type EffectiveSessionPolicy,
   type ResolveEffectiveSessionPolicyInput,

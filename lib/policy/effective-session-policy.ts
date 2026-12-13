@@ -23,6 +23,12 @@ import { resolveProject } from "../worktree";
 
 export type SessionKind = "main" | "side" | "subagent";
 
+export function classifySessionKind(entries: readonly SessionEntry[]): SessionKind {
+  if (readSubagentSessionResources(entries)) return "subagent";
+  if (readSideRelation(entries)) return "side";
+  return "main";
+}
+
 export interface ResolveEffectiveSessionPolicyInput {
   readonly cwd: string;
   readonly agentDir: string;

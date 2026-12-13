@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { startUserSubagent } from "@/lib/rpc-manager";
+import { startUserSubagent } from "@/lib/workflows/subagent-service";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json() as {
+    const body = (await req.json()) as {
       parentSessionId?: unknown;
       profile?: unknown;
       task?: unknown;
@@ -26,7 +26,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "description must be a string" }, { status: 400 });
     }
     if (typeof body.runInBackground !== "boolean" || typeof body.inheritContext !== "boolean") {
-      return NextResponse.json({ error: "runInBackground and inheritContext must be booleans" }, { status: 400 });
+      return NextResponse.json(
+        { error: "runInBackground and inheritContext must be booleans" },
+        { status: 400 },
+      );
     }
 
     const run = await startUserSubagent(body.parentSessionId.trim(), {
@@ -39,9 +42,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ run }, { status: 202 });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const status = /disabled|unavailable|cannot launch/i.test(message) ? 403
-      : /not found/i.test(message) ? 404
-        : /required|unknown|invalid/i.test(message) ? 400
+    const status = /disabled|unavailable|cannot launch/i.test(message)
+      ? 403
+      : /not found/i.test(message)
+        ? 404
+        : /required|unknown|invalid/i.test(message)
+          ? 400
           : 500;
     return NextResponse.json({ error: message }, { status });
   }

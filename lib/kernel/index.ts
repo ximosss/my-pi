@@ -14,4 +14,6 @@ export {
   type RuntimeGuardPort,
   type RuntimeSessionSnapshotPort,
   type SandboxPolicySnapshot,
+  type SessionExtensionContribution,
+  type SessionWorkflowHooks,
 } from "./runtime";

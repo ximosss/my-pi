@@ -6,43 +6,23 @@ import {
   initTheme,
   SessionManager,
   SettingsManager,
-  Theme,
 } from "@earendil-works/pi-coding-agent";
-import {
-  KeybindingsManager as TuiKeybindingsManager,
-  TUI_KEYBINDINGS,
-} from "@earendil-works/pi-tui";
 import { randomUUID } from "crypto";
 import { existsSync, realpathSync, writeFileSync } from "fs";
 import { resolve } from "path";
-import { createApprovalGuardExtension } from "./approval-guard";
 import { generateApprovalExplanation } from "./approval-explanation";
-import {
-  createCodexImageGenerationExtension,
-  preferUserImageGenerationExtension,
-} from "./codex-image-generation-extension";
-import {
-  createCodexWebSearchExtension,
-  preferUserWebSearchExtension,
-} from "./codex-web-search-extension";
 import { validateAgentImages } from "./image-attachments";
-import { codexDocumentSkillOptions } from "./codex-documents";
 import { withSkillPolicy } from "./skill-policy";
 import { getKernel } from "./kernel";
-import { resolveEffectiveSessionPolicy } from "./policy/effective-session-policy";
+import { classifySessionKind, resolveEffectiveSessionPolicy } from "./policy";
 import { sandboxReadRoots } from "./sandbox/policy";
 import { attachmentMessagePreview } from "./chat-attachments";
 import { resolveVisibleModels, selectInitialModelScope } from "./model-scope";
-import {
-  createProjectCommandBashExtension,
-  createProjectCommandBashOperations,
-  preferUserBashExtension,
-} from "./project-command-env";
+import { createProjectCommandBashOperations } from "./project-command-env";
 import {
   cacheSessionPath,
   getLatestModelChange,
   invalidateSessionListCache,
-  resolveSessionPath,
 } from "./session-reader";
 import { computeSessionContextUsage } from "./session-context-usage";
 import { getProjectTrustStatus } from "./project-trust";
@@ -61,37 +41,15 @@ import type { SandboxOverride, SandboxPolicy } from "./sandbox/types";
 import { createSandboxedFileToolDefinitions } from "./sandbox/file-tools";
 import { detectSandboxCapability } from "./sandbox/backend";
 import { hasActiveSessionLivenessProvider } from "./session-liveness";
-import { generateHandoffSummary } from "./session-handoff";
-import { readSideRelation } from "./session-side";
-import {
-  appendInheritedSessionGoal,
-  injectSessionGoalContext,
-  readSessionGoal,
-} from "./session-goal";
 import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import type { AgentSessionLike, ExtensionUiContextLike, ToolInfo } from "./pi-types";
 import type {
   ExtensionUiRequest,
   ExtensionUiResponse,
-  ExtensionWidgetItem,
   SessionEntry,
   SessionInfo,
   SessionMessageEntry,
 } from "./types";
-import {
-  createHeadlessCustomUiTui,
-  DEFAULT_CUSTOM_UI_COLUMNS,
-  type HeadlessCustomUiTui,
-} from "./custom-ui-terminal";
-import { createSubagentExtension, preferPiWebSubagentExtension } from "./subagent-extension";
-import {
-  listSubagentProfiles,
-  readSubagentRun,
-  readSubagentSessionResources,
-  type SubagentRunInfo,
-} from "./subagents";
-import { createSubagentController } from "./subagent-runtime";
-import { isBuiltInSubagentsEnabled } from "./subagent-settings";
 import { isPowerShellToolEnabled } from "./powershell-settings";
 import {
   appendSessionToolSelection,
@@ -99,16 +57,14 @@ import {
   validateSessionToolSelection,
 } from "./session-tool-selection";
 import {
-  createToolControlExtension,
-  ensureToolControlExtensionLast,
-} from "./tool-control-extension";
-import {
   readToolPolicy,
   resolveEffectiveSessionTools,
   resolveToolPolicy,
   toolPolicyPath,
 } from "./tool-policy";
 import { estimateToolSchemaChars, getToolSourceGroup, type ToolSourceInfo } from "./tool-types";
+import { ExtensionUiBridge } from "./runtime/extension-ui-bridge";
+import { buildSessionResourceLoaderOptions } from "./runtime/session-extension-pipeline";
 
 // ============================================================================
 // Types
@@ -121,47 +77,6 @@ export interface AgentEvent {
 
 type EventListener = (event: AgentEvent) => void;
 type AgentRunCompleteListener = (sessionId: string) => void;
-
-type PendingUiResponse = {
-  resolve: (response: ExtensionUiResponse) => void;
-  cancel: () => void;
-};
-
-type CustomUiComponent = {
-  render: (width: number) => string[];
-  handleInput?: (data: string) => void;
-  dispose?: () => void;
-  invalidate?: () => void;
-};
-
-type ExtensionWidgetComponent = {
-  render: (width: number) => unknown;
-  dispose?: () => void;
-};
-
-type ExtensionWidgetFactory = (tui: HeadlessCustomUiTui, theme: Theme) => unknown;
-
-type ActiveExtensionWidget = {
-  key: string;
-  component: ExtensionWidgetComponent;
-  placement: "aboveEditor" | "belowEditor";
-  generation: number;
-  clearEmitted: boolean;
-  rendered: boolean;
-};
-
-type ActiveCustomUi = {
-  component: CustomUiComponent;
-  width: number;
-  resolve: (value: unknown) => void;
-  settled: boolean;
-};
-
-type ExtensionUiRequestBody = Record<string, unknown> & {
-  method: ExtensionUiRequest["method"];
-  timeout?: number;
-  expiresAt?: number;
-};
 
 type ExtensionCommandContextActionsLike = {
   waitForIdle: () => Promise<void>;
@@ -241,60 +156,6 @@ export interface RpcSessionStartOptions {
   thinkingLevel?: ThinkingLevel;
 }
 
-const HANDOFF_SUMMARY_PROMPT = `Prepare a handoff summary for a new, independent session that will continue this work.
-
-Preserve the facts, constraints, decisions, current state, changed files, verification results, unresolved issues, and next actions needed to continue safely. Omit conversation details that are not useful to the next session. Adapt the structure and level of detail to this task. Do not continue the task and do not call tools. Return only the handoff summary.`;
-
-// Extensions require a complete Theme, while the web UI applies its own styling.
-class PlainTextTheme extends Theme {
-  constructor() {
-    super(
-      { muted: "", text: "", thinkingXhigh: "", searchMatchText: "" } as ConstructorParameters<
-        typeof Theme
-      >[0],
-      { selectedBg: "" } as ConstructorParameters<typeof Theme>[1],
-      "truecolor",
-    );
-  }
-
-  override fg(...[, text]: Parameters<Theme["fg"]>): string {
-    return text;
-  }
-  override bg(...[, text]: Parameters<Theme["bg"]>): string {
-    return text;
-  }
-  override bold(text: string): string {
-    return text;
-  }
-  override italic(text: string): string {
-    return text;
-  }
-  override underline(text: string): string {
-    return text;
-  }
-  override inverse(text: string): string {
-    return text;
-  }
-  override strikethrough(text: string): string {
-    return text;
-  }
-  override getFgAnsi(): string {
-    return "";
-  }
-  override getBgAnsi(): string {
-    return "";
-  }
-  override getThinkingBorderColor(): (text: string) => string {
-    return (text) => text;
-  }
-  override getBashModeBorderColor(): (text: string) => string {
-    return (text) => text;
-  }
-}
-
-const PLAIN_TEXT_THEME = new PlainTextTheme();
-const CUSTOM_UI_KEYBINDINGS = new TuiKeybindingsManager(TUI_KEYBINDINGS);
-
 // ============================================================================
 // AgentSessionWrapper
 // Wraps AgentSession with the same interface the rest of the app expects
@@ -303,15 +164,7 @@ const CUSTOM_UI_KEYBINDINGS = new TuiKeybindingsManager(TUI_KEYBINDINGS);
 export class AgentSessionWrapper {
   private listeners: EventListener[] = [];
   private activeToolEvents = new Map<string, AgentEvent>();
-  private pendingUiResponses = new Map<string, PendingUiResponse>();
-  private pendingUiRequests = new Map<string, AgentEvent>();
-  private activeCustomUis = new Map<string, ActiveCustomUi>();
-  private extensionUiAbortController = new AbortController();
-  private extensionStatuses = new Map<string, string>();
-  private extensionWidgets = new Map<string, ExtensionWidgetItem>();
-  private activeExtensionWidgets = new Map<string, ActiveExtensionWidget>();
-  private extensionWidgetGenerations = new Map<string, number>();
-  private extensionWidgetsResetting = false;
+  private readonly uiBridge: ExtensionUiBridge;
   private pendingPromptCount = 0;
   private activeMutatingCommands = 0;
   private sessionReplacement: "fork" | "clone" | null = null;
@@ -354,6 +207,10 @@ export class AgentSessionWrapper {
     this.setAllowedToolNames = options.setAllowedToolNames;
     this.onAgentRunComplete = options.onAgentRunComplete;
     this.suppressCompletionNotifications = options.suppressCompletionNotifications ?? false;
+    this.uiBridge = new ExtensionUiBridge({
+      emit: (event) => this.emit(event),
+      isAlive: () => this._alive,
+    });
     this.installExactSystemPromptContinuation();
     this.applyExactSystemPrompt();
   }
@@ -462,7 +319,7 @@ export class AgentSessionWrapper {
     this.extensionBindingError = null;
     this.extensionBindingPromise = (async () => {
       if (!this._alive) return;
-      const uiContext = this.createExtensionUiContext();
+      const uiContext = this.uiBridge.createUiContext();
       if (typeof this.inner.bindExtensions === "function") {
         const bindExtensions = this.inner.bindExtensions as (bindings: {
           uiContext?: ExtensionUiContextLike;
@@ -650,7 +507,7 @@ export class AgentSessionWrapper {
 
   onEvent(listener: EventListener): () => void {
     this.listeners.push(listener);
-    for (const event of this.pendingUiRequests.values()) listener(event);
+    for (const event of this.uiBridge.getPendingRequests()) listener(event);
     for (const event of this.activeToolEvents.values()) listener(event);
     return () => {
       const i = this.listeners.indexOf(listener);
@@ -731,9 +588,7 @@ export class AgentSessionWrapper {
             if (this.inner.isBashRunning) {
               throw new Error("Cannot send a prompt while a shell command is running");
             }
-            if (this.extensionUiAbortController.signal.aborted) {
-              this.extensionUiAbortController = new AbortController();
-            }
+            this.uiBridge.ensureActiveAbortController();
             const promptImages = command.images as
               Array<{ type: "image"; data: string; mimeType: string }> | undefined;
             const streamingBehavior = command.streamingBehavior as "steer" | "followUp" | undefined;
@@ -831,9 +686,6 @@ export class AgentSessionWrapper {
           }
           const extraInstructions =
             typeof command.instructions === "string" ? command.instructions.trim() : "";
-          const prompt = extraInstructions
-            ? `${HANDOFF_SUMMARY_PROMPT}\n\nAdditional user instructions:\n${extraInstructions}`
-            : HANDOFF_SUMMARY_PROMPT;
           const sourceAgent = this.inner.agent as Agent;
           const sourceMessages = [...sourceAgent.state.messages];
           if (
@@ -843,13 +695,19 @@ export class AgentSessionWrapper {
           ) {
             throw new Error("Cannot hand off an empty session");
           }
+          const prepareHandoff = getKernel().workflowHooks.prepareHandoff;
+          if (!prepareHandoff) {
+            throw new Error("Handoff workflow is not registered");
+          }
           this.pendingPromptCount += 1;
           try {
-            const summary = await generateHandoffSummary(sourceAgent, prompt, sourceMessages);
-            const visibleCommand = extraInstructions ? `/handoff ${extraInstructions}` : "/handoff";
             // Preparing is intentionally side-effect free. Persist the visible
             // command only after the user confirms and the successor exists.
-            return { summary, visibleCommand };
+            return await prepareHandoff({
+              agent: sourceAgent,
+              extraInstructions,
+              sourceMessages,
+            });
           } finally {
             this.pendingPromptCount = Math.max(0, this.pendingPromptCount - 1);
             this.resetIdleTimer();
@@ -859,7 +717,7 @@ export class AgentSessionWrapper {
         case "abort":
           this.forceShutdownOnIdle = true;
           // Stop must unwind extension commands that have not started the agent yet.
-          this.extensionUiAbortController.abort(
+          this.uiBridge.abortPending(
             new DOMException("Extension UI cancelled by Stop", "AbortError"),
           );
           try {
@@ -924,8 +782,8 @@ export class AgentSessionWrapper {
                 }
               : undefined,
             approvalMode: this.approvalController.mode,
-            extensionStatuses: this.getExtensionStatuses(),
-            extensionWidgets: this.getExtensionWidgets(),
+            extensionStatuses: this.uiBridge.getStatuses(),
+            extensionWidgets: this.uiBridge.getWidgets(),
           };
         }
 
@@ -935,7 +793,7 @@ export class AgentSessionWrapper {
           if (this.isRunning())
             throw new Error("Cannot change permissions while the session is running");
           const entries = this.inner.sessionManager.getEntries() as unknown as SessionEntry[];
-          if (readSubagentSessionResources(entries) || readSideRelation(entries)) {
+          if (classifySessionKind(entries) !== "main") {
             throw new Error("Permissions are inherited for this conversation");
           }
           appendSessionApprovalMode(this.inner.sessionManager, mode);
@@ -991,7 +849,7 @@ export class AgentSessionWrapper {
               newSessionFile = forkedPath;
             }
 
-            appendInheritedSessionGoal(
+            getKernel().workflowHooks.inheritChildMetadata?.(
               forkedManager,
               sessionManager.getEntries() as unknown as SessionEntry[],
               this.inner.sessionId,
@@ -1032,7 +890,7 @@ export class AgentSessionWrapper {
           if (!forkedPath) throw new Error("Failed to create forked session");
 
           const forkedManager = SessionManager.open(forkedPath, sessionDir);
-          appendInheritedSessionGoal(
+          getKernel().workflowHooks.inheritChildMetadata?.(
             forkedManager,
             sessionManager.getEntries() as unknown as SessionEntry[],
             this.inner.sessionId,
@@ -1069,7 +927,7 @@ export class AgentSessionWrapper {
               throw new Error("Failed to clone current session branch");
 
             const clonedManager = SessionManager.open(clonedPath, sessionDir);
-            appendInheritedSessionGoal(
+            getKernel().workflowHooks.inheritChildMetadata?.(
               clonedManager,
               sessionManager.getEntries() as unknown as SessionEntry[],
               this.inner.sessionId,
@@ -1232,13 +1090,10 @@ export class AgentSessionWrapper {
         }
 
         case "reload": {
-          if (this.extensionUiAbortController.signal.aborted) {
-            this.extensionUiAbortController = new AbortController();
-          }
+          this.uiBridge.ensureActiveAbortController();
           const activeToolNamesBeforeReload = this.inner.getActiveToolNames();
           await this.waitForExtensionsBound();
-          this.extensionStatuses.clear();
-          this.resetExtensionWidgetsForReload();
+          this.uiBridge.resetForReload();
           this.syncProjectTrust();
           await this.inner.reload();
           if (this.isSubagentSession) {
@@ -1252,7 +1107,7 @@ export class AgentSessionWrapper {
             this.setActiveToolSelection(persistedTools);
           }
           if (typeof this.inner.bindExtensions !== "function") {
-            this.inner.extensionRunner.setUIContext?.(this.createExtensionUiContext(), "rpc");
+            this.inner.extensionRunner.setUIContext?.(this.uiBridge.createUiContext(), "rpc");
           }
           this.applyExactSystemPrompt();
           getKernel().eventBus.emitSync({ type: "models.auth.changed" });
@@ -1265,12 +1120,12 @@ export class AgentSessionWrapper {
         }
 
         case "extension_ui_response": {
-          this.resolveExtensionUiResponse(command as ExtensionUiResponse);
+          this.uiBridge.resolveResponse(command as ExtensionUiResponse);
           return null;
         }
 
         case "extension_ui_input": {
-          this.handleExtensionUiInput(command.id as string, command.data as string);
+          this.uiBridge.handleCustomUiInput(command.id as string, command.data as string);
           return null;
         }
 
@@ -1326,12 +1181,8 @@ export class AgentSessionWrapper {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     if (this.inner.isBashRunning) this.inner.abortBash();
     this.unsubscribe?.();
-    for (const pending of this.pendingUiResponses.values()) pending.cancel();
-    for (const id of Array.from(this.activeCustomUis.keys())) this.closeCustomUi(id, undefined);
-    this.pendingUiResponses.clear();
-    this.pendingUiRequests.clear();
+    this.uiBridge.dispose();
     this.activeToolEvents.clear();
-    this.clearExtensionWidgets(false);
 
     const finishDispose = () => {
       try {
@@ -1392,559 +1243,8 @@ export class AgentSessionWrapper {
     return this.shutdownPromise;
   }
 
-  private resolveExtensionUiResponse(response: ExtensionUiResponse): void {
-    const pending = this.pendingUiResponses.get(response.id);
-    if (!pending) return;
-    pending.resolve(response);
-  }
-
-  private getExtensionStatuses(): Array<{ key: string; text: string }> {
-    return Array.from(this.extensionStatuses, ([key, text]) => ({ key, text }));
-  }
-
-  private getExtensionWidgets(): ExtensionWidgetItem[] {
-    return Array.from(this.extensionWidgets.values());
-  }
-
-  private nextExtensionWidgetGeneration(key: string): number {
-    const generation = (this.extensionWidgetGenerations.get(key) ?? 0) + 1;
-    this.extensionWidgetGenerations.set(key, generation);
-    return generation;
-  }
-
-  private disposeExtensionWidgetComponent(component: unknown): void {
-    if (!component || (typeof component !== "object" && typeof component !== "function")) return;
-    const dispose = (component as { dispose?: unknown }).dispose;
-    if (typeof dispose !== "function") return;
-    try {
-      dispose.call(component);
-    } catch {
-      // Ignore dispose errors from extension widgets.
-    }
-  }
-
-  private emitExtensionWidgetClear(key: string): void {
-    this.emit({
-      type: "extension_ui_request",
-      id: randomUUID(),
-      method: "setWidget",
-      widgetKey: key,
-      widgetLines: undefined,
-      widgetPlacement: undefined,
-    } as ExtensionUiRequest as AgentEvent);
-  }
-
-  private clearExtensionWidget(key: string, emitClear = true): number {
-    const generation = this.nextExtensionWidgetGeneration(key);
-
-    const active = this.activeExtensionWidgets.get(key);
-    this.activeExtensionWidgets.delete(key);
-    this.extensionWidgets.delete(key);
-    if (active) this.disposeExtensionWidgetComponent(active.component);
-    if (this.extensionWidgetGenerations.get(key) !== generation) return generation;
-    if (emitClear) this.emitExtensionWidgetClear(key);
-    return generation;
-  }
-
-  private clearExtensionWidgets(emitClear: boolean): void {
-    const keys = new Set([...this.extensionWidgets.keys(), ...this.activeExtensionWidgets.keys()]);
-    for (const key of keys) this.clearExtensionWidget(key, emitClear);
-  }
-
-  private resetExtensionWidgetsForReload(): void {
-    this.extensionWidgetsResetting = true;
-    try {
-      const factoryKeys = [...this.activeExtensionWidgets.keys()];
-      for (const key of factoryKeys) this.clearExtensionWidget(key);
-      // Keep the existing array-widget reload behavior: snapshots are reset and
-      // the next extension session_start repopulates them.
-      this.extensionWidgets.clear();
-    } finally {
-      this.extensionWidgetsResetting = false;
-    }
-  }
-
-  private emitExtensionWidgetError(key: string, error: unknown): void {
-    this.emit({
-      type: "extension_error",
-      extensionPath: `extension-widget:${key}`,
-      event: "setWidget",
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-
-  private failExtensionWidget(
-    key: string,
-    generation: number,
-    error: unknown,
-    clearEmitted: boolean,
-    component?: unknown,
-  ): void {
-    if (this.extensionWidgetGenerations.get(key) !== generation) {
-      this.disposeExtensionWidgetComponent(component);
-      return;
-    }
-
-    const active = this.activeExtensionWidgets.get(key);
-    let shouldEmitClear = !clearEmitted;
-    if (active?.generation === generation) {
-      shouldEmitClear = active.rendered || !active.clearEmitted;
-      this.activeExtensionWidgets.delete(key);
-      this.disposeExtensionWidgetComponent(active.component);
-    } else {
-      this.disposeExtensionWidgetComponent(component);
-    }
-    if (this.extensionWidgetGenerations.get(key) !== generation) {
-      this.emitExtensionWidgetError(key, error);
-      return;
-    }
-    this.extensionWidgets.delete(key);
-    if (shouldEmitClear) this.emitExtensionWidgetClear(key);
-    this.emitExtensionWidgetError(key, error);
-  }
-
-  private renderExtensionWidget(active: ActiveExtensionWidget): void {
-    if (
-      this.activeExtensionWidgets.get(active.key) !== active ||
-      this.extensionWidgetGenerations.get(active.key) !== active.generation
-    )
-      return;
-
-    let lines: unknown;
-    try {
-      lines = active.component.render(DEFAULT_CUSTOM_UI_COLUMNS);
-    } catch (error) {
-      this.failExtensionWidget(active.key, active.generation, error, active.clearEmitted);
-      return;
-    }
-    if (!Array.isArray(lines) || !lines.every((line) => typeof line === "string")) {
-      this.failExtensionWidget(
-        active.key,
-        active.generation,
-        new Error("Extension widget render must return string[]"),
-        active.clearEmitted,
-      );
-      return;
-    }
-    if (
-      this.activeExtensionWidgets.get(active.key) !== active ||
-      this.extensionWidgetGenerations.get(active.key) !== active.generation
-    )
-      return;
-
-    const widgetLines = lines as string[];
-    this.extensionWidgets.set(active.key, {
-      key: active.key,
-      lines: widgetLines,
-      placement: active.placement,
-    });
-    active.rendered = true;
-    this.emit({
-      type: "extension_ui_request",
-      id: randomUUID(),
-      method: "setWidget",
-      widgetKey: active.key,
-      widgetLines,
-      widgetPlacement: active.placement,
-    } as ExtensionUiRequest as AgentEvent);
-  }
-
-  private setExtensionWidgetFactory(
-    key: string,
-    factory: ExtensionWidgetFactory,
-    options?: { placement?: "aboveEditor" | "belowEditor" },
-  ): void {
-    const hadPrevious = this.extensionWidgets.has(key) || this.activeExtensionWidgets.has(key);
-    const generation = this.clearExtensionWidget(key, hadPrevious);
-    if (this.extensionWidgetGenerations.get(key) !== generation) return;
-    const tui = createHeadlessCustomUiTui(() => {
-      const active = this.activeExtensionWidgets.get(key);
-      if (active?.generation === generation) this.renderExtensionWidget(active);
-    }, DEFAULT_CUSTOM_UI_COLUMNS);
-
-    let component: unknown;
-    try {
-      component = factory(tui, PLAIN_TEXT_THEME);
-    } catch (error) {
-      this.failExtensionWidget(key, generation, error, hadPrevious);
-      return;
-    }
-    if (this.extensionWidgetGenerations.get(key) !== generation) {
-      this.disposeExtensionWidgetComponent(component);
-      return;
-    }
-    if (
-      !component ||
-      (typeof component !== "object" && typeof component !== "function") ||
-      typeof (component as { render?: unknown }).render !== "function"
-    ) {
-      this.failExtensionWidget(
-        key,
-        generation,
-        new Error("Extension widget factory must return a component with render(width)"),
-        hadPrevious,
-        component,
-      );
-      return;
-    }
-
-    const active: ActiveExtensionWidget = {
-      key,
-      component: component as ExtensionWidgetComponent,
-      placement: options?.placement ?? "aboveEditor",
-      generation,
-      clearEmitted: hadPrevious,
-      rendered: false,
-    };
-    this.activeExtensionWidgets.set(key, active);
-    this.renderExtensionWidget(active);
-  }
-
-  private getCustomUiWidth(options: unknown): number {
-    if (!options || typeof options !== "object") return DEFAULT_CUSTOM_UI_COLUMNS;
-    const overlayOptions = (options as { overlayOptions?: unknown }).overlayOptions;
-    const resolved = typeof overlayOptions === "function" ? overlayOptions() : overlayOptions;
-    if (!resolved || typeof resolved !== "object") return DEFAULT_CUSTOM_UI_COLUMNS;
-    const width = (resolved as { width?: unknown }).width;
-    return typeof width === "number" && Number.isFinite(width)
-      ? Math.max(40, Math.min(140, Math.round(width)))
-      : 92;
-  }
-
-  private emitCustomUiRender(id: string, custom: ActiveCustomUi): void {
-    let lines: string[];
-    try {
-      lines = custom.component.render(custom.width);
-    } catch (error) {
-      lines = [
-        `Extension custom UI render failed: ${error instanceof Error ? error.message : String(error)}`,
-      ];
-    }
-    const event = {
-      type: "extension_ui_request",
-      id,
-      method: "custom",
-      lines,
-    } as ExtensionUiRequest as AgentEvent;
-    this.pendingUiRequests.set(id, event);
-    this.emit(event);
-  }
-
-  private closeCustomUi(id: string, value: unknown): void {
-    const custom = this.activeCustomUis.get(id);
-    if (!custom || custom.settled) return;
-    custom.settled = true;
-    this.activeCustomUis.delete(id);
-    this.pendingUiRequests.delete(id);
-    try {
-      custom.component.dispose?.();
-    } catch {
-      // Ignore dispose errors from extension UI components.
-    }
-    this.emit({
-      type: "extension_ui_request",
-      id,
-      method: "custom",
-      lines: [],
-      closed: true,
-    } as ExtensionUiRequest as AgentEvent);
-    custom.resolve(value);
-  }
-
-  private handleExtensionUiInput(id: string, data: string): void {
-    const custom = this.activeCustomUis.get(id);
-    if (!custom || typeof data !== "string") return;
-    try {
-      custom.component.handleInput?.(data);
-      if (this.activeCustomUis.has(id)) this.emitCustomUiRender(id, custom);
-    } catch (error) {
-      this.closeCustomUi(id, undefined);
-      this.emit({
-        type: "extension_error",
-        extensionPath: `custom-ui:${id}`,
-        event: "custom_ui_input",
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
-  private requestExtensionCustomUi<T>(factory: unknown, options?: unknown): Promise<T> {
-    if (typeof factory !== "function") return Promise.resolve(undefined as T);
-
-    const stopSignal = this.extensionUiAbortController.signal;
-    if (stopSignal.aborted) return Promise.reject(stopSignal.reason);
-
-    const id = randomUUID();
-    const width = this.getCustomUiWidth(options);
-
-    return new Promise<T>((resolve, reject) => {
-      let completed = false;
-      const tui = createHeadlessCustomUiTui(() => {
-        const custom = this.activeCustomUis.get(id);
-        if (custom) this.emitCustomUiRender(id, custom);
-      }, width);
-      const finish = (value: T) => {
-        if (completed) return;
-        completed = true;
-        stopSignal.removeEventListener("abort", onStop);
-        if (stopSignal.aborted) reject(stopSignal.reason);
-        else resolve(value);
-      };
-      const done = (value: T) => {
-        if (this.activeCustomUis.has(id)) {
-          this.closeCustomUi(id, value);
-        } else {
-          finish(value);
-        }
-      };
-      const onStop = () => done(undefined as T);
-      stopSignal.addEventListener("abort", onStop, { once: true });
-
-      Promise.resolve()
-        .then(() =>
-          completed ? undefined : factory(tui, PLAIN_TEXT_THEME, CUSTOM_UI_KEYBINDINGS, done),
-        )
-        .then((component) => {
-          if (completed) {
-            try {
-              (component as CustomUiComponent | undefined)?.dispose?.();
-            } catch {
-              // Ignore dispose errors from a component completed before mounting.
-            }
-            return;
-          }
-          if (
-            !component ||
-            typeof component !== "object" ||
-            typeof (component as CustomUiComponent).render !== "function"
-          ) {
-            finish(undefined as T);
-            return;
-          }
-          const custom: ActiveCustomUi = {
-            component: component as CustomUiComponent,
-            width,
-            resolve: (value) => finish(value as T),
-            settled: false,
-          };
-          this.activeCustomUis.set(id, custom);
-          this.emitCustomUiRender(id, custom);
-        })
-        .catch((error) => {
-          if (completed) return;
-          this.emit({
-            type: "extension_error",
-            extensionPath: `custom-ui:${id}`,
-            event: "custom_ui",
-            error: error instanceof Error ? error.message : String(error),
-          });
-          finish(undefined as T);
-        });
-    });
-  }
-
-  private requestExtensionUi<T>(
-    request: ExtensionUiRequestBody,
-    defaultValue: T,
-    parseResponse: (response: ExtensionUiResponse) => T,
-    timeout?: number,
-    signal?: AbortSignal,
-  ): Promise<T> {
-    if (signal?.aborted) return Promise.resolve(defaultValue);
-    const stopSignal = this.extensionUiAbortController.signal;
-    if (stopSignal.aborted) return Promise.reject(stopSignal.reason);
-    const abortSignal = signal ? AbortSignal.any([signal, stopSignal]) : stopSignal;
-
-    const id = randomUUID();
-    const fullRequest = {
-      type: "extension_ui_request",
-      id,
-      ...request,
-      ...(timeout ? { timeout, expiresAt: Date.now() + timeout } : {}),
-    };
-
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let timeoutId: ReturnType<typeof setTimeout> | undefined;
-      const cleanup = () => {
-        if (timeoutId) clearTimeout(timeoutId);
-        abortSignal.removeEventListener("abort", onAbort);
-        this.pendingUiRequests.delete(id);
-        this.pendingUiResponses.delete(id);
-        this.emit({ type: "extension_ui_closed", id });
-      };
-      const settle = (value: T) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        if (stopSignal.aborted) reject(stopSignal.reason);
-        else resolve(value);
-      };
-      const onAbort = () => settle(defaultValue);
-
-      if (timeout) timeoutId = setTimeout(() => settle(defaultValue), timeout);
-      abortSignal.addEventListener("abort", onAbort, { once: true });
-
-      this.pendingUiRequests.set(id, fullRequest as AgentEvent);
-      this.pendingUiResponses.set(id, {
-        resolve: (response) => settle(parseResponse(response)),
-        cancel: () => settle(defaultValue),
-      });
-      this.emit(fullRequest as AgentEvent);
-    });
-  }
-
   private createExtensionUiContext(): ExtensionUiContextLike {
-    return {
-      select: (title, options, opts) =>
-        this.requestExtensionUi(
-          { method: "select", title, options, ...(opts?.timeout ? { timeout: opts.timeout } : {}) },
-          undefined,
-          (response) => ("value" in response ? response.value : undefined),
-          opts?.timeout,
-          opts?.signal,
-        ),
-      confirm: (title, message, opts) =>
-        this.requestExtensionUi(
-          {
-            method: "confirm",
-            title,
-            message,
-            ...(opts?.timeout ? { timeout: opts.timeout } : {}),
-          },
-          false,
-          (response) => ("confirmed" in response ? response.confirmed : false),
-          opts?.timeout,
-          opts?.signal,
-        ),
-      input: (title, placeholder, opts) =>
-        this.requestExtensionUi(
-          {
-            method: "input",
-            title,
-            ...(placeholder !== undefined ? { placeholder } : {}),
-            ...(opts?.timeout ? { timeout: opts.timeout } : {}),
-          },
-          undefined,
-          (response) => ("value" in response ? response.value : undefined),
-          opts?.timeout,
-          opts?.signal,
-        ),
-      editor: (title, prefill, opts) =>
-        this.requestExtensionUi(
-          {
-            method: "editor",
-            title,
-            ...(prefill !== undefined ? { prefill } : {}),
-            ...(opts?.timeout ? { timeout: opts.timeout } : {}),
-          },
-          undefined,
-          (response) => ("value" in response ? response.value : undefined),
-          opts?.timeout,
-          opts?.signal,
-        ),
-      notify: (message, type) => {
-        this.emit({
-          type: "extension_ui_request",
-          id: randomUUID(),
-          method: "notify",
-          message,
-          notifyType: type,
-        } as ExtensionUiRequest as AgentEvent);
-      },
-      onTerminalInput: () => () => {},
-      setStatus: (key, text) => {
-        if (text === undefined) this.extensionStatuses.delete(key);
-        else this.extensionStatuses.set(key, text);
-        this.emit({
-          type: "extension_ui_request",
-          id: randomUUID(),
-          method: "setStatus",
-          statusKey: key,
-          statusText: text,
-        } as ExtensionUiRequest as AgentEvent);
-      },
-      setWorkingMessage: () => {},
-      setWorkingVisible: () => {},
-      setWorkingIndicator: () => {},
-      setHiddenThinkingLabel: () => {},
-      setWidget: (key, content, options) => {
-        if (!this._alive || this.extensionWidgetsResetting) return;
-        if (typeof content === "function") {
-          this.setExtensionWidgetFactory(
-            key,
-            content as unknown as ExtensionWidgetFactory,
-            options,
-          );
-          return;
-        }
-        if (content !== undefined && !Array.isArray(content)) return;
-        if (content === undefined) {
-          this.clearExtensionWidget(key);
-          return;
-        }
-        const generation = this.activeExtensionWidgets.has(key)
-          ? this.clearExtensionWidget(key)
-          : this.nextExtensionWidgetGeneration(key);
-        if (this.extensionWidgetGenerations.get(key) !== generation) return;
-        this.extensionWidgets.set(key, {
-          key,
-          lines: content,
-          placement: options?.placement ?? "aboveEditor",
-        });
-        this.emit({
-          type: "extension_ui_request",
-          id: randomUUID(),
-          method: "setWidget",
-          widgetKey: key,
-          widgetLines: content,
-          widgetPlacement: options?.placement,
-        } as ExtensionUiRequest as AgentEvent);
-      },
-      setFooter: () => {},
-      setHeader: () => {},
-      setTitle: (title) => {
-        this.emit({
-          type: "extension_ui_request",
-          id: randomUUID(),
-          method: "setTitle",
-          title,
-        } as ExtensionUiRequest as AgentEvent);
-      },
-      custom: <T = unknown>(factory: unknown, options?: unknown) =>
-        this.requestExtensionCustomUi<T>(factory, options),
-      pasteToEditor: (text) => {
-        this.emit({
-          type: "extension_ui_request",
-          id: randomUUID(),
-          method: "set_editor_text",
-          text,
-        } as ExtensionUiRequest as AgentEvent);
-      },
-      setEditorText: (text) => {
-        this.emit({
-          type: "extension_ui_request",
-          id: randomUUID(),
-          method: "set_editor_text",
-          text,
-        } as ExtensionUiRequest as AgentEvent);
-      },
-      getEditorText: () => "",
-      addAutocompleteProvider: () => {},
-      setEditorComponent: () => {},
-      getEditorComponent: () => undefined,
-      get theme() {
-        return PLAIN_TEXT_THEME;
-      },
-      getAllThemes: () => [],
-      getTheme: () => undefined,
-      setTheme: () => ({
-        success: false,
-        error: "Theme switching is not supported in Pi Web extension UI yet",
-      }),
-      getToolsExpanded: () => false,
-      setToolsExpanded: () => {},
-    };
+    return this.uiBridge.createUiContext();
   }
 
   private createExtensionCommandContextActions(): ExtensionCommandContextActionsLike {
@@ -1961,12 +1261,11 @@ export class AgentSessionWrapper {
       },
       switchSession: async () => ({ cancelled: true }),
       reload: async () => {
-        this.extensionStatuses.clear();
-        this.resetExtensionWidgetsForReload();
+        this.uiBridge.resetForReload();
         this.syncProjectTrust();
         await this.inner.reload({
           beforeSessionStart: () => {
-            this.inner.extensionRunner.setUIContext?.(this.createExtensionUiContext(), "rpc");
+            this.inner.extensionRunner.setUIContext?.(this.uiBridge.createUiContext(), "rpc");
           },
         });
         this.applyExactSystemPrompt();
@@ -2018,149 +1317,30 @@ function registerRpcWrapper(wrapper: AgentSessionWrapper): void {
   if (!wrapper.isChatOnly()) wrapper.beginExtensionBinding();
 }
 
-const SUBAGENT_CONTROLLER = createSubagentController({
-  getSession: (sessionId) => getRegistry().get(sessionId),
-  registerSession: (inner, options) => {
-    const wrapper = new AgentSessionWrapper(inner, {
-      ...(options?.exactSystemPrompt !== undefined
-        ? { exactSystemPrompt: () => options.exactSystemPrompt! }
-        : {}),
-      chatOnly: options?.chatOnly,
-      isSubagentSession: true,
-      sandboxPolicy: options?.sandboxPolicy,
-      approvalController: options?.approvalController,
-      suppressCompletionNotifications: true,
-    });
-    registerRpcWrapper(wrapper);
-  },
-  reopenSession: async (sessionId, sessionFile) =>
-    (await startRpcSession(sessionId, sessionFile, undefined)).session,
-  resolveSessionPath,
-  invalidateSessionList: invalidateSessionListCache,
-  isBuiltInSubagentsEnabled,
-});
-
-export function getSubagentRun(sessionId: string) {
-  return SUBAGENT_CONTROLLER.get(sessionId);
+export interface RegisterSubagentRpcSessionOptions {
+  exactSystemPrompt?: string;
+  chatOnly?: boolean;
+  sandboxPolicy?: SandboxPolicy;
+  approvalController?: ApprovalModeController;
 }
 
-export function steerSubagent(sessionId: string, message: string) {
-  return SUBAGENT_CONTROLLER.steer(sessionId, message);
-}
-
-export function abortSubagent(sessionId: string) {
-  return SUBAGENT_CONTROLLER.abort(sessionId);
-}
-
-async function assertUserSubagentControl(
-  parentSessionId: string,
-  subagentSessionId: string,
-): Promise<void> {
-  let parent = getRegistry().get(parentSessionId);
-  if (!parent?.isAlive()) {
-    const sessionPath = await resolveSessionPath(parentSessionId);
-    if (!sessionPath) throw new Error(`Parent session not found: ${parentSessionId}`);
-    parent = (await startRpcSession(parentSessionId, sessionPath, undefined)).session;
-  }
-  await parent.waitUntilReady();
-  const entries = parent.inner.sessionManager.getEntries() as unknown as SessionEntry[];
-  if (readSideRelation(entries))
-    throw new Error("Subagents are unavailable in a side conversation");
-  if (readSubagentRun(entries, parentSessionId, parent.sessionFile)) {
-    throw new Error("A subagent session cannot control another subagent");
-  }
-  const run = await SUBAGENT_CONTROLLER.get(subagentSessionId);
-  if (!run) throw new Error(`Subagent not found: ${subagentSessionId}`);
-  if (run.parentSessionId !== parentSessionId)
-    throw new Error("Subagent does not belong to this parent session");
-}
-
-export async function steerUserSubagent(
-  parentSessionId: string,
-  sessionId: string,
-  message: string,
-): Promise<void> {
-  await assertUserSubagentControl(parentSessionId, sessionId);
-  await SUBAGENT_CONTROLLER.steer(sessionId, message);
-}
-
-export async function abortUserSubagent(parentSessionId: string, sessionId: string): Promise<void> {
-  await assertUserSubagentControl(parentSessionId, sessionId);
-  await SUBAGENT_CONTROLLER.abort(sessionId);
-}
-
-export interface StartUserSubagentOptions {
-  profile: string;
-  task: string;
-  description?: string;
-  runInBackground: boolean;
-  inheritContext: boolean;
-}
-
-/** Launch a user-requested child through the same controller used by the Agent tool. */
-export async function startUserSubagent(
-  parentSessionId: string,
-  options: StartUserSubagentOptions,
-): Promise<SubagentRunInfo> {
-  const sessionPath = await resolveSessionPath(parentSessionId);
-  if (!sessionPath) throw new Error(`Parent session not found: ${parentSessionId}`);
-  const parent = (await startRpcSession(parentSessionId, sessionPath, undefined)).session;
-  await parent.waitUntilReady();
-  const entries = parent.inner.sessionManager.getEntries() as unknown as SessionEntry[];
-  if (readSideRelation(entries))
-    throw new Error("Subagents are unavailable in a side conversation");
-  if (readSubagentRun(entries, parentSessionId, parent.sessionFile)) {
-    throw new Error("A subagent session cannot launch another subagent");
-  }
-  const task = options.task.trim();
-  if (!task) throw new Error("Subagent task is required");
-  const execution = await SUBAGENT_CONTROLLER.extensionRuntime.start({
-    parentSessionId,
-    parentToolCallId: `ui:${randomUUID()}`,
-    profile: options.profile.trim(),
-    task,
-    description: options.description?.trim() || task.slice(0, 100),
-    runInBackground: options.runInBackground,
-    inheritContext: options.inheritContext,
+/** Register a subagent-managed AgentSession in the live RPC session registry. */
+export function registerSubagentRpcSession(
+  inner: AgentSessionLike,
+  options?: RegisterSubagentRpcSessionOptions,
+): AgentSessionWrapper {
+  const wrapper = new AgentSessionWrapper(inner, {
+    ...(options?.exactSystemPrompt !== undefined
+      ? { exactSystemPrompt: () => options.exactSystemPrompt! }
+      : {}),
+    chatOnly: options?.chatOnly,
+    isSubagentSession: true,
+    sandboxPolicy: options?.sandboxPolicy,
+    approvalController: options?.approvalController,
+    suppressCompletionNotifications: true,
   });
-  void execution.completion.catch((error) => {
-    console.error(
-      "[pi-web] user-launched subagent failed:",
-      error instanceof Error ? error.message : error,
-    );
-  });
-  return execution.run;
-}
-
-export interface ResumeUserSubagentOptions {
-  task: string;
-  description?: string;
-  runInBackground: boolean;
-}
-
-export async function resumeUserSubagent(
-  parentSessionId: string,
-  subagentSessionId: string,
-  options: ResumeUserSubagentOptions,
-): Promise<SubagentRunInfo> {
-  await assertUserSubagentControl(parentSessionId, subagentSessionId);
-  const task = options.task.trim();
-  if (!task) throw new Error("Resume task is required");
-  const execution = await SUBAGENT_CONTROLLER.extensionRuntime.resume({
-    parentSessionId,
-    parentToolCallId: `ui:${randomUUID()}`,
-    sessionId: subagentSessionId,
-    task,
-    description: options.description?.trim() || task.slice(0, 100),
-    runInBackground: options.runInBackground,
-  });
-  void execution.completion.catch((error) => {
-    console.error(
-      "[pi-web] resumed subagent failed:",
-      error instanceof Error ? error.message : error,
-    );
-  });
-  return execution.run;
+  registerRpcWrapper(wrapper);
+  return wrapper;
 }
 
 function getLocks(): Map<string, Promise<{ session: AgentSessionWrapper; realSessionId: string }>> {
@@ -2236,10 +1416,11 @@ export async function setRpcSessionSandbox(
   }
 
   const entries = manager.getEntries() as unknown as SessionEntry[];
-  if (readSubagentSessionResources(entries)) {
+  const kind = classifySessionKind(entries);
+  if (kind === "subagent") {
     throw new Error("Subagent Sandbox policy is inherited from its parent");
   }
-  if (readSideRelation(entries)) {
+  if (kind === "side") {
     throw new Error("Side conversation Sandbox policy is inherited from its parent");
   }
 
@@ -2285,7 +1466,7 @@ export async function setRpcSessionTools(
   if (!existing?.isAlive()) {
     if (!sessionFile) throw new Error("Session not found");
     const manager = SessionManager.open(sessionFile, undefined);
-    if (readSubagentSessionResources(manager.getEntries() as unknown as SessionEntry[])) {
+    if (classifySessionKind(manager.getEntries() as unknown as SessionEntry[]) === "subagent") {
       throw new Error("Subagent tool selection is fixed by its profile");
     }
     appendSessionToolSelection(manager, toolNames);
@@ -2296,9 +1477,8 @@ export async function setRpcSessionTools(
 
   if (existing.isRunning()) throw new Error("Cannot change tools while the session is running");
   if (
-    readSubagentSessionResources(
-      existing.inner.sessionManager.getEntries() as unknown as SessionEntry[],
-    )
+    classifySessionKind(existing.inner.sessionManager.getEntries() as unknown as SessionEntry[]) ===
+    "subagent"
   ) {
     throw new Error("Subagent tool selection is fixed by its profile");
   }
@@ -2348,11 +1528,12 @@ export function getRpcSessionInfos(options: { includeTransient?: boolean } = {})
     const firstUserMessage = messages.find((entry) => entry.message.role === "user");
     const sessionFile = manager.getSessionFile() ?? session.sessionFile;
     const persisted = Boolean(sessionFile && existsSync(sessionFile));
-    const subagent = readSubagentRun(
-      entries as unknown as SessionEntry[],
-      header?.id ?? session.sessionId,
-      sessionFile ?? "",
-    );
+    const workflowEnrichment = getKernel().workflowHooks.enrichRuntimeSessionInfo?.({
+      entries: entries as unknown as SessionEntry[],
+      sessionId: header?.id ?? session.sessionId,
+      sessionFile: sessionFile ?? "",
+      isRunning: session.isRunning(),
+    });
 
     // An ensure_session call creates an idle, empty runtime while the composer
     // loads commands. Do not leak it into history before a prompt is accepted.
@@ -2379,17 +1560,14 @@ export function getRpcSessionInfos(options: { includeTransient?: boolean } = {})
         ? attachmentMessagePreview(runtimeMessageText(firstUserMessage)) || "(no messages)"
         : "(no messages)",
       ...(session.projectId !== undefined ? { projectId: session.projectId } : {}),
-      ...(subagent
+      ...(workflowEnrichment
         ? {
-            parentSessionId: subagent.parentSessionId,
-            relation: {
-              kind: "subagent" as const,
-              parentSessionId: subagent.parentSessionId,
-              profile: subagent.profile,
-              description: subagent.description,
-              status: session.isRunning() ? ("running" as const) : subagent.status,
-              hasResult: Boolean(subagent.result?.trim()),
-            },
+            ...(workflowEnrichment.parentSessionId
+              ? { parentSessionId: workflowEnrichment.parentSessionId }
+              : {}),
+            ...(workflowEnrichment.relation
+              ? { relation: workflowEnrichment.relation as SessionInfo["relation"] }
+              : {}),
           }
         : {}),
       transient: !persisted,
@@ -2538,69 +1716,14 @@ export async function startRpcSession(
       cwd: sessionCwd,
       agentDir,
       settingsManager,
-      resourceLoaderOptions: subagentResources
-        ? {
-            noExtensions: !effectivePolicy.loadExtensions,
-            noSkills: !effectivePolicy.loadSkills,
-            ...(effectivePolicy.loadSkills ? codexDocumentSkillOptions() : {}),
-            noPromptTemplates: true,
-            noThemes: true,
-            noContextFiles: true,
-            ...(chatOnly
-              ? {
-                  systemPrompt: " ",
-                  systemPromptOverride: () => undefined,
-                }
-              : {}),
-            appendSystemPrompt: subagentResources.appendSystemPrompt,
-            extensionFactories: [
-              createApprovalGuardExtension(
-                effectivePolicy.sandbox,
-                approvalController,
-                explainApproval,
-              ),
-              createProjectCommandBashExtension({
-                cwd: sessionCwd,
-                settings: settingsManager,
-                sandboxPolicy: effectivePolicy.sandbox,
-              }),
-            ],
-          }
-        : {
-            ...codexDocumentSkillOptions(),
-            extensionFactories: [
-              createApprovalGuardExtension(
-                effectivePolicy.sandbox,
-                approvalController,
-                explainApproval,
-              ),
-              createCodexWebSearchExtension(),
-              createCodexImageGenerationExtension({
-                sandboxPolicy: effectivePolicy.sandbox,
-              }),
-              createProjectCommandBashExtension({
-                cwd: sessionCwd,
-                settings: settingsManager,
-                sandboxPolicy: effectivePolicy.sandbox,
-              }),
-              createSubagentExtension(
-                SUBAGENT_CONTROLLER.extensionRuntime,
-                () => listSubagentProfiles(sessionCwd),
-                isBuiltInSubagentsEnabled,
-              ),
-              createToolControlExtension({
-                getAllowedToolNames: () => allowedToolNames,
-              }),
-            ],
-            extensionsOverride: (base) =>
-              ensureToolControlExtensionLast(
-                preferUserImageGenerationExtension(
-                  preferUserWebSearchExtension(
-                    preferUserBashExtension(preferPiWebSubagentExtension(base)),
-                  ),
-                ),
-              ),
-          },
+      resourceLoaderOptions: buildSessionResourceLoaderOptions({
+        policy: effectivePolicy,
+        settingsManager,
+        approvalController,
+        explainApproval,
+        getAllowedToolNames: () => allowedToolNames,
+        contributors: getKernel().getExtensionContributors(),
+      }),
       ...(trustReloadOptions ? { resourceLoaderReloadOptions: trustReloadOptions } : {}),
     });
     if (!chatOnly && effectivePolicy.loadSkills) {
@@ -2664,15 +1787,10 @@ export async function startRpcSession(
     // objective into each model request so edits apply without polluting the
     // transcript. Side conversations deliberately do not inherit this context.
     if (!sideRelation && !subagentResources) {
-      const goalAgent = inner.agent as Agent;
-      const transformContext = goalAgent.transformContext;
-      goalAgent.transformContext = async (messages, signal) => {
-        const transformed = transformContext ? await transformContext(messages, signal) : messages;
-        const goal = readSessionGoal(
-          inner.sessionManager.getEntries() as unknown as SessionEntry[],
-        );
-        return injectSessionGoalContext(transformed, goal);
-      };
+      getKernel().workflowHooks.installContextTransform?.(
+        inner.agent,
+        () => inner.sessionManager.getEntries() as unknown as SessionEntry[],
+      );
     }
 
     const persistedPreferences = await persistExplicitStartupPreferences(
