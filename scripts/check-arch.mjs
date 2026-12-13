@@ -17,14 +17,12 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// Legacy globalThis singletons scheduled for consolidation in Phase 4.
+// Legacy globalThis singletons scheduled for future consolidation.
 // Ratchet rule: this list may only shrink, never grow.
-// Phase 3 eliminated 16 legacy singletons by consolidating caches into MyPiKernel.
+// Phase 3–4 eliminated 20 legacy singletons by consolidating state into MyPiKernel.
 const LEGACY_GLOBAL_SINGLETONS = new Map([
   ["__myPiKernel", new Set(["lib/kernel/runtime.ts"])],
-  ["__myPiSshConnections", new Set(["lib/connection-manager.ts"])],
   ["__piLoginCallbacks", new Set(["app/api/auth/login/[provider]/route.ts"])],
-  ["__piModelsDevCatalogCache", new Set(["app/api/models-config/catalog/route.ts"])],
   ["__piSchedulerService", new Set(["lib/scheduler/service.ts"])],
   ["__piSessions", new Set(["lib/rpc-manager.ts"])],
   ["__piStartLocks", new Set(["lib/rpc-manager.ts"])],
@@ -32,8 +30,6 @@ const LEGACY_GLOBAL_SINGLETONS = new Map([
   ["__piSubagentActiveStatuses", new Set(["lib/subagents.ts"])],
   ["__piSubagentQueue", new Set(["lib/subagent-runtime.ts"])],
   ["__piSubagentRuns", new Set(["lib/subagent-runtime.ts"])],
-  ["__piWebAppUpdateCache", new Set(["app/api/app-update/route.ts"])],
-  ["__piWebPushNotifier", new Set(["lib/web-push.ts"])],
   ["__piWebTerminals", new Set(["lib/terminal-manager.ts"])],
 ]);
 
@@ -205,6 +201,7 @@ function classifySubsystem(file) {
     return "DP7";
   }
   if (
+    file.startsWith("lib/federation/") ||
     [
       "lib/connection-manager.ts",
       "lib/connections.ts",
@@ -290,8 +287,16 @@ for (const file of files) {
       "lib/file-index-cache.ts",
       "lib/allowed-roots.ts",
     ],
-    "app/api/projects/route.ts": ["lib/allowed-roots.ts"],
+    "app/api/projects/route.ts": [
+      "lib/allowed-roots.ts",
+      "lib/connection-manager.ts",
+      "lib/remote-projects.ts",
+    ],
     "app/api/agent/[id]/route.ts": ["lib/terminal-manager.ts", "lib/file-index-cache.ts"],
+    "app/api/agent/new/route.ts": ["lib/connection-manager.ts", "lib/remote-resource.ts"],
+    "app/api/agent/running/route.ts": ["lib/connection-manager.ts", "lib/remote-resource.ts"],
+    "app/api/sessions/route.ts": ["lib/connection-manager.ts", "lib/remote-resource.ts"],
+    "app/api/models/route.ts": ["lib/connection-manager.ts", "lib/remote-projects.ts"],
     "app/api/subagents/route.ts": ["lib/rpc-manager.ts"],
     "app/api/subagents/[id]/route.ts": ["lib/rpc-manager.ts"],
     "app/api/terminal/route.ts": ["lib/rpc-manager.ts"],

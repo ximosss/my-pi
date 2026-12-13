@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getKernel } from "@/lib/kernel";
 import {
   flattenModelsDevCatalog,
   recommendModelCatalogPreset,
@@ -18,12 +19,13 @@ interface CatalogCache {
   inFlight?: Promise<ModelCatalogEntry[]>;
 }
 
-declare global {
-  var __piModelsDevCatalogCache: CatalogCache | undefined;
-}
+const MODELS_DEV_CATALOG_CACHE_KEY = "models-dev-catalog-cache";
 
 function getCache(): CatalogCache {
-  return globalThis.__piModelsDevCatalogCache ??= { entries: [], expiresAt: 0 };
+  return getKernel().getState<CatalogCache>(MODELS_DEV_CATALOG_CACHE_KEY, () => ({
+    entries: [],
+    expiresAt: 0,
+  }));
 }
 
 async function fetchCatalog(): Promise<ModelCatalogEntry[]> {
@@ -42,13 +44,15 @@ async function loadCatalog(): Promise<ModelCatalogEntry[]> {
   const cache = getCache();
   if (cache.entries.length > 0 && cache.expiresAt > Date.now()) return cache.entries;
   if (!cache.inFlight) {
-    cache.inFlight = fetchCatalog().then((entries) => {
-      cache.entries = entries;
-      cache.expiresAt = Date.now() + CATALOG_TTL_MS;
-      return entries;
-    }).finally(() => {
-      cache.inFlight = undefined;
-    });
+    cache.inFlight = fetchCatalog()
+      .then((entries) => {
+        cache.entries = entries;
+        cache.expiresAt = Date.now() + CATALOG_TTL_MS;
+        return entries;
+      })
+      .finally(() => {
+        cache.inFlight = undefined;
+      });
   }
 
   try {
@@ -73,6 +77,9 @@ export async function GET(req: Request) {
     const recommendation = recommendModelCatalogPreset(entries, query, provider, baseUrl);
     return NextResponse.json({ models, recommendation, source: MODELS_DEV_URL });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : String(error) },
+      { status: 502 },
+    );
   }
 }

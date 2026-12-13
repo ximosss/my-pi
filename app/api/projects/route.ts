@@ -2,22 +2,14 @@ import { NextResponse } from "next/server";
 import { createProject, listProjects } from "@/lib/projects";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import { getKernel } from "@/lib/kernel";
-import { listRemoteProjects } from "@/lib/remote-projects";
-import { getSshConnectionStatus, publicConnectionStatus } from "@/lib/connection-manager";
+import { listAllRemoteProjectViews } from "@/lib/federation";
 import { detectSandboxCapability } from "@/lib/sandbox/backend";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const remoteProjects = listRemoteProjects().map((project) => ({
-      ...project,
-      additionalRoots: [],
-      sandbox: { mode: "off" as const, network: false },
-      remote: true as const,
-      connectionStatus: publicConnectionStatus(getSshConnectionStatus(project.connectionId)),
-    }));
-    return NextResponse.json({ projects: [...listProjects(), ...remoteProjects] });
+    return NextResponse.json({ projects: [...listProjects(), ...listAllRemoteProjectViews()] });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : String(error) },

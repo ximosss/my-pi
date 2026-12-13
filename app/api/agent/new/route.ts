@@ -7,9 +7,7 @@ import { allowFileRoot } from "@/lib/file-access";
 import { invalidateSessionListCache } from "@/lib/session-reader";
 import { startRpcSession } from "@/lib/rpc-manager";
 import { getProject, isPathInProject, isProjectId } from "@/lib/projects";
-import { getRemoteProject } from "@/lib/remote-projects";
-import { remoteFetch } from "@/lib/connection-manager";
-import { transformRemoteSessionReferences } from "@/lib/remote-resource";
+import { getRemoteHostForProject } from "@/lib/federation";
 import { DEFAULT_SESSION_THINKING_LEVEL } from "@/lib/session-defaults";
 
 const THINKING_LEVELS = new Set<ThinkingLevel>([
@@ -51,33 +49,10 @@ export async function POST(req: Request) {
     };
     commandType = typeof command.type === "string" ? command.type : undefined;
 
-    const remoteProject =
-      typeof command.projectId === "string" ? getRemoteProject(command.projectId) : undefined;
-    if (remoteProject) {
-      if (
-        !rawCwd ||
-        typeof rawCwd !== "string" ||
-        (rawCwd !== remoteProject.primaryRoot &&
-          !rawCwd.startsWith(`${remoteProject.primaryRoot}/`))
-      ) {
-        return NextResponse.json(
-          { error: "Session directory is outside the selected remote Project" },
-          { status: 400 },
-        );
-      }
-      const response = await remoteFetch(remoteProject.connectionId, "/api/agent/new", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cwd: rawCwd, ...command, projectId: remoteProject.remoteProjectId }),
-      });
-      const data = transformRemoteSessionReferences(
-        await response.json(),
-        remoteProject.connectionId,
-      );
-      return NextResponse.json(data, {
-        status: response.status,
-        headers: { "Cache-Control": "no-store" },
-      });
+    const remoteTarget =
+      typeof command.projectId === "string" ? getRemoteHostForProject(command.projectId) : null;
+    if (remoteTarget) {
+      return remoteTarget.host.createSession(remoteTarget.link, rawCwd, command);
     }
 
     // Use a one-time key so startRpcSession's lock doesn't conflict with real session ids

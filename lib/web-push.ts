@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "fs";
 import { dirname, join } from "path";
 import webpush from "web-push";
 import { writePrivateFileAtomicSync } from "./atomic-file";
+import { getKernel } from "./kernel";
 import { enLocale } from "./i18n/messages/en";
 import { zhCNLocale } from "./i18n/messages/zh-CN";
 import { getAgentDir } from "./session-reader";
@@ -115,10 +116,12 @@ function pushStatusCode(error: unknown): number | undefined {
  */
 export function localeText(locale: string, key: "sessionComplete" | "taskFinished"): string {
   if (locale === "zh-CN") {
-    const message = zhCNLocale.messages[key === "sessionComplete" ? "i18n.sessionComplete" : "i18n.taskFinished"];
+    const message =
+      zhCNLocale.messages[key === "sessionComplete" ? "i18n.sessionComplete" : "i18n.taskFinished"];
     if (message) return message;
   }
-  const message = enLocale.messages[key === "sessionComplete" ? "i18n.sessionComplete" : "i18n.taskFinished"];
+  const message =
+    enLocale.messages[key === "sessionComplete" ? "i18n.sessionComplete" : "i18n.taskFinished"];
   return message ?? (key === "sessionComplete" ? "Session complete" : "Task finished.");
 }
 
@@ -165,7 +168,9 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
         } catch (error) {
           const statusCode = pushStatusCode(error);
           if (statusCode === 404 || statusCode === 410) {
-            state.subscriptions = state.subscriptions.filter((s) => s.endpoint !== subscription.endpoint);
+            state.subscriptions = state.subscriptions.filter(
+              (s) => s.endpoint !== subscription.endpoint,
+            );
             pruned = true;
           }
         }
@@ -175,15 +180,12 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
   };
 }
 
-declare global {
-  var __piWebPushNotifier: Promise<WebPushNotifier> | undefined;
-}
+const WEB_PUSH_NOTIFIER_KEY = "web-push-notifier";
 
 function getNotifier(): Promise<WebPushNotifier> {
-  if (!globalThis.__piWebPushNotifier) {
-    globalThis.__piWebPushNotifier = Promise.resolve().then(() => createWebPushNotifier(getDefaultEnvironment()));
-  }
-  return globalThis.__piWebPushNotifier;
+  return getKernel().getState<Promise<WebPushNotifier>>(WEB_PUSH_NOTIFIER_KEY, () =>
+    Promise.resolve().then(() => createWebPushNotifier(getDefaultEnvironment())),
+  );
 }
 
 export function getVapidPublicKey(): Promise<string> {
