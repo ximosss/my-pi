@@ -1,11 +1,22 @@
-import {
-  SessionManager,
-  getAgentDir,
-} from "@earendil-works/pi-coding-agent";
+import { SessionManager, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { closeSync, type Dirent, fstatSync, openSync, readSync } from "fs";
 import { readdir } from "fs/promises";
-import { isAbsolute, join, normalize as normalizePath, relative, resolve as resolvePath, sep } from "path";
-import type { AgentMessage, ImageContent, SessionEntry, SessionHeader, SessionInfo, SessionContext } from "./types";
+import {
+  isAbsolute,
+  join,
+  normalize as normalizePath,
+  relative,
+  resolve as resolvePath,
+  sep,
+} from "path";
+import type {
+  AgentMessage,
+  ImageContent,
+  SessionEntry,
+  SessionHeader,
+  SessionInfo,
+  SessionContext,
+} from "./types";
 import { normalizeToolCalls } from "./normalize";
 import { getThinkingPreview } from "./message-display";
 import { projectIdentityKey } from "./project-identity";
@@ -14,7 +25,8 @@ import { MAX_TOOL_RESULT_IMAGE_BYTES, TOOL_RESULT_IMAGE_MIMES } from "./tool-res
 import { resolveProject, type ProjectInfo } from "./worktree";
 import { readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
 import { readHandoffRelation } from "./session-handoff";
-import { listSessionsIncremental } from "./session-list-scanner";
+import { getKernel } from "./kernel";
+import { listSessionsIncremental, lookupIndexedSessionPath } from "./session-list-scanner";
 import { attachmentMessagePreview } from "./chat-attachments";
 
 export { getAgentDir };
@@ -57,7 +69,7 @@ function readBoundedLines(filePath: string, maxBytes: number, maxLines: number):
     const lines = source.split("\n");
     if (!reachedEof && !source.endsWith("\n")) lines.pop();
     if (lines.at(-1) === "") lines.pop();
-    return lines.map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
+    return lines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
   } finally {
     closeSync(fd);
   }
@@ -79,7 +91,7 @@ function readBoundedTailLines(filePath: string, maxBytes: number): string[] {
       if (previousByte[0] !== 0x0a) lines.shift();
     }
     if (lines.at(-1) === "") lines.pop();
-    return lines.map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
+    return lines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
   } finally {
     closeSync(fd);
   }
@@ -100,9 +112,9 @@ function readSessionRelationEntries(filePath: string): SessionEntry[] {
   const prefixEntries = parseSessionEntries(
     readBoundedLines(filePath, SESSION_RELATION_MAX_BYTES, SESSION_RELATION_MAX_LINES).slice(1),
   );
-  const isSubagent = prefixEntries.some((entry) => (
-    entry.type === "custom" && entry.customType === SUBAGENT_META_TYPE
-  ));
+  const isSubagent = prefixEntries.some(
+    (entry) => entry.type === "custom" && entry.customType === SUBAGENT_META_TYPE,
+  );
   if (!isSubagent) return prefixEntries;
 
   return [
@@ -114,9 +126,11 @@ function readSessionRelationEntries(filePath: string): SessionEntry[] {
 export async function attachSessionProjectInfo(sessions: SessionInfo[]): Promise<SessionInfo[]> {
   const uniqueCwds = [...new Set(sessions.map((s) => s.cwd).filter(Boolean))];
   const projectByCwd = new Map<string, ProjectInfo>();
-  await Promise.all(uniqueCwds.map(async (cwd) => {
-    projectByCwd.set(cwd, await resolveProject(cwd));
-  }));
+  await Promise.all(
+    uniqueCwds.map(async (cwd) => {
+      projectByCwd.set(cwd, await resolveProject(cwd));
+    }),
+  );
 
   return sessions.map((session) => {
     const project = session.cwd ? projectByCwd.get(session.cwd) : undefined;
@@ -149,7 +163,9 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
 
   const sessions = scanned.map((s) => {
     cacheSessionPath(s.id, s.path);
-    const originSessionId = s.parentSessionPath ? pathToId.get(sessionPathKey(s.parentSessionPath)) : undefined;
+    const originSessionId = s.parentSessionPath
+      ? pathToId.get(sessionPathKey(s.parentSessionPath))
+      : undefined;
     let subagent = null;
     let handoff = null;
     if (s.parentSessionPath && !s.sideSourceSessionId) {
@@ -157,7 +173,9 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
         const relationEntries = readSessionRelationEntries(s.path);
         subagent = readSubagentRun(relationEntries, s.id, s.path);
         handoff = readHandoffRelation(relationEntries, "successor");
-      } catch { /* malformed or concurrently removed session */ }
+      } catch {
+        /* malformed or concurrently removed session */
+      }
     }
     return {
       path: s.path,
@@ -173,66 +191,103 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
       ...(s.sideSourceSessionId
         ? { relation: { kind: "side" as const, sourceSessionId: s.sideSourceSessionId } }
         : subagent
-          ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: subagent.status, hasResult: Boolean(subagent.result?.trim()) } }
+          ? {
+              relation: {
+                kind: "subagent" as const,
+                parentSessionId: subagent.parentSessionId,
+                profile: subagent.profile,
+                description: subagent.description,
+                status: subagent.status,
+                hasResult: Boolean(subagent.result?.trim()),
+              },
+            }
           : handoff
-          ? { relation: { kind: "handoff" as const, sourceSessionId: handoff.peerSessionId } }
-          : s.parentSessionPath
-            ? { relation: { kind: "fork" as const, ...(originSessionId ? { originSessionId } : {}) } }
-            : {}),
+            ? { relation: { kind: "handoff" as const, sourceSessionId: handoff.peerSessionId } }
+            : s.parentSessionPath
+              ? {
+                  relation: {
+                    kind: "fork" as const,
+                    ...(originSessionId ? { originSessionId } : {}),
+                  },
+                }
+              : {}),
       transient: false,
     };
   });
   return attachSessionProjectInfo(sessions);
 }
 
+interface SessionReaderState {
+  pathCache: Map<string, string>;
+  pathToIdCache: Map<string, string>;
+  listPromise: Promise<SessionInfo[]> | undefined;
+  listPromiseGeneration: number | undefined;
+  listGeneration: number;
+  listCache: { data: SessionInfo[]; ts: number } | undefined;
+}
+
+const SESSION_READER_STATE_KEY = "session-reader-state";
+
+function getReaderState(): SessionReaderState {
+  return getKernel().getState<SessionReaderState>(SESSION_READER_STATE_KEY, () => ({
+    pathCache: new Map(),
+    pathToIdCache: new Map(),
+    listPromise: undefined,
+    listPromiseGeneration: undefined,
+    listGeneration: 0,
+    listCache: undefined,
+  }));
+}
+
+export function resetSessionReaderCachesForTests(): void {
+  getKernel().deleteState(SESSION_READER_STATE_KEY);
+}
+
+export function getSessionPathCachesForTests(): {
+  pathCache: Map<string, string>;
+  pathToIdCache: Map<string, string>;
+} {
+  const state = getReaderState();
+  return { pathCache: state.pathCache, pathToIdCache: state.pathToIdCache };
+}
+
 export async function listAllSessions(options: { force?: boolean } = {}): Promise<SessionInfo[]> {
   if (options.force) invalidateSessionListCache();
-  const generation = globalThis.__piSessionListGeneration ?? 0;
+  const state = getReaderState();
+  const generation = state.listGeneration;
 
   // Return cached result if still fresh (avoids re-scanning session files
   // and re-spawning git processes on every page load).
-  if (globalThis.__piSessionListCache && Date.now() - globalThis.__piSessionListCache.ts < SESSION_LIST_CACHE_TTL_MS) {
-    return globalThis.__piSessionListCache.data;
+  if (state.listCache && Date.now() - state.listCache.ts < SESSION_LIST_CACHE_TTL_MS) {
+    return state.listCache.data;
   }
 
   // Coalescing dedup: concurrent callers share the same in-flight promise
   // only while it belongs to the current cache generation.
-  if (globalThis.__piSessionListPromise && globalThis.__piSessionListPromiseGeneration === generation) {
-    return globalThis.__piSessionListPromise;
+  if (state.listPromise && state.listPromiseGeneration === generation) {
+    return state.listPromise;
   }
 
   const loadPromise = loadAllSessions().then((data) => {
     // If a mutation invalidated this scan, make this caller join (or start) a
     // scan for the current generation. Returning the stale result here made a
     // refresh race indistinguishable from a successful refresh.
-    if ((globalThis.__piSessionListGeneration ?? 0) !== generation) {
+    if (getReaderState().listGeneration !== generation) {
       return listAllSessions();
     }
-    globalThis.__piSessionListCache = { data, ts: Date.now() };
+    state.listCache = { data, ts: Date.now() };
     return data;
   });
   const trackedPromise = loadPromise.finally(() => {
-    if (globalThis.__piSessionListPromise === trackedPromise) {
-      globalThis.__piSessionListPromise = undefined;
-      globalThis.__piSessionListPromiseGeneration = undefined;
+    if (state.listPromise === trackedPromise) {
+      state.listPromise = undefined;
+      state.listPromiseGeneration = undefined;
     }
   });
 
-  globalThis.__piSessionListPromise = trackedPromise;
-  globalThis.__piSessionListPromiseGeneration = generation;
+  state.listPromise = trackedPromise;
+  state.listPromiseGeneration = generation;
   return trackedPromise;
-}
-
-// ============================================================================
-// Session path caches, stored in globalThis for hot-reload safety.
-// ============================================================================
-declare global {
-  var __piSessionPathCache: Map<string, string> | undefined;
-  var __piPathToSessionIdCache: Map<string, string> | undefined;
-  var __piSessionListPromise: Promise<SessionInfo[]> | undefined;
-  var __piSessionListPromiseGeneration: number | undefined;
-  var __piSessionListGeneration: number | undefined;
-  var __piSessionListCache: { data: SessionInfo[]; ts: number } | undefined;
 }
 
 const SESSION_LIST_CACHE_TTL_MS = 30_000;
@@ -248,10 +303,10 @@ function resolvePathWithinDefaultSessions(
 ): string | null {
   const candidatePath = resolvePath(filePath);
   const relativePath = relative(sessionsDir, candidatePath);
-  return relativePath !== ""
-    && relativePath !== ".."
-    && !relativePath.startsWith(`..${sep}`)
-    && !isAbsolute(relativePath)
+  return relativePath !== "" &&
+    relativePath !== ".." &&
+    !relativePath.startsWith(`..${sep}`) &&
+    !isAbsolute(relativePath)
     ? candidatePath
     : null;
 }
@@ -261,8 +316,21 @@ async function findSessionPathById(sessionId: string): Promise<string | null> {
   // authoritative so future layouts and malformed files use the full fallback.
   if (!SESSION_ID_PATTERN.test(sessionId)) return null;
 
-  let projectDirs: Dirent[];
   const sessionsDir = resolvePath(defaultSessionsDir());
+  // Fast O(log N) read-model lookup via the rebuildable SQLite WAL index.
+  const indexed = lookupIndexedSessionPath(sessionId);
+  if (indexed) {
+    const candidate = resolvePathWithinDefaultSessions(indexed, sessionsDir);
+    if (candidate) {
+      try {
+        if (readSessionHeader(candidate)?.id === sessionId) return candidate;
+      } catch {
+        // Stale index row => fall through to directory scan.
+      }
+    }
+  }
+
+  let projectDirs: Dirent[];
   try {
     projectDirs = await readdir(sessionsDir, { withFileTypes: true });
   } catch {
@@ -288,10 +356,7 @@ async function findSessionPathById(sessionId: string): Promise<string | null> {
 
     for (const file of files) {
       if (!file.endsWith(suffix)) continue;
-      const candidate = resolvePathWithinDefaultSessions(
-        join(projectPath, file),
-        sessionsDir,
-      );
+      const candidate = resolvePathWithinDefaultSessions(join(projectPath, file), sessionsDir);
       if (!candidate) continue;
       try {
         if (readSessionHeader(candidate)?.id !== sessionId) continue;
@@ -323,22 +388,21 @@ function findSessionIdByPath(filePath: string): string | undefined {
 }
 
 export function invalidateSessionListCache(): void {
-  globalThis.__piSessionListGeneration = (globalThis.__piSessionListGeneration ?? 0) + 1;
-  globalThis.__piSessionListCache = undefined;
+  const state = getReaderState();
+  state.listGeneration += 1;
+  state.listCache = undefined;
 }
 
 export function getSessionListVersion(): number {
-  return globalThis.__piSessionListGeneration ?? 0;
+  return getReaderState().listGeneration;
 }
 
 function getPathCache(): Map<string, string> {
-  if (!globalThis.__piSessionPathCache) globalThis.__piSessionPathCache = new Map();
-  return globalThis.__piSessionPathCache;
+  return getReaderState().pathCache;
 }
 
 function getPathToIdCache(): Map<string, string> {
-  if (!globalThis.__piPathToSessionIdCache) globalThis.__piPathToSessionIdCache = new Map();
-  return globalThis.__piPathToSessionIdCache;
+  return getReaderState().pathToIdCache;
 }
 
 export async function resolveSessionPath(sessionId: string): Promise<string | null> {
@@ -378,7 +442,11 @@ export function cacheSessionPath(sessionId: string, filePath: string): void {
   const previousPathKey = previousPath ? sessionPathKey(previousPath) : undefined;
   const previousSessionId = reverseCache.get(pathKey);
   const previousOwnerPath = previousSessionId ? pathCache.get(previousSessionId) : undefined;
-  if (previousPathKey && previousPathKey !== pathKey && reverseCache.get(previousPathKey) === sessionId) {
+  if (
+    previousPathKey &&
+    previousPathKey !== pathKey &&
+    reverseCache.get(previousPathKey) === sessionId
+  ) {
     reverseCache.delete(previousPathKey);
   }
   if (
@@ -430,18 +498,29 @@ export function getLatestModelChange(entries: SessionEntry[]): SessionContext["m
   return null;
 }
 
-function getSessionSettings(entries: SessionEntry[], leafId?: string | null): Pick<SessionContext, "thinkingLevel" | "model"> {
+function getSessionSettings(
+  entries: SessionEntry[],
+  leafId?: string | null,
+): Pick<SessionContext, "thinkingLevel" | "model"> {
   if (leafId === null) return { thinkingLevel: "off", model: null };
   const branch = sliceActiveBranch(entries, leafId ?? null, entries.length);
   let thinkingLevel: string | undefined;
   let responseModel: SessionContext["model"] | undefined;
 
-  for (let i = branch.length - 1; i >= 0 && (thinkingLevel === undefined || responseModel === undefined); i--) {
+  for (
+    let i = branch.length - 1;
+    i >= 0 && (thinkingLevel === undefined || responseModel === undefined);
+    i--
+  ) {
     const entry = branch[i];
     if (thinkingLevel === undefined && entry.type === "thinking_level_change") {
       thinkingLevel = entry.thinkingLevel;
     }
-    if (responseModel === undefined && entry.type === "message" && entry.message.role === "assistant") {
+    if (
+      responseModel === undefined &&
+      entry.type === "message" &&
+      entry.message.role === "assistant"
+    ) {
       const message = entry.message as { provider?: unknown; model?: unknown };
       if (typeof message.provider === "string" && typeof message.model === "string") {
         responseModel = { provider: message.provider, modelId: message.model };
@@ -472,9 +551,15 @@ export function buildSessionContext(
   const { tail, excludeLeaf } = options;
   // History pages retain the original branch order, including compacted messages.
   // SDK context filtering can drop a page's messages when firstKeptEntryId is outside it.
-  const sliced = leafId === null ? [] : sliceActiveBranch(
-    entries, leafId ?? null, tail && tail > 0 ? tail : entries.length, excludeLeaf,
-  );
+  const sliced =
+    leafId === null
+      ? []
+      : sliceActiveBranch(
+          entries,
+          leafId ?? null,
+          tail && tail > 0 ? tail : entries.length,
+          excludeLeaf,
+        );
   const hasMore = Boolean(tail && tail > 0 && sliced[0]?.parentId);
 
   // Convert messages and their IDs together to keep fork/navigation targets aligned.
@@ -545,14 +630,18 @@ function base64ImageInfo(block: unknown): { bytes: number; mime?: string } | nul
   if (typeof block.data === "string") {
     data = block.data;
     mime = typeof block.mimeType === "string" ? block.mimeType : undefined;
-  } else if (isRecord(block.source) && block.source.type === "base64" && typeof block.source.data === "string") {
+  } else if (
+    isRecord(block.source) &&
+    block.source.type === "base64" &&
+    typeof block.source.data === "string"
+  ) {
     data = block.source.data;
     mime = typeof block.source.media_type === "string" ? block.source.media_type : undefined;
   }
   if (!data) return null;
 
   const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
-  return { bytes: Math.max(0, Math.floor(data.length * 3 / 4) - padding), mime };
+  return { bytes: Math.max(0, Math.floor((data.length * 3) / 4) - padding), mime };
 }
 
 function deferToolResultBase64Images(
@@ -616,9 +705,14 @@ function entryToUiMessage(
   switch (entry.type) {
     case "message": {
       let message = options.deferToolResultImages
-        ? deferToolResultBase64Images(normalizeToolCalls(entry.message), options.sessionId, entry.id)
+        ? deferToolResultBase64Images(
+            normalizeToolCalls(entry.message),
+            options.sessionId,
+            entry.id,
+          )
         : normalizeToolCalls(entry.message);
-      const legacyContent = message.role === "assistant" ? (message as { content: unknown }).content : undefined;
+      const legacyContent =
+        message.role === "assistant" ? (message as { content: unknown }).content : undefined;
       if (typeof legacyContent === "string") {
         message = { ...message, content: [{ type: "text", text: legacyContent }] } as AgentMessage;
       }
@@ -626,11 +720,11 @@ function entryToUiMessage(
       const content = message.content;
       return {
         ...message,
-        content: content.map((block) => (
+        content: content.map((block) =>
           block.type === "thinking" && block.thinking.trim() !== ""
             ? { ...block, thinking: getThinkingPreview(block.thinking), deferred: true }
-            : block
-        )),
+            : block,
+        ),
       };
     }
     case "compaction":

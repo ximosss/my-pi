@@ -9,6 +9,7 @@ export {
 export {
   getKernel,
   resetKernelForTest,
+  type LiveSessionAdoptionResult,
   type LiveSessionPolicySnapshot,
   type MyPiKernel,
   type RuntimeGuardPort,

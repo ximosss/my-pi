@@ -1,3 +1,5 @@
+import { getKernel } from "./kernel";
+
 export const LOGIN_FAILURE_LIMIT = 5;
 export const LOGIN_FAILURE_WINDOW_MS = 5 * 60 * 1000;
 export const LOGIN_BLOCK_MS = 15 * 60 * 1000;
@@ -8,18 +10,22 @@ interface LoginRateLimitState {
   blockedUntil: number;
 }
 
-declare global {
-  var __piWebLoginRateLimit: LoginRateLimitState | undefined;
-}
+const LOGIN_RATE_LIMIT_KEY = "web-login-rate-limit";
 
 function state(now: number): LoginRateLimitState {
-  const current = globalThis.__piWebLoginRateLimit;
-  if (!current || (current.blockedUntil <= now && now - current.windowStartedAt >= LOGIN_FAILURE_WINDOW_MS)) {
-    return globalThis.__piWebLoginRateLimit = {
+  const kernel = getKernel();
+  const current = kernel.peekState<LoginRateLimitState>(LOGIN_RATE_LIMIT_KEY);
+  if (
+    !current ||
+    (current.blockedUntil <= now && now - current.windowStartedAt >= LOGIN_FAILURE_WINDOW_MS)
+  ) {
+    const next: LoginRateLimitState = {
       failures: 0,
       windowStartedAt: now,
       blockedUntil: 0,
     };
+    kernel.setState(LOGIN_RATE_LIMIT_KEY, next);
+    return next;
   }
   return current;
 }
@@ -48,5 +54,5 @@ export function recordFailedLogin(now = Date.now()): number {
 }
 
 export function clearLoginFailures(): void {
-  delete globalThis.__piWebLoginRateLimit;
+  getKernel().deleteState(LOGIN_RATE_LIMIT_KEY);
 }

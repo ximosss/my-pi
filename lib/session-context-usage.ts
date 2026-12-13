@@ -1,5 +1,6 @@
 import { join } from "path";
 import { getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { getKernel } from "./kernel";
 import { getModelsCacheGeneration } from "./models-cache";
 import type { AgentMessage, AgentUsage, AssistantMessage, SessionEntry } from "./types";
 
@@ -17,15 +18,13 @@ interface ContextWindowRuntimeCache {
   inFlight: { generation: number; promise: Promise<ModelRuntime> } | null;
 }
 
-declare global {
-  var __piContextWindowCache: ContextWindowRuntimeCache | undefined;
-}
+const CONTEXT_WINDOW_CACHE_KEY = "session-context-window-cache";
 
 function getContextWindowCache(): ContextWindowRuntimeCache {
-  if (!globalThis.__piContextWindowCache) {
-    globalThis.__piContextWindowCache = { entry: null, inFlight: null };
-  }
-  return globalThis.__piContextWindowCache;
+  return getKernel().getState<ContextWindowRuntimeCache>(CONTEXT_WINDOW_CACHE_KEY, () => ({
+    entry: null,
+    inFlight: null,
+  }));
 }
 
 async function getOfflineModelRuntime(): Promise<ModelRuntime> {

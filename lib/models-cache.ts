@@ -25,10 +25,7 @@ interface ModelsCacheState {
   generation: number;
 }
 
-declare global {
-  var __piModelsCacheState: ModelsCacheState | undefined;
-}
-
+const MODELS_CACHE_STATE_KEY = "models-cache";
 const MODELS_CACHE_TTL_MS = 60_000;
 const MAX_MODELS_CACHE_ENTRIES = 32;
 // Never interpolate the caught error here; SDK errors can contain paths and provider details.
@@ -36,14 +33,11 @@ const SAFE_MODEL_LOAD_FAILURE_MESSAGE =
   "Model list is temporarily unavailable. Check your configuration and try again.";
 
 function getModelsCacheState(): ModelsCacheState {
-  if (!globalThis.__piModelsCacheState) {
-    globalThis.__piModelsCacheState = {
-      entries: new Map(),
-      inFlight: new Map(),
-      generation: 0,
-    };
-  }
-  return globalThis.__piModelsCacheState;
+  return getKernel().getState<ModelsCacheState>(MODELS_CACHE_STATE_KEY, () => ({
+    entries: new Map(),
+    inFlight: new Map(),
+    generation: 0,
+  }));
 }
 
 export function getModelsCacheGeneration(): number {

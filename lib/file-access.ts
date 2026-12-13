@@ -1,7 +1,12 @@
 import { readdirSync } from "fs";
 import { homedir } from "os";
 import path from "path";
-import { getAdditionalAllowedRoots, normalizeSlashes } from "./allowed-roots";
+import {
+  getAdditionalAllowedRoots,
+  getCachedAllowedFileRoots,
+  normalizeSlashes,
+  setCachedAllowedFileRoots,
+} from "./allowed-roots";
 import { isExistingPathWithinRoots, isPathWithinRoots } from "./path-security";
 import { listAllSessions } from "./session-reader";
 import { listProjects } from "./projects";
@@ -9,19 +14,11 @@ import { isChatWorkspace } from "./chat-workspace";
 export { allowFileRoot, normalizeSlashes } from "./allowed-roots";
 export { isWindowsAbsolutePath } from "./paths";
 
-// Short-TTL cache for the allowed-roots set. Without this, every file list/read
-// request re-scans every pi session on disk just to check access. 5s is short
-// enough that newly-created cwds appear promptly; stored on globalThis so it
-// survives Next.js hot-reload.
-declare global {
-  var __piAllowedRootsCache: { roots: Set<string>; expiresAt: number } | undefined;
-}
-
 const ALLOWED_ROOTS_TTL_MS = 5_000;
 
 export async function getAllowedFileRoots(): Promise<Set<string>> {
   const now = Date.now();
-  const cached = globalThis.__piAllowedRootsCache;
+  const cached = getCachedAllowedFileRoots();
   if (cached && cached.expiresAt > now) return cached.roots;
 
   const sessions = await listAllSessions();
@@ -68,7 +65,7 @@ export async function getAllowedFileRoots(): Promise<Set<string>> {
 
   for (const root of getAdditionalAllowedRoots()) roots.add(root);
 
-  globalThis.__piAllowedRootsCache = { roots, expiresAt: now + ALLOWED_ROOTS_TTL_MS };
+  setCachedAllowedFileRoots({ roots, expiresAt: now + ALLOWED_ROOTS_TTL_MS });
   return roots;
 }
 

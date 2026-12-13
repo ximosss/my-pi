@@ -1879,6 +1879,13 @@ export function registerRpcManagerKernelHandlers(): void {
         sandboxPolicy: live.sandboxPolicy,
       };
     },
+    adoptLiveSessionProject(sessionId: string, projectId: string) {
+      const live = getRpcSession(sessionId);
+      if (!live?.isAlive()) return "not_live";
+      if (live.isRunning()) return "busy";
+      live.setProjectMembership(projectId);
+      return "adopted";
+    },
   });
   kernel.subscribeOnce("project.sandbox.changed", "rpc-manager", async (event) => {
     await destroyRpcSessionsForProject(event.projectId);

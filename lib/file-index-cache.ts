@@ -1,18 +1,13 @@
 import { getKernel } from "./kernel";
 
-declare global {
-  var __piFileIndexCache: Map<string, unknown> | undefined;
-}
+const FILE_INDEX_CACHE_KEY = "file-index-cache";
 
 export function getFileIndexCache<T = unknown>(): Map<string, T> {
-  if (!globalThis.__piFileIndexCache) {
-    globalThis.__piFileIndexCache = new Map();
-  }
-  return globalThis.__piFileIndexCache as Map<string, T>;
+  return getKernel().getState<Map<string, T>>(FILE_INDEX_CACHE_KEY, () => new Map());
 }
 
 export function invalidateFileIndexCache(): void {
-  globalThis.__piFileIndexCache?.clear();
+  getKernel().peekState<Map<string, unknown>>(FILE_INDEX_CACHE_KEY)?.clear();
 }
 
 export function registerFileIndexCacheKernelHandlers(): void {

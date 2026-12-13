@@ -1,12 +1,13 @@
 import { getKernel } from "./kernel";
 import { toSlashPath } from "./paths";
 
-// In-memory roots that should be browsable in addition to roots derived from
-// persisted sessions. Stored on globalThis so Next.js hot-reload keeps them.
-declare global {
-  var __piAllowedRootsCache: { roots: Set<string>; expiresAt: number } | undefined;
-  var __piAdditionalAllowedRoots: Set<string> | undefined;
+export interface AllowedRootsCacheEntry {
+  roots: Set<string>;
+  expiresAt: number;
 }
+
+const ALLOWED_ROOTS_CACHE_KEY = "allowed-roots-cache";
+const ADDITIONAL_ALLOWED_ROOTS_KEY = "additional-allowed-roots";
 
 /**
  * Allowed roots are internal bookkeeping keys that are never displayed, so they
@@ -18,21 +19,26 @@ export function normalizeSlashes(filePath: string): string {
 }
 
 export function getAdditionalAllowedRoots(): Set<string> {
-  if (!globalThis.__piAdditionalAllowedRoots) {
-    globalThis.__piAdditionalAllowedRoots = new Set();
-  }
-  return globalThis.__piAdditionalAllowedRoots;
+  return getKernel().getState<Set<string>>(ADDITIONAL_ALLOWED_ROOTS_KEY, () => new Set());
+}
+
+export function getCachedAllowedFileRoots(): AllowedRootsCacheEntry | undefined {
+  return getKernel().peekState<AllowedRootsCacheEntry>(ALLOWED_ROOTS_CACHE_KEY);
+}
+
+export function setCachedAllowedFileRoots(entry: AllowedRootsCacheEntry): void {
+  getKernel().setState(ALLOWED_ROOTS_CACHE_KEY, entry);
 }
 
 export function invalidateAllowedFileRootsCache(): void {
-  globalThis.__piAllowedRootsCache = undefined;
+  getKernel().deleteState(ALLOWED_ROOTS_CACHE_KEY);
 }
 
 export function allowFileRoot(root: string): void {
   if (!root) return;
   const normalizedRoot = normalizeSlashes(root);
   getAdditionalAllowedRoots().add(normalizedRoot);
-  globalThis.__piAllowedRootsCache?.roots.add(normalizedRoot);
+  getCachedAllowedFileRoots()?.roots.add(normalizedRoot);
 }
 
 export function registerAllowedRootsKernelHandlers(): void {

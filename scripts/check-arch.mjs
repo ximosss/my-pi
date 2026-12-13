@@ -17,26 +17,15 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// Legacy globalThis singletons scheduled for consolidation in Phase 3.
+// Legacy globalThis singletons scheduled for consolidation in Phase 4.
 // Ratchet rule: this list may only shrink, never grow.
+// Phase 3 eliminated 16 legacy singletons by consolidating caches into MyPiKernel.
 const LEGACY_GLOBAL_SINGLETONS = new Map([
   ["__myPiKernel", new Set(["lib/kernel/runtime.ts"])],
   ["__myPiSshConnections", new Set(["lib/connection-manager.ts"])],
-  ["__piAdditionalAllowedRoots", new Set(["lib/allowed-roots.ts"])],
-  ["__piAllowedRootsCache", new Set(["lib/allowed-roots.ts", "lib/file-access.ts"])],
-  ["__piContextWindowCache", new Set(["lib/session-context-usage.ts"])],
-  ["__piFileIndexCache", new Set(["lib/file-index-cache.ts"])],
   ["__piLoginCallbacks", new Set(["app/api/auth/login/[provider]/route.ts"])],
-  ["__piModelsCacheState", new Set(["lib/models-cache.ts"])],
   ["__piModelsDevCatalogCache", new Set(["app/api/models-config/catalog/route.ts"])],
-  ["__piPathToSessionIdCache", new Set(["lib/session-reader.ts"])],
-  ["__piProjectCache", new Set(["lib/worktree.ts"])],
   ["__piSchedulerService", new Set(["lib/scheduler/service.ts"])],
-  ["__piSessionListCache", new Set(["lib/session-reader.ts"])],
-  ["__piSessionListGeneration", new Set(["lib/session-reader.ts"])],
-  ["__piSessionListPromise", new Set(["lib/session-reader.ts"])],
-  ["__piSessionListPromiseGeneration", new Set(["lib/session-reader.ts"])],
-  ["__piSessionPathCache", new Set(["lib/session-reader.ts"])],
   ["__piSessions", new Set(["lib/rpc-manager.ts"])],
   ["__piStartLocks", new Set(["lib/rpc-manager.ts"])],
   ["__piStartingSessionCwds", new Set(["lib/rpc-manager.ts"])],
@@ -44,20 +33,15 @@ const LEGACY_GLOBAL_SINGLETONS = new Map([
   ["__piSubagentQueue", new Set(["lib/subagent-runtime.ts"])],
   ["__piSubagentRuns", new Set(["lib/subagent-runtime.ts"])],
   ["__piWebAppUpdateCache", new Set(["app/api/app-update/route.ts"])],
-  ["__piWebLoginRateLimit", new Set(["lib/login-rate-limit.ts"])],
   ["__piWebPushNotifier", new Set(["lib/web-push.ts"])],
-  ["__piWebScanIndex", new Set(["lib/session-list-scanner.ts"])],
-  ["__piWebScanIndexLoaded", new Set(["lib/session-list-scanner.ts"])],
-  ["__piWebScanIndexSaveQueued", new Set(["lib/session-list-scanner.ts"])],
   ["__piWebTerminals", new Set(["lib/terminal-manager.ts"])],
 ]);
 
-// Remaining legacy bidirectional subsystem pairs (ADR-0010 Phase 3–4 backlog).
-// Resolved in Phase 1–2 (permanently forbidden):
-//   DP1<->DP3, DP3<->DP7, DP3<->DP4, DP1<->DP5.
+// Remaining legacy bidirectional subsystem pairs (ADR-0010 Phase 4 backlog).
+// Resolved in Phase 1–3 (permanently forbidden):
+//   DP1<->DP3, DP3<->DP7, DP3<->DP4, DP1<->DP5, DP1<->DP6.
 const ALLOWED_LEGACY_SUBSYSTEM_CYCLES = new Set([
   "DP1<->DP2",
-  "DP1<->DP6",
   "DP2<->DP3",
   "DP2<->DP5",
   "DP2<->DP6",
@@ -84,6 +68,7 @@ function walkProdFiles(dir, out = []) {
 
 function classifySubsystem(file) {
   if (file.startsWith("lib/kernel/")) return "DP0";
+  if (file.startsWith("lib/storage/")) return "DP0";
   if (file.startsWith("lib/policy/")) return "DP_POLICY";
   if (
     file === "lib/rpc-manager.ts" ||
@@ -309,6 +294,8 @@ for (const file of files) {
     "app/api/agent/[id]/route.ts": ["lib/terminal-manager.ts", "lib/file-index-cache.ts"],
     "app/api/subagents/route.ts": ["lib/rpc-manager.ts"],
     "app/api/subagents/[id]/route.ts": ["lib/rpc-manager.ts"],
+    "app/api/terminal/route.ts": ["lib/rpc-manager.ts"],
+    "app/api/projects/[id]/adopt-sessions/route.ts": ["lib/rpc-manager.ts"],
   };
   if (file === "lib/rpc-manager.ts" || file.startsWith("lib/runtime/")) {
     for (const target of targets) {

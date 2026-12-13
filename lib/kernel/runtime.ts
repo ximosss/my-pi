@@ -1,10 +1,12 @@
 import { KernelEventBus, type DomainEventListener, type DomainEventType } from "./event-bus";
 
 /**
- * Layer-0 dependency-inversion ports owned by the MyPiKernel container.
+ * Layer-0 dependency-inversion ports and unified process state container owned
+ * by `MyPiKernel`.
  *
- * Higher-layer runtimes and workflows register concrete implementations so
- * policy, runtime, and API layers remain strictly lower-triangular (ADR-0010).
+ * Higher-layer runtimes, caches, and workflows register ports and state slots
+ * here so policy, storage, and API layers remain strictly lower-triangular
+ * (ADR-0010) and tests can reset process state hermetically.
  */
 
 export interface SandboxPolicySnapshot {
@@ -24,8 +26,11 @@ export interface RuntimeGuardPort {
   hasBusySessionForProject(projectId: string): boolean;
 }
 
+export type LiveSessionAdoptionResult = "adopted" | "busy" | "not_live";
+
 export interface RuntimeSessionSnapshotPort {
   getLiveSessionPolicy(sessionId: string): LiveSessionPolicySnapshot | undefined;
+  adoptLiveSessionProject(sessionId: string, projectId: string): LiveSessionAdoptionResult;
 }
 
 /**
@@ -63,6 +68,11 @@ export interface SessionWorkflowHooks {
   }) => { parentSessionId?: string; relation?: unknown } | null;
 }
 
+interface StateSlot<T = unknown> {
+  value: T;
+  dispose?: (value: T) => void;
+}
+
 const DEFAULT_RUNTIME_GUARD: RuntimeGuardPort = {
   hasBusySessionForCwd: () => false,
   hasBusySessionForProject: () => false,
@@ -70,6 +80,7 @@ const DEFAULT_RUNTIME_GUARD: RuntimeGuardPort = {
 
 const DEFAULT_SESSION_SNAPSHOTS: RuntimeSessionSnapshotPort = {
   getLiveSessionPolicy: () => undefined,
+  adoptLiveSessionProject: () => "not_live",
 };
 
 export interface MyPiKernel {
@@ -83,6 +94,14 @@ export interface MyPiKernel {
   getExtensionContributors(): readonly SessionExtensionContribution[];
   registerWorkflowHooks(hooks: Partial<SessionWorkflowHooks>): void;
   /**
+   * Process-scoped HMR-safe state slot (replaces ad-hoc `globalThis.__*`
+   * singletons). Optional `dispose` runs on `deleteState` / `resetForTest`.
+   */
+  getState<T>(key: string, init: () => T, dispose?: (value: T) => void): T;
+  peekState<T>(key: string): T | undefined;
+  setState<T>(key: string, value: T, dispose?: (value: T) => void): void;
+  deleteState(key: string): void;
+  /**
    * Idempotent HMR-safe subscription helper. Re-registering the same
    * `(type, key)` replaces any previous handler cleanly without leaking
    * duplicate listeners across Next.js hot reloads.
@@ -95,9 +114,19 @@ export interface MyPiKernel {
   resetForTest(): void;
 }
 
+function disposeSlot(slot: StateSlot | undefined): void {
+  if (!slot?.dispose) return;
+  try {
+    slot.dispose(slot.value);
+  } catch {
+    // Best-effort cleanup during state reset.
+  }
+}
+
 function createKernel(): MyPiKernel {
   const eventBus = new KernelEventBus();
   const extensionContributors = new Map<string, SessionExtensionContribution>();
+  const stateSlots = new Map<string, StateSlot>();
 
   const kernel: MyPiKernel = {
     eventBus,
@@ -119,12 +148,41 @@ function createKernel(): MyPiKernel {
     registerWorkflowHooks(hooks: Partial<SessionWorkflowHooks>) {
       kernel.workflowHooks = { ...kernel.workflowHooks, ...hooks };
     },
+    getState<T>(key: string, init: () => T, dispose?: (value: T) => void): T {
+      const existing = stateSlots.get(key);
+      if (existing) return existing.value as T;
+      const value = init();
+      stateSlots.set(key, {
+        value,
+        dispose: dispose as ((v: unknown) => void) | undefined,
+      });
+      return value;
+    },
+    peekState<T>(key: string): T | undefined {
+      return stateSlots.get(key)?.value as T | undefined;
+    },
+    setState<T>(key: string, value: T, dispose?: (value: T) => void): void {
+      const previous = stateSlots.get(key);
+      if (previous && previous.value !== value) disposeSlot(previous);
+      stateSlots.set(key, {
+        value,
+        dispose: dispose as ((v: unknown) => void) | undefined,
+      });
+    },
+    deleteState(key: string): void {
+      const existing = stateSlots.get(key);
+      if (!existing) return;
+      stateSlots.delete(key);
+      disposeSlot(existing);
+    },
     subscribeOnce(type, key, listener) {
       return eventBus.subscribe(type, listener, key);
     },
     resetForTest() {
       eventBus.clear();
       extensionContributors.clear();
+      for (const slot of stateSlots.values()) disposeSlot(slot);
+      stateSlots.clear();
       kernel.runtimeGuard = DEFAULT_RUNTIME_GUARD;
       kernel.sessionSnapshots = DEFAULT_SESSION_SNAPSHOTS;
       kernel.workflowHooks = {};
