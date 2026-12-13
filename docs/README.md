@@ -14,17 +14,18 @@ Central index of project documentation, architecture decisions, operations runbo
 
 ## Architecture Decision Records (`docs/adr/`)
 
-| ADR                                                                                                | Summary                                                                                 |
-| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [0001-isolate-project-command-environments.md](./adr/0001-isolate-project-command-environments.md) | Strip Next.js host env vars (`PORT`, `NODE_ENV`, `NEXT_*`) from built-in project shells |
-| [0002-chat-only-tool-selection.md](./adr/0002-chat-only-tool-selection.md)                         | Persist empty tool selection as an explicit Chat-only resource policy                   |
-| [0003-built-in-subagent-toggle.md](./adr/0003-built-in-subagent-toggle.md)                         | Global built-in subagent activation toggle and legacy extension precedence              |
-| [0004-side-conversations.md](./adr/0004-side-conversations.md)                                     | Ephemeral `/side` and `/btw` side-conversation panel forks                              |
-| [0005-session-goals.md](./adr/0005-session-goals.md)                                               | Session-scoped goal workflow                                                            |
-| [0006-subagent-command-ui.md](./adr/0006-subagent-command-ui.md)                                   | User-launched subagent command and UI controls                                          |
-| [0007-project-and-chat-sandbox.md](./adr/0007-project-and-chat-sandbox.md)                         | Fail-closed Bubblewrap/Seatbelt Project and Chat sandbox boundaries                     |
-| [0008-ssh-remote-my-pi-connections.md](./adr/0008-ssh-remote-my-pi-connections.md)                 | SSH remote My pi backend connections                                                    |
-| [0009-unified-tool-control-layer.md](./adr/0009-unified-tool-control-layer.md)                     | Unified Global/Project/Session tool control layer for built-in and plugin tools         |
+| ADR                                                                                                | Summary                                                                                  |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [0001-isolate-project-command-environments.md](./adr/0001-isolate-project-command-environments.md) | Strip Next.js host env vars (`PORT`, `NODE_ENV`, `NEXT_*`) from built-in project shells  |
+| [0002-chat-only-tool-selection.md](./adr/0002-chat-only-tool-selection.md)                         | Persist empty tool selection as an explicit Chat-only resource policy                    |
+| [0003-built-in-subagent-toggle.md](./adr/0003-built-in-subagent-toggle.md)                         | Global built-in subagent activation toggle and legacy extension precedence               |
+| [0004-side-conversations.md](./adr/0004-side-conversations.md)                                     | Ephemeral `/side` and `/btw` side-conversation panel forks                               |
+| [0005-session-goals.md](./adr/0005-session-goals.md)                                               | Session-scoped goal workflow                                                             |
+| [0006-subagent-command-ui.md](./adr/0006-subagent-command-ui.md)                                   | User-launched subagent command and UI controls                                           |
+| [0007-project-and-chat-sandbox.md](./adr/0007-project-and-chat-sandbox.md)                         | Fail-closed Bubblewrap/Seatbelt Project and Chat sandbox boundaries                      |
+| [0008-ssh-remote-my-pi-connections.md](./adr/0008-ssh-remote-my-pi-connections.md)                 | SSH remote My pi backend connections                                                     |
+| [0009-unified-tool-control-layer.md](./adr/0009-unified-tool-control-layer.md)                     | Unified Global/Project/Session tool control layer for built-in and plugin tools          |
+| [0010-decoupled-kernel-and-policy-layer.md](./adr/0010-decoupled-kernel-and-policy-layer.md)       | Axiomatic Design decoupled kernel substrate, event-driven invalidation, and policy layer |
 
 ## Feature & Subsystem Guides
 

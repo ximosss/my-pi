@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { realpathSync } from "fs";
 import { homedir } from "os";
+import { getKernel } from "./kernel";
 import { isAbsolute, relative, resolve } from "path";
 import type { IPty } from "node-pty";
 import { samePath } from "./paths";
@@ -110,10 +111,10 @@ export function createTerminal(
     void Promise.resolve(wrapped?.cleanup?.()).catch(() => {});
     throw new Error(
       `Cannot load the node-pty native terminal module for ${process.platform}-${process.arch}. ` +
-      "The binary may be missing or incompatible. In the My-Pi installation directory " +
-      "(the npx cache directory when using npx), run: npm rebuild node-pty --build-from-source --ignore-scripts=false --foreground-scripts. " +
-      "On Debian/Ubuntu, install build tools first: sudo apt-get install -y python3 build-essential. " +
-      `Then restart My-Pi. Original error: ${error instanceof Error ? error.message : String(error)}`,
+        "The binary may be missing or incompatible. In the My-Pi installation directory " +
+        "(the npx cache directory when using npx), run: npm rebuild node-pty --build-from-source --ignore-scripts=false --foreground-scripts. " +
+        "On Debian/Ubuntu, install build tools first: sudo apt-get install -y python3 build-essential. " +
+        `Then restart My-Pi. Original error: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
@@ -176,7 +177,12 @@ export function subscribeTerminal(
   id: string,
   listener: TerminalListener,
   after?: number,
-): { output: Extract<TerminalEvent, { type: "output" }>; exited: boolean; exitCode: number | null; unsubscribe: () => void } | null {
+): {
+  output: Extract<TerminalEvent, { type: "output" }>;
+  exited: boolean;
+  exitCode: number | null;
+  unsubscribe: () => void;
+} | null {
   const record = registry().get(id);
   if (!record) return null;
   record.listeners.add(listener);
@@ -216,15 +222,24 @@ export function resizeTerminal(id: string, cols: number, rows: number): boolean 
 
 export function killTerminalsWithinRoots(roots: Set<string>): number {
   const canonical = (value: string) => {
-    try { return realpathSync(resolve(value)); } catch { return resolve(value); }
+    try {
+      return realpathSync(resolve(value));
+    } catch {
+      return resolve(value);
+    }
   };
-  const isWithinRoots = (cwd: string) => Array.from(roots).some((root) => {
-    const canonicalRoot = canonical(root);
-    const canonicalCwd = canonical(cwd);
-    if (samePath(canonicalRoot, canonicalCwd)) return true;
-    const rel = relative(canonicalRoot, canonicalCwd);
-    return rel !== ".." && !rel.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) && !isAbsolute(rel);
-  });
+  const isWithinRoots = (cwd: string) =>
+    Array.from(roots).some((root) => {
+      const canonicalRoot = canonical(root);
+      const canonicalCwd = canonical(cwd);
+      if (samePath(canonicalRoot, canonicalCwd)) return true;
+      const rel = relative(canonicalRoot, canonicalCwd);
+      return (
+        rel !== ".." &&
+        !rel.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) &&
+        !isAbsolute(rel)
+      );
+    });
   const ids = Array.from(registry())
     .filter(([, record]) => isWithinRoots(record.cwd))
     .map(([id]) => id);
@@ -254,3 +269,15 @@ export function killTerminal(id: string, force = false): boolean {
   record.listeners.clear();
   return true;
 }
+
+export function registerTerminalManagerKernelHandlers(): void {
+  const kernel = getKernel();
+  kernel.subscribeOnce("project.sandbox.changed", "terminal-manager", (event) => {
+    killTerminalsWithinRoots(new Set(event.affectedRoots));
+  });
+  kernel.subscribeOnce("session.sandbox.changed", "terminal-manager", (event) => {
+    killTerminalsWithinRoots(new Set(event.affectedRoots));
+  });
+}
+
+registerTerminalManagerKernelHandlers();

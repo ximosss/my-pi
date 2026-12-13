@@ -28,8 +28,10 @@ import {
 import { validateAgentImages } from "./image-attachments";
 import { codexDocumentSkillOptions } from "./codex-documents";
 import { withSkillPolicy } from "./skill-policy";
+import { getKernel } from "./kernel";
+import { resolveEffectiveSessionPolicy } from "./policy/effective-session-policy";
+import { sandboxReadRoots } from "./sandbox/policy";
 import { attachmentMessagePreview } from "./chat-attachments";
-import { invalidateModelsCache } from "./models-cache";
 import { resolveVisibleModels, selectInitialModelScope } from "./model-scope";
 import {
   createProjectCommandBashExtension,
@@ -43,19 +45,18 @@ import {
   resolveSessionPath,
 } from "./session-reader";
 import { computeSessionContextUsage } from "./session-context-usage";
-import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust";
+import { getProjectTrustStatus } from "./project-trust";
 import { persistExplicitStartupPreferences } from "./startup-preferences";
 import { DEFAULT_SESSION_APPROVAL_MODE } from "./session-defaults";
 import { notifySessionComplete } from "./web-push";
-import { appendSessionProjectMembership, readSessionProjectMembership } from "./session-project";
+import { appendSessionProjectMembership } from "./session-project";
 import { appendSessionSandbox, isSandboxOverride } from "./session-sandbox";
 import {
   appendSessionApprovalMode,
   isApprovalMode,
-  readSessionApprovalMode,
   type ApprovalModeController,
 } from "./session-approval";
-import { resolveSessionSandbox, resolveSessionSandboxOverride } from "./sandbox/effective-policy";
+import { resolveSessionSandboxOverride } from "./sandbox/effective-policy";
 import type { SandboxOverride, SandboxPolicy } from "./sandbox/types";
 import { createSandboxedFileToolDefinitions } from "./sandbox/file-tools";
 import { detectSandboxCapability } from "./sandbox/backend";
@@ -87,7 +88,6 @@ import {
   listSubagentProfiles,
   readSubagentRun,
   readSubagentSessionResources,
-  SUBAGENT_CONTROL_TOOL_NAMES,
   type SubagentRunInfo,
 } from "./subagents";
 import { createSubagentController } from "./subagent-runtime";
@@ -109,7 +109,6 @@ import {
   toolPolicyPath,
 } from "./tool-policy";
 import { estimateToolSchemaChars, getToolSourceGroup, type ToolSourceInfo } from "./tool-types";
-import { resolveProject } from "./worktree";
 
 // ============================================================================
 // Types
@@ -954,7 +953,7 @@ export class AgentSessionWrapper {
           }
           if (!model) throw new Error(`Model not found: ${provider}/${modelId}`);
           await this.inner.setModel(model);
-          invalidateModelsCache();
+          getKernel().eventBus.emitSync({ type: "models.auth.changed", provider });
           invalidateSessionListCache();
           return { id: model.id, provider: model.provider };
         }
@@ -1256,7 +1255,7 @@ export class AgentSessionWrapper {
             this.inner.extensionRunner.setUIContext?.(this.createExtensionUiContext(), "rpc");
           }
           this.applyExactSystemPrompt();
-          invalidateModelsCache();
+          getKernel().eventBus.emitSync({ type: "models.auth.changed" });
           return { success: true };
         }
 
@@ -2259,6 +2258,11 @@ export async function setRpcSessionSandbox(
 
   if (existing?.isAlive()) await existing.shutdown();
   const started = await startRpcSession(sessionId, persistedFile, undefined);
+  await getKernel().eventBus.emitAsync({
+    type: "session.sandbox.changed",
+    sessionId: started.realSessionId,
+    affectedRoots: [...sandboxReadRoots(resolved.policy)],
+  });
   return {
     session: started.session,
     sessionId: started.realSessionId,
@@ -2479,38 +2483,39 @@ export async function startRpcSession(
       appendSessionProjectMembership(sessionManager, options.projectId);
   }
   const sessionCwd = sessionManager.getCwd();
+  const agentDir = getAgentDir();
   const sessionEntries = sessionManager.getEntries() as unknown as SessionEntry[];
-  const resolvedSandbox = await resolveSessionSandbox(sessionCwd, sessionEntries, {
+  const effectivePolicy = await resolveEffectiveSessionPolicy({
+    cwd: sessionCwd,
+    agentDir,
+    entries: sessionEntries,
     isNewSession: !sessionFile,
+    hasSessionFile: Boolean(sessionFile),
+    requestedToolNames,
   });
   const approvalController: ApprovalModeController = {
-    mode: readSessionApprovalMode(sessionEntries),
+    mode: effectivePolicy.approvalMode,
   };
   let approvalExplanationSource: Agent | undefined;
   const explainApproval = async (request: Parameters<typeof generateApprovalExplanation>[1]) =>
     approvalExplanationSource
       ? generateApprovalExplanation(approvalExplanationSource, request)
       : null;
-  if (resolvedSandbox.shouldPersist) {
-    appendSessionSandbox(sessionManager, resolvedSandbox.override, resolvedSandbox.policy);
+  if (effectivePolicy.shouldPersistSandbox) {
+    appendSessionSandbox(sessionManager, effectivePolicy.sandboxOverride, effectivePolicy.sandbox);
   }
-  const subagentResources = sessionFile ? readSubagentSessionResources(sessionEntries) : null;
-  const sideRelation = sessionFile ? readSideRelation(sessionEntries) : null;
-  const persistedToolNames = subagentResources
-    ? undefined
-    : readSessionToolSelection(sessionManager.getEntries() as unknown as SessionEntry[]);
-  const selectedToolNames = subagentResources?.tools ?? persistedToolNames ?? requestedToolNames;
-  if (!subagentResources && persistedToolNames === undefined && requestedToolNames !== undefined) {
+  const {
+    subagentResources,
+    sideRelation,
+    selectedToolNames,
+    chatOnly,
+    projectRoot,
+    trustReloadOptions,
+    projectMembership,
+  } = effectivePolicy;
+  if (effectivePolicy.shouldPersistToolSelection && requestedToolNames !== undefined) {
     appendSessionToolSelection(sessionManager, requestedToolNames);
   }
-  const subagentLoadsResources = Boolean(
-    subagentResources?.loadExtensions || subagentResources?.loadSkills,
-  );
-  // Only subagent profiles with zero tools and no skills/extensions use chatOnly resource isolation.
-  // Normal sessions always load resources normally; 0 tools simply sends no tool schemas to the model.
-  const chatOnly = Boolean(
-    subagentResources && selectedToolNames?.length === 0 && !subagentLoadsResources,
-  );
   let allowedToolNames: ReadonlySet<string> | null = null;
   const setAllowedToolNames = (names: readonly string[] | null) => {
     allowedToolNames = names === null ? null : new Set(names);
@@ -2519,8 +2524,6 @@ export async function startRpcSession(
   const starting = (async () => {
     // Some extensions access the SDK's global theme even outside the terminal UI.
     if (!chatOnly) initTheme();
-    const agentDir = getAgentDir();
-    const { projectRoot } = await resolveProject(sessionCwd);
 
     // Subagent sessions pass an explicit tool allowlist; normal sessions always register
     // every built-in and plugin tool and let the unified tool control layer set active tools.
@@ -2530,11 +2533,6 @@ export async function startRpcSession(
     // before the SDK restores the saved model from the session file.
     // Gate untrusted project extensions so opening a repository does not run
     // its .pi/extensions code automatically (see lib/project-trust.ts, #236).
-    const trustReloadOptions = subagentResources
-      ? subagentLoadsResources
-        ? projectTrustReloadOptions(sessionCwd, agentDir)
-        : undefined
-      : projectTrustReloadOptions(sessionCwd, agentDir);
     const settingsManager = SettingsManager.create(sessionCwd, agentDir);
     const services = await createAgentSessionServices({
       cwd: sessionCwd,
@@ -2542,9 +2540,9 @@ export async function startRpcSession(
       settingsManager,
       resourceLoaderOptions: subagentResources
         ? {
-            noExtensions: !subagentResources.loadExtensions,
-            noSkills: !subagentResources.loadSkills,
-            ...(subagentResources.loadSkills ? codexDocumentSkillOptions() : {}),
+            noExtensions: !effectivePolicy.loadExtensions,
+            noSkills: !effectivePolicy.loadSkills,
+            ...(effectivePolicy.loadSkills ? codexDocumentSkillOptions() : {}),
             noPromptTemplates: true,
             noThemes: true,
             noContextFiles: true,
@@ -2557,14 +2555,14 @@ export async function startRpcSession(
             appendSystemPrompt: subagentResources.appendSystemPrompt,
             extensionFactories: [
               createApprovalGuardExtension(
-                resolvedSandbox.policy,
+                effectivePolicy.sandbox,
                 approvalController,
                 explainApproval,
               ),
               createProjectCommandBashExtension({
                 cwd: sessionCwd,
                 settings: settingsManager,
-                sandboxPolicy: resolvedSandbox.policy,
+                sandboxPolicy: effectivePolicy.sandbox,
               }),
             ],
           }
@@ -2572,18 +2570,18 @@ export async function startRpcSession(
             ...codexDocumentSkillOptions(),
             extensionFactories: [
               createApprovalGuardExtension(
-                resolvedSandbox.policy,
+                effectivePolicy.sandbox,
                 approvalController,
                 explainApproval,
               ),
               createCodexWebSearchExtension(),
               createCodexImageGenerationExtension({
-                sandboxPolicy: resolvedSandbox.policy,
+                sandboxPolicy: effectivePolicy.sandbox,
               }),
               createProjectCommandBashExtension({
                 cwd: sessionCwd,
                 settings: settingsManager,
-                sandboxPolicy: resolvedSandbox.policy,
+                sandboxPolicy: effectivePolicy.sandbox,
               }),
               createSubagentExtension(
                 SUBAGENT_CONTROLLER.extensionRuntime,
@@ -2605,7 +2603,7 @@ export async function startRpcSession(
           },
       ...(trustReloadOptions ? { resourceLoaderReloadOptions: trustReloadOptions } : {}),
     });
-    if (!chatOnly && (!subagentResources || subagentResources.loadSkills)) {
+    if (!chatOnly && effectivePolicy.loadSkills) {
       services.resourceLoader = await withSkillPolicy(
         services.resourceLoader,
         sessionCwd,
@@ -2654,9 +2652,9 @@ export async function startRpcSession(
       ...(initial?.thinkingLevel ? { thinkingLevel: initial.thinkingLevel } : {}),
       ...(scope.scopedModels.length > 0 ? { scopedModels: [...scope.scopedModels] } : {}),
       ...(toolsOption !== undefined ? { tools: toolsOption } : {}),
-      customTools: createSandboxedFileToolDefinitions(sessionCwd, resolvedSandbox.policy),
-      ...(subagentResources || sideRelation
-        ? { excludeTools: [...SUBAGENT_CONTROL_TOOL_NAMES] }
+      customTools: createSandboxedFileToolDefinitions(sessionCwd, effectivePolicy.sandbox),
+      ...(effectivePolicy.excludedTools.length > 0
+        ? { excludeTools: [...effectivePolicy.excludedTools] }
         : {}),
     });
 
@@ -2691,7 +2689,9 @@ export async function startRpcSession(
         supportsThinking: inner.supportsThinking(),
       },
     );
-    if (persistedPreferences.modelDefaultChanged) invalidateModelsCache();
+    if (persistedPreferences.modelDefaultChanged) {
+      getKernel().eventBus.emitSync({ type: "models.auth.changed" });
+    }
 
     // Apply the unified tool control layer to normal sessions: every built-in and
     // plugin tool is governed by the same session/project/global policy.
@@ -2713,15 +2713,12 @@ export async function startRpcSession(
         : chatOnly && subagentResources
           ? () => subagentResources.appendSystemPrompt[0] ?? ""
           : undefined;
-    const membership = readSessionProjectMembership(
-      inner.sessionManager.getEntries() as unknown as SessionEntry[],
-    );
     const wrapper = new AgentSessionWrapper(inner, {
       exactSystemPrompt,
-      ...(membership.explicit ? { projectId: membership.projectId } : {}),
+      ...(projectMembership.explicit ? { projectId: projectMembership.projectId } : {}),
       projectRoot,
-      sandboxPolicy: resolvedSandbox.policy,
-      sandboxOverride: resolvedSandbox.override,
+      sandboxPolicy: effectivePolicy.sandbox,
+      sandboxOverride: effectivePolicy.sandboxOverride,
       approvalController,
       chatOnly,
       isSubagentSession: Boolean(subagentResources),
@@ -2734,7 +2731,7 @@ export async function startRpcSession(
           );
         });
       },
-      suppressCompletionNotifications: Boolean(subagentResources || sideRelation),
+      suppressCompletionNotifications: effectivePolicy.suppressCompletionNotifications,
     });
     const realSessionId = inner.sessionId as string;
     registerRpcWrapper(wrapper);
@@ -2748,3 +2745,29 @@ export async function startRpcSession(
   locks.set(sessionId, starting);
   return starting;
 }
+
+export function registerRpcManagerKernelHandlers(): void {
+  const kernel = getKernel();
+  kernel.registerRuntimeGuard({
+    hasBusySessionForCwd: hasBusyRpcSessionForCwd,
+    hasBusySessionForProject: hasBusyRpcSessionForProject,
+  });
+  kernel.registerSessionSnapshots({
+    getLiveSessionPolicy(sessionId: string) {
+      const live = getRpcSession(sessionId);
+      if (!live?.isAlive()) return undefined;
+      return {
+        cwd: live.cwd,
+        sandboxPolicy: live.sandboxPolicy,
+      };
+    },
+  });
+  kernel.subscribeOnce("project.sandbox.changed", "rpc-manager", async (event) => {
+    await destroyRpcSessionsForProject(event.projectId);
+  });
+  kernel.subscribeOnce("project.trust.changed", "rpc-manager", async (event) => {
+    await destroyRpcSessionsForCwd(event.cwd);
+  });
+}
+
+registerRpcManagerKernelHandlers();

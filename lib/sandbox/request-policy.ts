@@ -1,4 +1,4 @@
-import { getRpcSession } from "../rpc-manager";
+import { getKernel } from "../kernel";
 import { getSessionEntries, readSessionHeader, resolveSessionPath } from "../session-reader";
 import { isResolvedPathWithinRoots } from "../path-security";
 import { resolveProjectSandboxForCwd, resolveSessionSandbox } from "./effective-policy";
@@ -23,10 +23,10 @@ export async function resolveRequestSandboxPolicy({
 }: RequestSandboxPolicyOptions): Promise<SandboxPolicy> {
   if (!sessionId) return resolveProjectSandboxForCwd(scopePath);
 
-  const live = getRpcSession(sessionId);
+  const live = getKernel().sessionSnapshots.getLiveSessionPolicy(sessionId);
   let policy: SandboxPolicy;
-  if (live?.isAlive()) {
-    policy = live.sandboxPolicy ?? await resolveProjectSandboxForCwd(live.cwd);
+  if (live) {
+    policy = live.sandboxPolicy ?? (await resolveProjectSandboxForCwd(live.cwd));
   } else {
     const sessionFile = await resolveSessionPath(sessionId);
     if (!sessionFile) throw new SandboxPathError("read", scopePath);

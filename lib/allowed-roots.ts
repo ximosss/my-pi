@@ -1,3 +1,4 @@
+import { getKernel } from "./kernel";
 import { toSlashPath } from "./paths";
 
 // In-memory roots that should be browsable in addition to roots derived from
@@ -33,3 +34,15 @@ export function allowFileRoot(root: string): void {
   getAdditionalAllowedRoots().add(normalizedRoot);
   globalThis.__piAllowedRootsCache?.roots.add(normalizedRoot);
 }
+
+export function registerAllowedRootsKernelHandlers(): void {
+  const kernel = getKernel();
+  kernel.subscribeOnce("project.roots.changed", "allowed-roots", () => {
+    invalidateAllowedFileRootsCache();
+  });
+  kernel.subscribeOnce("project.sandbox.changed", "allowed-roots", () => {
+    invalidateAllowedFileRootsCache();
+  });
+}
+
+registerAllowedRootsKernelHandlers();

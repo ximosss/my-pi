@@ -3,15 +3,12 @@ import { resolve } from "path";
 import { NextResponse } from "next/server";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
-import { invalidateModelsCache } from "@/lib/models-cache";
+import { getKernel } from "@/lib/kernel";
 import { getProjectTrustStatus, trustProject } from "@/lib/project-trust";
-import { destroyRpcSessionsForCwd, hasBusyRpcSessionForCwd } from "@/lib/rpc-manager";
 
 export const dynamic = "force-dynamic";
 
-async function validateCwd(value: unknown): Promise<
-  { cwd: string } | { response: NextResponse }
-> {
+async function validateCwd(value: unknown): Promise<{ cwd: string } | { response: NextResponse }> {
   if (typeof value !== "string" || !value.trim()) {
     return { response: NextResponse.json({ error: "cwd required" }, { status: 400 }) };
   }
@@ -40,22 +37,28 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json() as { cwd?: unknown };
+    const body = (await req.json()) as { cwd?: unknown };
     const result = await validateCwd(body.cwd);
     if ("response" in result) return result.response;
 
     const agentDir = getAgentDir();
     const current = getProjectTrustStatus(result.cwd, agentDir);
     if (!current.requiresTrust) {
-      return NextResponse.json({ error: "This project has no resources that require trust" }, { status: 409 });
+      return NextResponse.json(
+        { error: "This project has no resources that require trust" },
+        { status: 409 },
+      );
     }
-    if (hasBusyRpcSessionForCwd(result.cwd)) {
-      return NextResponse.json({ error: "Wait for the active session to finish before trusting this project" }, { status: 409 });
+    const kernel = getKernel();
+    if (kernel.runtimeGuard.hasBusySessionForCwd(result.cwd)) {
+      return NextResponse.json(
+        { error: "Wait for the active session to finish before trusting this project" },
+        { status: 409 },
+      );
     }
 
     const status = trustProject(result.cwd, agentDir);
-    invalidateModelsCache();
-    await destroyRpcSessionsForCwd(result.cwd);
+    await kernel.eventBus.emitAsync({ type: "project.trust.changed", cwd: result.cwd });
     return NextResponse.json(status);
   } catch (error) {
     return NextResponse.json(

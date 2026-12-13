@@ -6,9 +6,6 @@ import {
   setRpcSessionSandbox,
   setRpcSessionTools,
 } from "@/lib/rpc-manager";
-import { killTerminalsWithinRoots } from "@/lib/terminal-manager";
-import { sandboxReadRoots } from "@/lib/sandbox/policy";
-import { invalidateFileIndexCache } from "@/lib/file-index-cache";
 
 // POST /api/agent/[id] - Send a command to an existing session
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -39,8 +36,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }
       if (body.type === "set_sandbox") {
         const changed = await setRpcSessionSandbox(id, filePath, body.override);
-        killTerminalsWithinRoots(sandboxReadRoots(changed.policy));
-        invalidateFileIndexCache();
         return NextResponse.json({
           success: true,
           data: {

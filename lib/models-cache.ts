@@ -1,3 +1,5 @@
+import { getKernel } from "./kernel";
+
 export interface ModelsData {
   models: Record<string, string>;
   modelList: {
@@ -105,3 +107,15 @@ export function loadModelsWithCache(
   state.inFlight.set(cwd, loadPromise);
   return loadPromise;
 }
+
+export function registerModelsCacheKernelHandlers(): void {
+  const kernel = getKernel();
+  kernel.subscribeOnce("project.trust.changed", "models-cache", () => {
+    invalidateModelsCache();
+  });
+  kernel.subscribeOnce("models.auth.changed", "models-cache", () => {
+    invalidateModelsCache();
+  });
+}
+
+registerModelsCacheKernelHandlers();

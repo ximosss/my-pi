@@ -7,6 +7,7 @@ import {
   isFilePathAllowed,
   isWindowsAbsolutePath,
 } from "@/lib/file-access";
+import { getFileIndexCache } from "@/lib/file-index-cache";
 import { buildEntriesFromFiles, filterFileEntries, type FileIndexEntry } from "@/lib/file-fuzzy";
 import { execFileSandboxed } from "@/lib/sandbox/exec";
 import { SandboxUnavailableError } from "@/lib/sandbox/command";
@@ -17,9 +18,20 @@ import type { SandboxPolicy } from "@/lib/sandbox/types";
 // Same skip lists as /api/files — only used for the non-git readdir fallback.
 // Git-tracked repos rely on .gitignore instead (matches the TUI's fd behavior).
 const IGNORED_NAMES = new Set([
-  "node_modules", ".git", ".next", "dist", "build", "__pycache__",
-  ".turbo", ".cache", "coverage", ".pytest_cache", ".mypy_cache",
-  "target", "vendor", ".DS_Store",
+  "node_modules",
+  ".git",
+  ".next",
+  "dist",
+  "build",
+  "__pycache__",
+  ".turbo",
+  ".cache",
+  "coverage",
+  ".pytest_cache",
+  ".mypy_cache",
+  "target",
+  "vendor",
+  ".DS_Store",
 ]);
 
 const IGNORED_SUFFIXES = [".pyc"];
@@ -48,16 +60,8 @@ interface CacheEntry {
   expiresAt: number;
 }
 
-// Per-cwd cache on globalThis so it survives Next.js hot-reload; the @ menu
-// re-requests on every open and searches on every keystroke, so listings must
-// not be recomputed within a short window.
-declare global {
-  var __piFileIndexCache: Map<string, CacheEntry> | undefined;
-}
-
 function getIndexCache(): Map<string, CacheEntry> {
-  if (!globalThis.__piFileIndexCache) globalThis.__piFileIndexCache = new Map();
-  return globalThis.__piFileIndexCache;
+  return getFileIndexCache<CacheEntry>();
 }
 
 async function listWithGit(cwd: string, policy: SandboxPolicy): Promise<FileListing | null> {
@@ -65,7 +69,13 @@ async function listWithGit(cwd: string, policy: SandboxPolicy): Promise<FileList
     const { stdout } = await execFileSandboxed(
       "git",
       ["-C", cwd, "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-      { cwd, policy, timeout: 10_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, LC_ALL: "C" } },
+      {
+        cwd,
+        policy,
+        timeout: 10_000,
+        maxBuffer: 64 * 1024 * 1024,
+        env: { ...process.env, LC_ALL: "C" },
+      },
     );
     const all = stdout.split("\0").filter(Boolean);
     if (all.length > GIT_HARD_CAP) {
@@ -84,7 +94,9 @@ function listWithWalk(cwd: string, policy: SandboxPolicy): FileListing {
   assertCanReadPath(policy, cwd);
   const files: string[] = [];
   // BFS so shallow files win when the cap truncates the listing.
-  const queue: Array<{ abs: string; rel: string; depth: number }> = [{ abs: cwd, rel: "", depth: 0 }];
+  const queue: Array<{ abs: string; rel: string; depth: number }> = [
+    { abs: cwd, rel: "", depth: 0 },
+  ];
   while (queue.length > 0) {
     const { abs, rel, depth } = queue.shift()!;
     let dirents: fs.Dirent[];
@@ -183,6 +195,9 @@ export async function GET(req: NextRequest) {
     if (error instanceof SandboxPathError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
-    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : String(error) },
+      { status: 500 },
+    );
   }
 }
