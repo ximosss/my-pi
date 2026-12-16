@@ -119,12 +119,3 @@ docs/        架构决策记录（ADR 0004–0010）与运维部署指南
 ## 延伸阅读
 
 - [SECURITY.md](./SECURITY.md) · [docs/README.md](./docs/README.md) · [AGENTS.md](./AGENTS.md) · [docs/macos-launchd-safari.md](./docs/macos-launchd-safari.md) · [docs/connections.zh-CN.md](./docs/connections.zh-CN.md) · [MIT License](./LICENSE)
-
-**Contributors**
-
-- **ximosss**（[@ximosss](https://github.com/ximosss)）— 设计、工作流架构与核心开发
-- **Antigravity** — AI 结对工程、架构重构、测试与安全审计
-
-**致谢与许可证**
-
-基于 [agegr/pi-web](https://github.com/agegr/pi-web)（MIT License）重构与拓展，底层构建于 [pi coding agent](https://github.com/earendil-works/pi)。基于 [MIT License](./LICENSE) 开源。

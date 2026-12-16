@@ -119,12 +119,3 @@ docs/        Architecture Decision Records (ADR 0004–0010) and operational gui
 ## Learn more
 
 - [SECURITY.md](./SECURITY.md) · [docs/README.md](./docs/README.md) · [AGENTS.md](./AGENTS.md) · [docs/macos-launchd-safari.md](./docs/macos-launchd-safari.md) · [docs/connections.zh-CN.md](./docs/connections.zh-CN.md) · [MIT License](./LICENSE)
-
-**Contributors**
-
-- **ximosss** ([@ximosss](https://github.com/ximosss)) — Design, workflow architecture, and core development
-- **Antigravity** — AI pair engineering, architecture refactoring, testing, and security audits
-
-**Attribution**
-
-Refactored and extended from [agegr/pi-web](https://github.com/agegr/pi-web) (MIT License) on top of the [pi coding agent](https://github.com/earendil-works/pi). Licensed under the [MIT License](./LICENSE).
