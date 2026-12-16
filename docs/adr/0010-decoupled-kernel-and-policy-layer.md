@@ -35,3 +35,15 @@ Adopt a strictly lower-triangular (decoupled, acyclic) layered architecture gove
 - Route handlers (`app/api/agent/[id]`, `app/api/projects/[id]`, `app/api/project-trust`) emit typed domain events instead of reaching across unrelated subsystems for teardown and cache invalidation.
 - `lib/sandbox/request-policy.ts` reads live session policy snapshots through the Layer-0 port rather than importing `lib/rpc-manager.ts`, eliminating the `Runtime <-> Sandbox` cycle.
 - Every subsequent phase reduces the architecture ratchet baseline monotonically while keeping existing unit and Playwright E2E suites green.
+
+## Maintenance Guardrails (Data & Process Abstraction Infrastructure)
+
+To keep future features from eroding the lower-triangular boundaries:
+
+1. **Typed Kernel State Slots (`createStateSlot<T>` in `lib/kernel/runtime.ts`)**: Never add raw `globalThis` singletons or stringly-typed `peekState("...")` calls in new production modules. Declare a module-private `createStateSlot<T>("...")` handle with an explicit `dispose` callback. Unregistered Layer-0 read ports (`SessionStorePort`, `ProjectRegistryPort`, `SessionHostPort`) fail closed.
+2. **Unified Transcript Metadata Codec (`TranscriptMetaCodec<T>` in `lib/storage/transcript-meta-codec.ts`)**: Every new versioned Pi `.jsonl` custom metadata entry must define a `TranscriptMetaCodec` rather than hand-rolling entry loops.
+3. **Typed RPC Commands & Declarative Guard Table (`lib/runtime/agent-commands.ts`)**: Add new session commands to the `AgentCommand` discriminated union and `AGENT_COMMAND_POLICIES` table so replacement safety, idle resets, extension waits, and image validation remain declarative.
+4. **Structured Policy Transitions (`runPolicyTransition` in `lib/kernel/coordinator.ts`)**: Cross-subsystem configuration mutations (Trust, Project/Session Sandbox) must run through `runPolicyTransition` so teardown errors from `KernelEventBus.emitAsync()` are never silently dropped.
+5. **Explicit Federation DTOs (`lib/federation/dto.ts`)**: Known multi-host endpoints translate session IDs through typed DTO adapters inside `SshExecutionHost`; routes never import `remoteFetch` directly.
+6. **Transitive Architecture Fitness Gate (`scripts/check-arch.mjs`)**: `npm run arch:check` enforces direct AND transitive runtime lower-triangularity across unclassified helper modules, plus aliased `globalThis` singleton detection.
+7. **Pi SDK Anti-Corruption Layer (`lib/pi-sdk/`)**: All production imports of `@earendil-works/pi-*` are encapsulated inside Layer-0 `lib/pi-sdk/` (`env`, `sessions`, `models`, `runtime`, and client-safe `types`) so upstream Pi SDK upgrades isolate breaking changes to one directory (`npm run arch:check` rejects direct `@earendil-works/*` imports anywhere else under `app/`, `lib/`, `components/`, or `hooks/`).

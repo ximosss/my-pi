@@ -1,157 +1,149 @@
-# Pi Web
+# My pi
 
-[English](./README.md) | [日本語](./README.ja.md) | [Русский](./README.ru.md)
+[English](./README.md) | [日本語 (上游归档)](./README.ja.md) | [Русский (上游归档)](./README.ru.md) | [安全策略](./SECURITY.md)
 
-[pi 编程智能体](https://github.com/earendil-works/pi)的本地浏览器界面。Pi Web 与 pi 共用本机配置和会话文件，可在浏览器中查找和继续对话、运行智能体、配置模型与资源，并查看项目文件。
+**My pi** 是面向 [pi 编程智能体](https://github.com/earendil-works/pi) 的本地优先、单用户 Web 控制面。
 
-中文微信群：请查看 [GitHub Discussions 帖子](https://github.com/agegr/pi-web/discussions/271)。
+> **Fork 说明**：My pi 基于 [agegr/pi-web](https://github.com/agegr/pi-web)（MIT 许可证）派生开发，并与 pi 共用本机配置与 `.jsonl` 会话文件（`~/.pi/agent`）。在上游 `pi-web` 基础上，My pi 增加了本地控制面安全加固、宿主级高风险操作审批、可选 OS 沙箱（Linux Bubblewrap / macOS Seatbelt）、显式 Projects & Recents 管理、`/side` · `/handoff` · `/goal` · `/subagent` 工作流、SSH 远端多主机联邦、定时任务、统一工具控制层，以及解耦内核/策略层与可重建 SQLite WAL 会话索引。
 
-![Pi Web 展示包含结构化 Markdown、工具调用和项目导航的 pi 会话](https://raw.githubusercontent.com/agegr/pi-web/main/docs/screenshot2.png)
+![My pi 展示包含结构化 Markdown、工具调用和项目导航的 pi 会话](./docs/screenshot2.png)
 
-## 功能
+## 核心功能
 
-- **会话工作区**：按项目查找、继续、重命名、导出和删除对话，并查看运行状态、上下文占用、花费和压缩信息。
-- **两种分支方式**：**新会话**会从较早的消息创建独立会话文件；**从此处编辑**会在当前会话内创建分支。
-- **项目文件工具**：浏览和上传文件、查看 Git Diff，并预览源码、Markdown、图片、音频、PDF 和 DOCX；文件变化后会自动刷新。
-- **Git worktree**：从侧边栏切换 checkout，同时把同一仓库不同 worktree 的会话归在一起。
-- **网页配置**：无需离开 Pi Web，即可管理 Provider 登录和 API Key、模型、模型测试、插件包及技能。
-- **英文、简体中文和繁体中文界面**：Pi Web 首次打开时跟随浏览器语言，也可从顶部栏切换语言。
+- **Projects 与 Recents 工作区**：显式管理本地项目，将 Project 归属与会话 `cwd` 解耦，支持跨项目移动与安全 Fork；浏览、恢复、重命名、导出、删除对话并查看运行态、上下文占用、费用与压缩信息；底层采用可重建 SQLite WAL 读模型索引（基于 `node:sqlite`，不可用时自动降级为内存扫描）。
+- **多工作流与分支能力**：
+  - **新会话（Fork）**：从历史消息创建独立的 `.jsonl` 会话文件。
+  - **从此处编辑（会话内分支）**：在同一会话树内切换与创建分支。
+  - **旁路对话（`/side`、`/btw`）**：在右侧并排面板创建临时独立 Fork，不干扰主对话。
+  - **会话交接（`/handoff`）**：生成可编辑交接摘要并在后台继续任务，源会话保持可用。
+  - **会话目标（`/goal`）**：维护会话级目标上下文并定义清晰的继承规则。
+  - **内置 Subagent（`/subagent`）**：启动、查看、引导（steer）、中止和恢复子智能体，并按 Profile 隔离资源。
+- **统一工具控制层**：通过全局默认、项目覆盖和会话级选择统一管控内置工具与插件工具；插件工具默认 opt-in，避免 Schema 污染上下文，支持包括 0 工具在内的原地切换。
+- **项目文件、Git Worktree 与终端**：在白名单工作区根内浏览与上传文件、查看 Git Diff、预览源码/Markdown/图片/音频/PDF/DOCX、在侧边栏切换 Git Worktree 并按仓库聚合会话，以及使用内置 PTY 终端。
+- **SSH Connections（远端多主机联邦）**：通过仅绑定回环地址的 OpenSSH 隧道（`BatchMode=yes`、`StrictHostKeyChecking=yes`）连接远端 My pi，将显式关联的远端项目接入统一侧边栏；文件、会话、凭据、审批与沙箱均保留在远端。
+- **定时任务**：支持每日/每周项目任务（含多模型并行运行）、有界执行历史与完成通知。
+- **安全控制面**：默认仅监听 `127.0.0.1`、nonce CSP、登录限速、`0700`/`0600` 私有文件权限、宿主级高风险审批守卫与可选 fail-closed OS 沙箱。
+- **Web 配置与多语言**：在界面内完成 Provider OAuth/API Key、模型管理与测试、插件包、技能作用域和 Subagent Profile 配置，支持英文、简体中文与繁体中文。
+
+## 平台支持矩阵
+
+| 能力                                | Linux                | macOS                  | Windows               |
+| ----------------------------------- | -------------------- | ---------------------- | --------------------- |
+| 核心 Web UI、会话、模型、插件、技能 | 支持                 | 支持                   | 支持                  |
+| 内置工作区终端（`node-pty`）        | 支持                 | 支持                   | 支持                  |
+| 高风险操作审批守卫                  | 支持                 | 支持                   | 支持                  |
+| 可选 OS 沙箱                        | 支持（`bubblewrap`） | 支持（`sandbox-exec`） | 不支持（fail-closed） |
+| SSH 远端连接                        | 支持（OpenSSH）      | 支持（OpenSSH）        | 需本地 OpenSSH CLI    |
+
+运行环境要求：**Node.js `>= 22.19.0`**。
 
 ## 快速开始
 
-Pi Web 要求 Node.js 22.19.0 或更高版本。先用 `node --version` 检查版本，然后运行：
+### 从源码运行（推荐）
 
 ```bash
-npx @agegr/pi-web@latest
-```
-
-服务就绪后，命令行会尝试自动打开浏览器。如果没有打开，请访问 [http://127.0.0.1:30141](http://127.0.0.1:30141)。Pi Web 默认仅监听 `127.0.0.1`。
-
-如果尚未配置模型 Provider，请打开**模型（Models）**面板登录或添加 API Key。
-
-如需全局安装 `pi-web` 命令：
-
-```bash
-npm install -g @agegr/pi-web@latest
-pi-web
-```
-
-更新前先用 `Ctrl+C` 停止正在运行的进程，再次执行同一条安装命令。卸载时运行 `npm uninstall -g @agegr/pi-web`。
-
-## 配置
-
-端口和主机名以命令行参数为准，优先于对应的环境变量。`--no-open` 与 `PI_WEB_NO_OPEN=1` 中任意一个都会关闭自动打开浏览器。运行 `pi-web --help`（或 `-h`）可打印启动选项并以退出码 0 结束，不会启动服务；未知参数会报错并以退出码 1 结束。
-
-| 参数或环境变量                                        | 用途                                                            | 默认值      |
-| ----------------------------------------------------- | --------------------------------------------------------------- | ----------- |
-| `--help`、`-h`                                        | 打印启动选项并退出                                              | —           |
-| `--port <端口>`、`-p <端口>` 或 `PORT`                | 服务端口                                                        | `30141`     |
-| `--hostname <主机>`、`-H <主机>` 或 `PI_WEB_HOSTNAME` | 监听主机名                                                      | `127.0.0.1` |
-| `--no-open` 或 `PI_WEB_NO_OPEN=1`                     | 不自动打开浏览器                                                | 自动打开    |
-| `PI_WEB_VERSION_CHECK=1`                              | 启用 Pi Web 更新检查                                            | 默认关闭    |
-| `PI_WEB_SKIP_VERSION_CHECK=1`                         | 兼容旧配置：强制关闭更新检查                                    | 未设置      |
-| `PI_WEB_ALLOWED_HOSTS`                                | 额外允许的代理或自定义主机名，多个值用逗号分隔，必须精确匹配    | 未设置      |
-| `PI_WEB_PASSWORD`                                     | 启用浏览器密码登录；API 客户端可使用用户名为 `pi` 的 Basic Auth | 不启用认证  |
-
-例如：
-
-```bash
-pi-web --help
-pi-web -p 8080 -H 0.0.0.0 --no-open
-```
-
-### 远程访问
-
-建议始终监听回环地址，并通过 Private 模式的 SSH 或 VS Code 端口转发访问；不要把 VS Code 转发端口设为 Public。监听非回环地址会暴露一个可执行高权限操作的智能体，并且未配置密码时程序将拒绝启动。在可信局域网中使用时，请设置足够长的随机密码：
-
-```bash
-PI_WEB_PASSWORD='足够长的随机密码' pi-web --hostname 0.0.0.0
-```
-
-密码认证不会加密连接。不要通过明文 HTTP 将 Pi Web 暴露到互联网；远程访问应使用可信反向代理提供 HTTPS，或通过可信 VPN。如果反向代理传递外部主机名，请把该名称精确加入 `PI_WEB_ALLOWED_HOSTS`。这个白名单不会改变 Pi Web 的监听地址。
-
-### 高风险操作审批
-
-My pi 内置宿主级智能体工具调用审批守卫。工作区内的普通读取和编辑会静默执行；读取工作区外文件、访问凭据文件、破坏性 Shell 命令、提权、向外传输数据以及写入工作区外路径时，必须在浏览器中明确选择。你可以仅批准一次、在本会话中批准完全相同的操作，或拒绝。UI 不可用、超时或关闭时默认拒绝；破坏磁盘或递归删除根目录/家目录等灾难级命令会直接阻断，不能通过弹窗放行。
-
-审批只绑定到完全相同的工具调用，不会跨会话持久化。它可以降低误操作风险，但不等同于沙箱；获批命令仍拥有服务器当前用户的权限。
-
-### 可选 Sandbox
-
-Sandbox 默认关闭。打开项目的 `…` 菜单并选择 **Sandbox…** 可配置只读或工作区可写策略，并按需允许网络访问；单个会话也可以继承项目策略或设置更严格的覆盖策略。Linux 使用 Bubblewrap (`bwrap`)，macOS 使用系统 `/usr/bin/sandbox-exec`，启用后若后端不可用会按 fail-closed 拒绝执行。详细设计见 [ADR 0007](./docs/adr/0007-project-and-chat-sandbox.md)。
-
-### HTTP 代理
-
-服务端的模型和 API 请求会读取标准的 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY` 环境变量。
-
-macOS 或 Linux：
-
-```bash
-HTTP_PROXY=http://127.0.0.1:7890 \
-HTTPS_PROXY=http://127.0.0.1:7890 \
-NO_PROXY=localhost,127.0.0.1 \
-npx @agegr/pi-web@latest
-```
-
-Windows PowerShell：
-
-```powershell
-$env:HTTP_PROXY = "http://127.0.0.1:7890"
-$env:HTTPS_PROXY = "http://127.0.0.1:7890"
-$env:NO_PROXY = "localhost,127.0.0.1"
-npx @agegr/pi-web@latest
-```
-
-## 注意事项
-
-- **智能体数据**：Pi Web 默认读取 `~/.pi/agent` 下的 pi 数据，包括 `sessions/<编码后的工作目录>/<时间戳>_<uuid>.jsonl` 中的会话文件。可通过 `PI_CODING_AGENT_DIR` 指定其他 pi agent 目录。
-- **文件系统访问**：Pi Web 必须能读取智能体数据目录及会话记录中的工作目录。与现有 pi 会话共用数据时，请让 Pi Web 运行在与 pi 相同的文件系统环境中。
-- **共享配置**：模型面板使用 pi 的模型、设置和凭据存储，因此两种界面都能看到相关更改。
-- **文件访问边界**：文件浏览器仅能访问在 Pi Web 中选择过的工作目录，以及它已识别的项目或会话根目录；它不是通用的文件系统浏览器。
-- **Git worktree**：切换器何时显示、如何创建 worktree，以及删除会产生什么影响，见 [Pi Web 里的 Worktree](./docs/worktrees.zh-CN.md)。
-- **SSH Connections**：通过 SSH 私有隧道使用远端 My pi、Project 和 Session，见 [通过 SSH 使用远端 My pi](./docs/connections.zh-CN.md)。
-
-## 开发
-
-```bash
+git clone https://github.com/ximosss/my-pi.git
+cd my-pi
 npm run setup
 npm run dev
 ```
 
-开发服务器运行在 [http://127.0.0.1:30141](http://127.0.0.1:30141)（多 worktree 并行开发时可用 `PORT=30142 npm run dev`）。统一检查与测试入口：
+打开 [http://127.0.0.1:30141](http://127.0.0.1:30141)。My pi 默认仅监听 `127.0.0.1`。
+
+本地生产模式启动：
 
 ```bash
-npm run check         # 环境校验 + 格式检查 + ESLint + 类型检查 + 单元测试
-npm run format        # 使用 Prettier 格式化变更文件
-npm run lint          # ESLint
-npm run typecheck     # TypeScript 类型检查（tsc --noEmit）
-npm test              # 单元测试
-npm run test:e2e      # Playwright 浏览器回归测试
+npm run build
+npm start
 ```
 
-按“一个分支对应一个 worktree”进行分支管理：`npm run wt:new -- <branch>`、`npm run wt:list`、`npm run wt:rm -- <branch>`、`npm run wt:doctor`。仓库同时提供 `Makefile` 快捷入口（`make setup`、`make dev`、`make check`、`make test`、`make help`）。
+### CLI 入口
 
-日常开发时不要运行 `next build` 或 `npm run build`。它们会写入 `.next/`，可能干扰开发服务器；仅在发布流程中执行构建。
+完成构建或安装包后，可通过 `my-pi` 或兼容别名 `pi-web` 启动（对应 `bin/pi-web.js`）：
 
-项目知识库索引：[docs/README.md](./docs/README.md)（包含全部 ADR、[国际化](./docs/i18n.md)和[发布流程](./docs/release.md)）。
+```bash
+my-pi --help
+my-pi -p 30141 --no-open
+```
+
+如果尚未配置模型 Provider，请打开 **Settings → Models** 登录或添加 API Key。
+
+## 配置项
+
+端口和主机名以命令行参数优先于环境变量；`--no-open` 或 `PI_WEB_NO_OPEN=1` 任一生效时均不自动打开浏览器。
+
+| 参数或环境变量                                        | 用途                                                                                                                 | 默认值                             |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `--help`、`-h`                                        | 打印启动参数并退出                                                                                                   | —                                  |
+| `--port <端口>`、`-p <端口>` 或 `PORT`                | 服务端口                                                                                                             | `30141`                            |
+| `--hostname <主机>`、`-H <主机>` 或 `PI_WEB_HOSTNAME` | 监听主机名                                                                                                           | `127.0.0.1`                        |
+| `--no-open` 或 `PI_WEB_NO_OPEN=1`                     | 不自动打开浏览器                                                                                                     | 自动打开                           |
+| `PI_CODING_AGENT_DIR`                                 | 指定 pi agent 数据目录                                                                                               | `~/.pi/agent`                      |
+| `PI_WEB_PASSWORD`                                     | 启用浏览器密码登录；API 客户端可使用用户名为 `pi` 的 Basic Auth                                                      | 关闭                               |
+| `PI_WEB_ALLOWED_HOSTS`                                | 额外允许的代理或自定义主机名（逗号分隔，精确匹配）                                                                   | 未设置                             |
+| `PI_WEB_VERSION_CHECK=1`                              | 启用版本更新检查（默认关闭）                                                                                         | 关闭                               |
+| `PI_WEB_SKIP_VERSION_CHECK=1`                         | 兼容旧变量：强制关闭更新检查                                                                                         | 未设置                             |
+| `PI_WEB_LOCAL_FILE_ACTIONS=1`                         | 仅在同一桌面机启用 Finder/Explorer 定位；远端/端口转发服务切勿开启，见 [file-artifacts.md](./docs/file-artifacts.md) | 关闭                               |
+| `PI_WEB_IDLE_TIMEOUT_MS`                              | 会话空闲超时毫秒数（上限 `2147483647`，`0` 表示禁用）                                                                | `600000`（10 分钟）                |
+| `PI_WEB_SEARCH_MODE`                                  | OpenAI Codex 原生联网搜索模式：`disabled` / `cached` / `indexed` / `live`                                            | `cached`                           |
+| `PI_WEB_PUSH_SUBJECT`                                 | 覆盖 Web Push VAPID subject URL/mailto                                                                               | `https://github.com/ximosss/my-pi` |
+
+## 安全边界
+
+My pi 定位为**单用户、本地优先控制面**，不适合直接作为多租户公网服务暴露。完整威胁模型与漏洞上报流程见 [SECURITY.md](./SECURITY.md)。
+
+- **远程访问**：建议保持监听 `127.0.0.1`，通过私有 SSH 或 VS Code 端口转发访问（确保 VS Code 转发端口为 **Private**）。监听非回环地址时未配置 `PI_WEB_PASSWORD` 会拒绝启动；密码认证不加密流量，跨网访问需配合 HTTPS 反向代理或可信 VPN，并在 `PI_WEB_ALLOWED_HOSTS` 中列出外部主机名。
+- **高风险操作审批**：工作区内普通读写静默放行；越界访问、读取凭据、破坏性命令、提权、外传等需在浏览器明确审批（无 UI 或超时默认拒绝，灾难级根目录/家目录/磁盘删除命令直接阻断）。
+- **可选 Sandbox**：默认关闭，可在项目 `…` 菜单配置只读/工作区可写与网络策略，并允许单会话覆盖。Linux 使用 `bubblewrap`（`bwrap`），macOS 使用 `/usr/bin/sandbox-exec`，后端不可用时按 fail-closed 拒绝执行。
+  > **注意**：Sandbox 保护内置工具与命令；第三方扩展运行在 My pi Node.js 进程内，不能保证完全隔离。
+- **HTTP 代理**：服务端模型与 API 请求遵循标准 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`。
+
+## 架构与开发
+
+My pi 采用由 `npm run arch:check` 自动强制守护的**严格下三角分层架构**（见 [ADR-0010](./docs/adr/0010-decoupled-kernel-and-policy-layer.md)）：
+
+- **Layer 0（`lib/kernel/`、`lib/storage/`）**：单一 HMR 安全的 `MyPiKernel` 容器（类型化 `createStateSlot<T>`）、`KernelEventBus`、`runPolicyTransition` 事务协调器、`JsonRepository<T>`、`TranscriptMetaCodec<T>` 与可重建 SQLite WAL 会话索引。
+- **Layer 1（`lib/policy/`）**：纯同步、无 IO 的 `computeEffectiveSessionPolicy()`，在会话创建前统一计算不可变策略快照。
+- **Layer 2–3（`lib/runtime/`、`lib/rpc-manager.ts`、`lib/workflows/`）**：拆分后的 `SessionHostPool`、`ExtensionUiBridge`、`SessionExtensionPipeline`、声明式 `AgentCommand` / `CommandDispatcher`，以及经端口反转的 Workflow Hooks。
+- **多主机联邦（`lib/federation/`）**：统一的 `ExecutionHost` 多态契约（`LocalExecutionHost` / `SshExecutionHost`）、故障隔离聚合与类型化 DTO 转换。
+- **前端核心（`lib/client/`）**：与 React 解耦的 `SessionRunFsm`、`SessionTransportEngine`、`notice-reducer` 与 Zustand 活动会话 Store。
+
+统一开发命令（同时提供 `Makefile` 快捷入口）：
+
+```bash
+npm run setup          # 同步依赖、启用 .githooks、校验 Node 版本
+npm run dev            # 本地开发服务（127.0.0.1:30141；多 worktree 可用 PORT=30142）
+npm run check          # 全量门禁：check:env + arch:check + format:check + lint + typecheck + 单测
+npm run arch:check     # 架构分层、循环依赖与单例棘轮检查
+npm run format         # 使用 Prettier 格式化变更文件
+npm run lint           # ESLint 检查
+npm run typecheck      # TypeScript 类型检查（tsc --noEmit）
+npm test               # 单元测试
+npm run test:e2e       # Playwright 浏览器回归测试
+```
+
+分支隔离推荐“一分支一 worktree”：`npm run wt:new -- <branch>`、`npm run wt:list`、`npm run wt:rm -- <branch>`、`npm run wt:doctor`。日常运行 `npm run dev` 期间请勿执行 `npm run build`。
+
+完整文档索引见 [docs/README.md](./docs/README.md)（含 [ADR 0001–0010](./docs/adr/)、[SSH 远端连接](./docs/connections.zh-CN.md)、[Worktree 指南](./docs/worktrees.zh-CN.md)、[发布清单](./docs/release.md)），架构细节与开发陷阱见 [AGENTS.md](./AGENTS.md)。
 
 ## 仓库结构
 
 ```text
-app/             Next.js 界面和 API 路由
-components/      React 界面组件
-hooks/           客户端状态和交互 hooks
-lib/             会话、智能体、模型、文件、Git 和安全逻辑
-public/          静态资源和 PWA 文件
-bin/             npm CLI 入口及启动参数解析
-scripts/         安装初始化、格式化、开发/构建守卫与 worktree CLI
-.githooks/       版本化 Git Hooks（由 `npm run setup` 自动启用）
+app/             Next.js 界面与 API 路由
+components/      React UI 组件
+hooks/           客户端状态与交互 hooks
+lib/             分层领域逻辑（kernel/、policy/、storage/、runtime/、
+                 workflows/、federation/、sandbox/、scheduler/、client/ 等）
+public/          静态资源与 PWA 文件
+bin/             CLI 入口、Node 版本守卫与数据目录权限加固
+scripts/         初始化、arch:check、格式化、开发/构建守卫与 worktree CLI
+.githooks/       版本化 Git Hooks（由 `npm run setup` 启用）
 e2e/             Playwright 回归与冒烟脚本
-docs/            项目知识库索引、ADR 与专题文档
+docs/            知识库索引、ADR 与专题文档
 ```
 
-架构说明、统一命令与关键设计约定见 [AGENTS.md](./AGENTS.md)。
+## 上游致谢与许可证
 
-## 许可证
+My pi 基于 [agegr/pi-web](https://github.com/agegr/pi-web) 派生开发，并构建于 [pi 编程智能体](https://github.com/earendil-works/pi) 之上。
 
-[MIT](./LICENSE)
+本项目采用 [MIT 许可证](./LICENSE)。

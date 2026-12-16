@@ -21,7 +21,7 @@ Linux 推荐使用 `systemd --user` 常驻。远端可以使用不同端口，�
 先确保 Mac 终端可以无交互连接：
 
 ```bash
-ssh -o BatchMode=yes -o StrictHostKeyChecking=yes blackwell-2 true
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes remote-host-alias true
 ```
 
 建议在 `~/.ssh/config` 中配置 Host、User、IdentityFile 和 Port，然后在 My pi 中直接填写 Host 别名。My pi 不保存 SSH 密码或私钥内容。

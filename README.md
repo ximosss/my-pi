@@ -1,194 +1,130 @@
-# Pi Web
+# My pi
 
-[中文文档](./README.zh-CN.md) | [日本語](./README.ja.md) | [Русский](./README.ru.md)
+[中文文档](./README.zh-CN.md) | [日本語 (Upstream Archive)](./README.ja.md) | [Русский (Upstream Archive)](./README.ru.md) | [Security Policy](./SECURITY.md)
 
-Local browser UI for the [pi coding agent](https://github.com/earendil-works/pi). Pi Web uses the same local configuration and session files as pi, so you can browse and resume conversations, run agent turns, configure models and resources, and inspect project files from a browser.
+**My pi** is a local-first, single-user web control plane for the [pi coding agent](https://github.com/earendil-works/pi).
 
-![Pi Web displaying a pi session with structured Markdown, tool calls, and project navigation](https://raw.githubusercontent.com/agegr/pi-web/main/docs/screenshot2.png)
+> **Fork attribution:** My pi is forked from [agegr/pi-web](https://github.com/agegr/pi-web) (MIT License) and shares pi's local configuration and `.jsonl` session format (`~/.pi/agent`). Building on upstream `pi-web`, My pi adds hardened local control-plane security, host-level approval guards, optional OS sandboxing (Linux Bubblewrap / macOS Seatbelt), explicit Projects & Recents management, `/side`, `/handoff`, `/goal`, and `/subagent` workflows, SSH remote host federation, scheduled tasks, a unified tool control layer, and a decoupled kernel/policy architecture with a rebuildable SQLite WAL session index.
+
+![My pi displaying a pi session with structured Markdown, tool calls, and project navigation](./docs/screenshot2.png)
 
 ## Features
 
-- **Session workspace**: browse, resume, rename, export, and delete conversations grouped by project, with running state, context usage, cost, and compaction details.
-- **Two ways to branch**: **New session** creates an independent session file from an earlier message; **Edit from here** creates a branch inside the current session.
-- **Project file tools**: browse and upload files, inspect Git diffs, and preview source, Markdown, images, audio, PDFs, and DOCX files with automatic refresh.
-- **Git worktrees**: switch checkouts from the sidebar while keeping sessions from the same repository grouped together.
-- **Web-based configuration**: manage provider login and API keys, models, model tests, plugin packages, and skills without leaving Pi Web.
-- **English, Simplified Chinese, and Traditional Chinese UI**: Pi Web follows the browser language initially and provides a language switcher in the top bar.
+- **Projects & Recents workspace**: explicitly register local projects, separate project membership from session `cwd`, move or safely fork sessions across projects, and browse/resume/rename/export/delete conversations with running state, context usage, cost, and compaction details backed by a rebuildable SQLite WAL read-model index (`node:sqlite`, with automatic in-memory fallback).
+- **Rich session workflows & branching**:
+  - **New session** (fork): create an independent `.jsonl` session file from an earlier message.
+  - **Edit from here** (in-session branch): branch inside the current session tree.
+  - **Side conversations (`/side`, `/btw`)**: open an ephemeral side-by-side fork in the right panel without modifying the main chat.
+  - **Handoff (`/handoff`)**: generate an editable continuation summary and launch a successor session in the background while keeping the source session active.
+  - **Session goals (`/goal`)**: track session-scoped goals injected into context with explicit inheritance rules.
+  - **Built-in subagents (`/subagent`)**: launch, inspect, steer, abort, and resume subagent runs with profile-scoped resource isolation.
+- **Unified Tool Control Layer**: manage built-in and plugin tools uniformly across Global defaults, Project overrides, and per-session selections (opt-in plugin schemas by default, in-place tool updates including zero tools without restarting the session).
+- **Project files, Git worktrees & terminals**: browse and upload files within allow-listed workspace roots, inspect Git diffs, preview source/Markdown/images/audio/PDF/DOCX, switch Git worktrees while grouping sessions by repository, and open workspace PTY terminals.
+- **SSH Connections (Multi-Host Federation)**: connect to remote My pi backends over loopback-only OpenSSH tunnels (`BatchMode=yes`, `StrictHostKeyChecking=yes`), link explicit remote projects into the unified sidebar, and keep files, sessions, credentials, approvals, and sandboxes on the remote host.
+- **Scheduled tasks**: run recurring daily/weekly project tasks (including multi-model fan-out) with bounded history and completion notifications.
+- **Security controls**: loopback-only default, nonce CSP, login rate limiting, owner-only (`0700`/`0600`) data permissions, host-level high-risk action approval guards, and optional fail-closed OS sandboxing.
+- **Web-based configuration & i18n**: manage provider OAuth/API keys, models and model tests, plugin packages, skill enablement scopes, and subagent profiles in English, Simplified Chinese, or Traditional Chinese.
+
+## Platform Support
+
+| Capability                                     | Linux                    | macOS                      | Windows                     |
+| ---------------------------------------------- | ------------------------ | -------------------------- | --------------------------- |
+| Core Web UI, Sessions, Models, Plugins, Skills | Supported                | Supported                  | Supported                   |
+| Built-in Workspace Terminal (`node-pty`)       | Supported                | Supported                  | Supported                   |
+| High-Risk Action Approval Guard                | Supported                | Supported                  | Supported                   |
+| Optional OS Sandbox                            | Supported (`bubblewrap`) | Supported (`sandbox-exec`) | Not supported (fail-closed) |
+| SSH Remote Connections                         | Supported (OpenSSH)      | Supported (OpenSSH)        | OpenSSH CLI required        |
+
+Requires **Node.js `>= 22.19.0`**.
 
 ## Quick Start
 
-Pi Web requires Node.js 22.19.0 or newer. Check your version with `node --version`, then run:
+### Run from Source (Recommended)
 
 ```bash
-npx @agegr/pi-web@latest
-```
-
-The CLI opens a browser after the server is ready. If it does not, open [http://127.0.0.1:30141](http://127.0.0.1:30141). Pi Web listens only on `127.0.0.1` by default.
-
-If no model provider is configured yet, open the **Models** panel to sign in or add an API key.
-
-To install the `pi-web` command globally:
-
-```bash
-npm install -g @agegr/pi-web@latest
-pi-web
-```
-
-To update, stop the running process with `Ctrl+C` and run the same install command again. To uninstall, run `npm uninstall -g @agegr/pi-web`.
-
-## Configuration
-
-For port and hostname, command-line options override the corresponding environment variables. Either `--no-open` or `PI_WEB_NO_OPEN=1` disables automatic browser opening. Run `pi-web --help` (or `-h`) to print startup options and exit without starting the server. Unknown options exit with an error.
-
-| Option or environment variable                         | Purpose                                                                                                                                                   | Default                 |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `--help`, `-h`                                         | Print startup options and exit                                                                                                                            | —                       |
-| `--port <port>`, `-p <port>`, or `PORT`                | Server port                                                                                                                                               | `30141`                 |
-| `--hostname <host>`, `-H <host>`, or `PI_WEB_HOSTNAME` | Bind hostname                                                                                                                                             | `127.0.0.1`             |
-| `--no-open` or `PI_WEB_NO_OPEN=1`                      | Do not open a browser automatically                                                                                                                       | Browser opens           |
-| `PI_WEB_VERSION_CHECK=1`                               | Enable Pi Web update checks                                                                                                                               | Disabled                |
-| `PI_WEB_SKIP_VERSION_CHECK=1`                          | Legacy override that disables update checks                                                                                                               | Unset                   |
-| `PI_WEB_ALLOWED_HOSTS`                                 | Additional exact proxy or custom hostnames, comma-separated                                                                                               | Unset                   |
-| `PI_WEB_PASSWORD`                                      | Enable browser password login; API clients may use Basic Auth with username `pi`                                                                          | Authentication disabled |
-| `PI_WEB_LOCAL_FILE_ACTIONS=1`                          | Opt in to Finder/Explorer reveal on this same desktop computer; never enable on remote/forwarded servers. See [file artifacts](./docs/file-artifacts.md). | Disabled                |
-| `PI_WEB_IDLE_TIMEOUT_MS`                               | Session idle timeout in milliseconds, up to `2147483647`; `0` disables idle shutdown; invalid or out-of-range values use the default                      | `600000` (10 min)       |
-| `PI_WEB_SEARCH_MODE`                                   | OpenAI Codex native web-search mode: `disabled`, `cached`, `indexed`, or `live`                                                                           | `cached`                |
-
-For example:
-
-```bash
-pi-web --help
-pi-web -p 8080 -H 0.0.0.0 --no-open
-```
-
-### Remote Access
-
-Prefer keeping Pi Web on loopback and reaching it through a private SSH or VS Code port forward. Ensure VS Code's forwarded-port visibility is **Private**, not Public. Binding to a non-loopback address exposes an agent that can execute high-privilege actions and is refused unless a password is configured. On a trusted LAN, require a long random password:
-
-```bash
-PI_WEB_PASSWORD='a-long-random-password' pi-web --hostname 0.0.0.0
-```
-
-Password authentication does not encrypt the connection. Do not expose Pi Web over plain HTTP to the internet; use HTTPS through a trusted reverse proxy or a trusted VPN. If a reverse proxy sends an external hostname, add that exact name to `PI_WEB_ALLOWED_HOSTS`. This allow-list does not change the address Pi Web binds to.
-
-### High-risk action approval
-
-My pi includes a host-level approval guard for agent tool calls. Ordinary reads and edits inside the workspace proceed silently. Reads outside the workspace, access to credential files, destructive shell commands, privilege escalation, outbound data transfer, and writes outside the workspace require an explicit browser decision. You can allow once, allow the exact action for the current session, or deny it. Missing UI responses and timeouts deny by default; catastrophic disk or root/home deletion commands are blocked without an override.
-
-Approvals are scoped to an exact tool call and are never persisted across sessions. They reduce accidental damage but are not a sandbox; approved commands still run with the server user's permissions.
-
-### Optional Sandbox
-
-Sandbox is off by default. Open a Project's `…` menu and choose **Sandbox…** to select read-only or workspace-write access and optionally allow network access. An existing Chat can inherit the Project setting or select a stricter/different mode from its composer controls. Policy changes are rejected while the affected Chat is running and rebuild policy-bound runtimes; related terminals are closed.
-
-Linux uses Bubblewrap (`bwrap`). Install it with your distribution package manager, for example `sudo apt install bubblewrap` or `sudo dnf install bubblewrap`. macOS uses the system `/usr/bin/sandbox-exec`. Windows is not supported. Pi Web probes the backend before enabling Sandbox and fails closed when it is unavailable.
-
-Sandbox covers built-in shell/file tools, direct shell commands, terminals, Git/file-index/worktree operations, Explorer uploads, and built-in subagents. Package/plugin/skill administration is an explicit user-initiated control-plane operation and is not governed by a Chat Sandbox.
-
-> Sandbox protects built-in tools and commands. Third-party extensions execute in the Pi Web process and may not be fully isolated.
-
-### HTTP Proxy
-
-Server-side model and API requests honor the standard `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` environment variables.
-
-On macOS or Linux:
-
-```bash
-HTTP_PROXY=http://127.0.0.1:7890 \
-HTTPS_PROXY=http://127.0.0.1:7890 \
-NO_PROXY=localhost,127.0.0.1 \
-npx @agegr/pi-web@latest
-```
-
-On Windows PowerShell:
-
-```powershell
-$env:HTTP_PROXY = "http://127.0.0.1:7890"
-$env:HTTPS_PROXY = "http://127.0.0.1:7890"
-$env:NO_PROXY = "localhost,127.0.0.1"
-npx @agegr/pi-web@latest
-```
-
-## Notes
-
-- **Agent data**: Pi Web reads pi data from `~/.pi/agent` by default, including session files under `sessions/<encoded-cwd>/<timestamp>_<uuid>.jsonl`. Set `PI_CODING_AGENT_DIR` to use another pi agent directory.
-- **Filesystem access**: Pi Web must be able to read the agent data directory and the working directories recorded by its sessions. Run Pi Web in the same filesystem environment as pi when sharing existing sessions.
-- **Shared configuration**: the Models panel uses pi's model, settings, and credential storage, so changes are visible to both interfaces.
-- **File access boundary**: the file browser is limited to working directories selected in Pi Web and project or session roots it already knows about; it is not a general filesystem browser.
-- **Git worktrees**: see [Worktrees in Pi Web](./docs/worktrees.md) for switcher visibility, worktree creation, and removal behavior.
-
-### Downstream Session Context Menu
-
-Electron wrappers and other downstream integrations can provide a session-row
-context menu without patching `SessionSidebar`. Listen for the cancelable
-`pi-web:session-row-contextmenu` browser event and call `preventDefault()`
-synchronously when the integration will handle it:
-
-```js
-window.addEventListener("pi-web:session-row-contextmenu", (event) => {
-  event.preventDefault();
-  const { id, path, cwd, name, clientX, clientY, refresh } = event.detail;
-
-  void openSessionMenu({ id, path, cwd, name, clientX, clientY }).then((changed) => {
-    if (changed) refresh();
-  });
-});
-```
-
-The detail object contains `id`, `path`, `cwd`, optional `name`, pointer
-coordinates, and a `refresh()` callback for actions that change the session
-list. If no listener cancels the extension event, Pi Web preserves the
-browser's native context menu. This hook is browser-side and independent of
-Pi agent extensions.
-
-### Extension Session Liveness
-
-Server-side Pi extensions with detached work can prevent automatic idle
-session eviction through the versioned global registry:
-
-```js
-const liveness = globalThis[Symbol.for("@agegr/pi-web/session-liveness/v1")];
-const release =
-  liveness?.version === 1
-    ? liveness.register({
-        name: "my-extension",
-        sessionId,
-        sessionFile: sessionFile || undefined,
-        isActive: () => detachedJobs.size > 0,
-      })
-    : () => {};
-```
-
-Register once per active extension session and call the returned idempotent
-`release` function on session shutdown, replacement, or reload. `isActive`
-must be synchronous, cheap, and scoped to the supplied exact session id or
-file. Provider errors fail safe by preserving that session. This lease only
-affects automatic idle eviction; explicit shutdown and Stop fallback cleanup
-still take precedence.
-
-## Development
-
-```bash
+git clone https://github.com/ximosss/my-pi.git
+cd my-pi
 npm run setup
 npm run dev
 ```
 
-The development server runs at [http://127.0.0.1:30141](http://127.0.0.1:30141) (override with `PORT=30142 npm run dev` when running parallel worktrees). Run checks with the unified entry points:
+Open [http://127.0.0.1:30141](http://127.0.0.1:30141). My pi listens only on `127.0.0.1` by default.
+
+For a local production run:
 
 ```bash
-npm run check         # env check + format:check + lint + typecheck + unit tests
-npm run format        # format changed files with Prettier
-npm run lint          # ESLint
-npm run typecheck     # TypeScript (tsc --noEmit)
-npm test              # unit tests
-npm run test:e2e      # Playwright browser regression suite
+npm run build
+npm start
 ```
 
-For branch isolation (one branch per worktree), use `npm run wt:new -- <branch>`, `npm run wt:list`, `npm run wt:rm -- <branch>`, and `npm run wt:doctor`. Equivalent `Makefile` shortcuts (`make setup`, `make dev`, `make check`, `make test`) are also available.
+### CLI Entrypoint
 
-Do not run `next build` or `npm run build` during normal development. It writes to `.next/` and can interfere with the development server; leave builds for release work.
+Once built or installed as a package, both `my-pi` and the compatibility alias `pi-web` invoke `bin/pi-web.js`:
 
-Documentation index: [Knowledge Base](./docs/README.md) (including [ADRs](./docs/adr/), [Internationalization](./docs/i18n.md), and [Release process](./docs/release.md)).
+```bash
+my-pi --help
+my-pi -p 30141 --no-open
+```
+
+If no model provider is configured yet, open **Settings → Models** to sign in or add an API key.
+
+## Configuration
+
+Command-line options take precedence over environment variables for port and hostname. Either `--no-open` or `PI_WEB_NO_OPEN=1` disables automatic browser opening.
+
+| Option or environment variable                         | Purpose                                                                                                                                                   | Default                            |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `--help`, `-h`                                         | Print startup options and exit                                                                                                                            | —                                  |
+| `--port <port>`, `-p <port>`, or `PORT`                | Server port                                                                                                                                               | `30141`                            |
+| `--hostname <host>`, `-H <host>`, or `PI_WEB_HOSTNAME` | Bind hostname                                                                                                                                             | `127.0.0.1`                        |
+| `--no-open` or `PI_WEB_NO_OPEN=1`                      | Do not open a browser automatically                                                                                                                       | Browser opens                      |
+| `PI_CODING_AGENT_DIR`                                  | Override the pi agent data directory                                                                                                                      | `~/.pi/agent`                      |
+| `PI_WEB_PASSWORD`                                      | Enable browser password login; API clients may use Basic Auth (`pi`)                                                                                      | Authentication disabled            |
+| `PI_WEB_ALLOWED_HOSTS`                                 | Additional exact proxy or custom hostnames, comma-separated                                                                                               | Unset                              |
+| `PI_WEB_VERSION_CHECK=1`                               | Enable release update checks (off by default)                                                                                                             | Disabled                           |
+| `PI_WEB_SKIP_VERSION_CHECK=1`                          | Legacy override that forces update checks off                                                                                                             | Unset                              |
+| `PI_WEB_LOCAL_FILE_ACTIONS=1`                          | Opt in to Finder/Explorer reveal on this same desktop computer; never enable on remote/forwarded servers. See [file artifacts](./docs/file-artifacts.md). | Disabled                           |
+| `PI_WEB_IDLE_TIMEOUT_MS`                               | Session idle timeout in ms (up to `2147483647`; `0` disables)                                                                                             | `600000` (10 min)                  |
+| `PI_WEB_SEARCH_MODE`                                   | OpenAI Codex native web-search mode: `disabled`, `cached`, `indexed`, or `live`                                                                           | `cached`                           |
+| `PI_WEB_PUSH_SUBJECT`                                  | Override VAPID subject URL/mailto for Web Push notifications                                                                                              | `https://github.com/ximosss/my-pi` |
+
+## Security Boundaries
+
+My pi is designed as a **single-user, local-first control plane**, not a multi-tenant service. See [SECURITY.md](./SECURITY.md) for the full threat model and vulnerability reporting instructions.
+
+- **Remote access**: prefer keeping My pi on `127.0.0.1` and accessing it via private SSH or VS Code port forwarding (keep VS Code port visibility **Private**). Listening on a non-loopback address is refused unless `PI_WEB_PASSWORD` is set. Password auth does not encrypt traffic—use HTTPS via a trusted reverse proxy or VPN, and list external hostnames in `PI_WEB_ALLOWED_HOSTS`.
+- **High-risk action approval**: ordinary workspace reads/edits proceed silently; out-of-workspace access, credential reads, destructive commands, privilege escalation, and outbound transfers require an explicit browser decision (missing UI/timeouts deny by default; catastrophic root/home/disk deletion commands are hard-blocked).
+- **Optional Sandbox**: off by default; configurable per Project (read-only / workspace-write + network toggle) with per-Chat overrides. Linux uses `bubblewrap` (`bwrap`), macOS uses `/usr/bin/sandbox-exec`, and unavailable backends fail closed.
+  > **Important:** Sandbox protects built-in tools and commands. Third-party extensions execute inside the My pi process and may not be fully isolated.
+- **HTTP Proxy**: server-side model/API requests honor `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`.
+
+## Architecture & Development
+
+My pi enforces a **strictly lower-triangular layered architecture** ([ADR-0010](./docs/adr/0010-decoupled-kernel-and-policy-layer.md)) verified automatically by `npm run arch:check`:
+
+- **Layer 0 (`lib/kernel/`, `lib/storage/`)**: single HMR-safe `MyPiKernel` container with typed `createStateSlot<T>` handles, `KernelEventBus`, `runPolicyTransition` coordinator, `JsonRepository<T>`, `TranscriptMetaCodec<T>`, and rebuildable SQLite WAL session index.
+- **Layer 1 (`lib/policy/`)**: pure, synchronous `computeEffectiveSessionPolicy()` combining workspace, trust, sandbox, approval, and tool selection.
+- **Layer 2–3 (`lib/runtime/`, `lib/rpc-manager.ts`, `lib/workflows/`)**: decoupled `SessionHostPool`, `ExtensionUiBridge`, `SessionExtensionPipeline`, declarative `AgentCommand` / `CommandDispatcher`, and inverted workflow hooks.
+- **Federation (`lib/federation/`)**: polymorphic `ExecutionHost` (`LocalExecutionHost` / `SshExecutionHost`) with fault-isolated scatter-gather and typed DTO translation.
+- **Client Core (`lib/client/`)**: headless pure-TypeScript `SessionRunFsm`, `SessionTransportEngine`, `notice-reducer`, and Zustand active-session store.
+
+Unified project commands (also wrapped in `Makefile`):
+
+```bash
+npm run setup          # sync dependencies, enable .githooks, verify Node
+npm run dev            # local dev server (127.0.0.1:30141; PORT=30142 for parallel worktrees)
+npm run check          # check:env + arch:check + format:check + lint + typecheck + unit tests
+npm run arch:check     # Axiomatic Design layer, cycle, and singleton fitness gate
+npm run format         # format changed files with Prettier
+npm run lint           # ESLint
+npm run typecheck      # TypeScript (tsc --noEmit)
+npm test               # unit tests
+npm run test:e2e       # Playwright browser regression suite
+```
+
+For branch isolation (one branch per worktree), use `npm run wt:new -- <branch>`, `npm run wt:list`, `npm run wt:rm -- <branch>`, and `npm run wt:doctor`. Do not run `npm run build` while `npm run dev` is active.
+
+Documentation index: [docs/README.md](./docs/README.md) (including [ADRs 0001–0010](./docs/adr/), [Internationalization](./docs/i18n.md), [Worktrees](./docs/worktrees.md), and [Release checklist](./docs/release.md)). Contributor/agent handbook: [AGENTS.md](./AGENTS.md).
 
 ## Repository Layout
 
@@ -196,17 +132,18 @@ Documentation index: [Knowledge Base](./docs/README.md) (including [ADRs](./docs
 app/             Next.js UI and API routes
 components/      React UI components
 hooks/           Client state and interaction hooks
-lib/             Session, agent, model, file, Git, and security logic
+lib/             Layered domain logic (kernel/, policy/, storage/, runtime/,
+                 workflows/, federation/, sandbox/, scheduler/, client/, ...)
 public/          Static assets and PWA files
-bin/             npm CLI entrypoint and launch option parsing
-scripts/         Developer setup, format, dev/build guards, and worktree CLI
+bin/             CLI entrypoint, Node version guard, and permission hardening
+scripts/         Setup, arch:check, format, dev/build guards, and worktree CLI
 .githooks/       Versioned Git hooks enabled by `npm run setup`
 e2e/             Playwright browser regression and smoke tests
-docs/            Knowledge base index, ADRs, and user/contributor guides
+docs/            Knowledge base index, ADRs, and operational guides
 ```
 
-See [AGENTS.md](./AGENTS.md) for architecture notes, development conventions, and key design traps.
+## Upstream Attribution & License
 
-## License
+My pi is forked from [agegr/pi-web](https://github.com/agegr/pi-web) and builds on the [pi coding agent](https://github.com/earendil-works/pi).
 
-[MIT](./LICENSE)
+Licensed under the [MIT License](./LICENSE).

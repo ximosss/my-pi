@@ -6,8 +6,9 @@ Central index of project documentation, architecture decisions, operations runbo
 
 | Document                              | Purpose                                                                                            |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| [README.md](../README.md)             | Project overview, quick start, configuration, and development commands                             |
-| [README.zh-CN.md](../README.zh-CN.md) | 简体中文说明与开发指南                                                                             |
+| [README.md](../README.md)             | Project overview, fork attribution, quick start, configuration, and dev commands                   |
+| [README.zh-CN.md](../README.zh-CN.md) | 简体中文说明、Fork 来源与开发指南                                                                  |
+| [SECURITY.md](../SECURITY.md)         | Security model, threat boundaries, and private vulnerability reporting                             |
 | [AGENTS.md](../AGENTS.md)             | Agent & contributor handbook: unified commands, worktree discipline, architecture, and key traps   |
 | [CONTEXT.md](../CONTEXT.md)           | Ubiquitous domain language (Host Runtime vs Project Command Environment vs Built-in Project Shell) |
 | [TODO.md](../TODO.md)                 | `my-pi` branch roadmap, completed milestones, and deferred enhancements                            |

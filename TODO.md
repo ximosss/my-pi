@@ -6,18 +6,18 @@
 
 ## 总览
 
-| 阶段 | 状态 | 说明 |
-| --- | --- | --- |
-| 第三方源码与依赖审计 | ✅ 完成 | 未发现后门、投毒、隐蔽遥测或凭据外传 |
-| 本地控制面安全加固 | ✅ 完成 | localhost、CSP、认证保护、私有文件权限及依赖修复 |
-| 高风险操作审批守卫 | ✅ 完成 | 主智能体和内置 subagent 均强制接入，危险操作 fail-closed |
-| Projects + Recents v1 | ✅ 完成 | Project 数据层、Session 归属、侧边栏、移动与安全 fork |
-| Project v1 试用与修整 | ✅ 完成 | 已完成日常试用反馈收敛、Sandbox/approval 整合与 composer 修整 |
-| Handoff / Side / Goal / Subagent 工作流 | ✅ 完成 | Handoff、Side、Goal 与用户启动 Subagent 已实现并纳入回归测试 |
-| SSH connections | ✅ 完成 | 远端 Projects / Sessions、Agent、资源操作与 subagent 控制已接入统一 AppShell |
-| 可选 Sandbox | ✅ 完成 | Linux Bubblewrap 与 macOS Seatbelt 均已实机验证 |
-| 定时任务 / Idea radar / 周报 | ✅ 完成 | 通用 Project 定时任务、每日/每周计划、多模型运行、历史与通知已实现 |
-| My pi 稳定版部署 | ✅ 完成 | macOS launchd 与 Linux systemd 部署均已验证；Linux 已完成预构建、健康检查和可回滚切换 |
+| 阶段                                    | 状态    | 说明                                                                                  |
+| --------------------------------------- | ------- | ------------------------------------------------------------------------------------- |
+| 第三方源码与依赖审计                    | ✅ 完成 | 未发现后门、投毒、隐蔽遥测或凭据外传                                                  |
+| 本地控制面安全加固                      | ✅ 完成 | localhost、CSP、认证保护、私有文件权限及依赖修复                                      |
+| 高风险操作审批守卫                      | ✅ 完成 | 主智能体和内置 subagent 均强制接入，危险操作 fail-closed                              |
+| Projects + Recents v1                   | ✅ 完成 | Project 数据层、Session 归属、侧边栏、移动与安全 fork                                 |
+| Project v1 试用与修整                   | ✅ 完成 | 已完成日常试用反馈收敛、Sandbox/approval 整合与 composer 修整                         |
+| Handoff / Side / Goal / Subagent 工作流 | ✅ 完成 | Handoff、Side、Goal 与用户启动 Subagent 已实现并纳入回归测试                          |
+| SSH connections                         | ✅ 完成 | 远端 Projects / Sessions、Agent、资源操作与 subagent 控制已接入统一 AppShell          |
+| 可选 Sandbox                            | ✅ 完成 | Linux Bubblewrap 与 macOS Seatbelt 均已实机验证                                       |
+| 定时任务 / Idea radar / 周报            | ✅ 完成 | 通用 Project 定时任务、每日/每周计划、多模型运行、历史与通知已实现                    |
+| My pi 稳定版部署                        | ✅ 完成 | macOS launchd 与 Linux systemd 部署均已验证；Linux 已完成预构建、健康检查和可回滚切换 |
 
 ## 1. 安全基线
 
@@ -188,7 +188,7 @@ b26bf3ad feat: fork chats into projects
 - [x] 在独立目录使用生产构建，通过 launchd 常驻并仅监听 `127.0.0.1:30141`。
 - [x] 安装 Safari Web App；关闭窗口后服务继续运行，登录后由 launchd 自动恢复。
 - [x] 默认端口实例已切换为 My pi 生产服务，并完成 HTTP、launchd 与构建产物检查。
-- [x] `ximo_home_1` 已部署同一版本的生产服务（systemd user service，仅监听 `127.0.0.1:30141`），并通过 SSH tunnel 验证 handshake、Projects/Sessions、Bubblewrap 与 Codex usage。
+- [x] 远端 Linux 主机已部署同一版本的生产服务（systemd user service，仅监听 `127.0.0.1:30141`），并通过 SSH tunnel 验证 handshake、Projects/Sessions、Bubblewrap 与 Codex usage。
 - [x] 为远端 systemd 服务配置权限为 `0600` 的专用 proxy environment file；当前为 shell 代理变量快照。
 - [x] 稳定版部署前再次执行依赖审计和完整回归（`npm audit` 0；1158 passed；TypeScript、ESLint、production E2E passed）。
 - [x] Linux 使用独立预构建 release、systemd 独立部署任务、健康检查及失败自动回滚，避免运行时覆盖 `.next`。
@@ -223,7 +223,7 @@ Git working tree：clean（写入本文件前）
 http://127.0.0.1:30141
 ```
 
-macOS 与 Linux `ximo_home_1` 正式实例均部署当前 `my-pi` 稳定版本。Linux 实例由 enabled/active 的 systemd user service 管理，仅监听 `127.0.0.1:30141`，并保留上一生产部署目录用于快速回滚；`Linger=no` 是已知运维选择。macOS 实例继续由 launchd + Safari Web App 管理，使用同一 `my-pi` 发布流程。
+macOS 与远端 Linux 正式实例均部署当前 `my-pi` 稳定版本。Linux 实例由 enabled/active 的 systemd user service 管理，仅监听 `127.0.0.1:30141`，并保留上一生产部署目录用于快速回滚；`Linger=no` 是已知运维选择。macOS 实例继续由 launchd + Safari Web App 管理，使用同一 `my-pi` 发布流程。
 
 ## 不变原则
 

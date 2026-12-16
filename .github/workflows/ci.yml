@@ -26,6 +26,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check:env -- --no-hooks
+      - run: npm run arch:check
       - name: Check formatting on changed files
         if: github.event_name == 'pull_request'
         run: npm run format:check -- --base "origin/${{ github.base_ref }}"

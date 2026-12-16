@@ -17,33 +17,27 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// Legacy globalThis singletons scheduled for future consolidation.
-// Ratchet rule: this list may only shrink, never grow.
-// Phase 3–4 eliminated 20 legacy singletons by consolidating state into MyPiKernel.
-const LEGACY_GLOBAL_SINGLETONS = new Map([
-  ["__myPiKernel", new Set(["lib/kernel/runtime.ts"])],
-  ["__piLoginCallbacks", new Set(["app/api/auth/login/[provider]/route.ts"])],
-  ["__piSchedulerService", new Set(["lib/scheduler/service.ts"])],
-  ["__piSessions", new Set(["lib/rpc-manager.ts"])],
-  ["__piStartLocks", new Set(["lib/rpc-manager.ts"])],
-  ["__piStartingSessionCwds", new Set(["lib/rpc-manager.ts"])],
-  ["__piSubagentActiveStatuses", new Set(["lib/subagents.ts"])],
-  ["__piSubagentQueue", new Set(["lib/subagent-runtime.ts"])],
-  ["__piSubagentRuns", new Set(["lib/subagent-runtime.ts"])],
-  ["__piWebTerminals", new Set(["lib/terminal-manager.ts"])],
-]);
+// Single kernel container rule: ONLY `__myPiKernel` in `lib/kernel/runtime.ts`
+// is allowed as a process-wide globalThis singleton. Zero legacy singletons remain.
+const LEGACY_GLOBAL_SINGLETONS = new Map([["__myPiKernel", new Set(["lib/kernel/runtime.ts"])]]);
 
-// Remaining legacy bidirectional subsystem pairs (ADR-0010 Phase 4 backlog).
-// Resolved in Phase 1–3 (permanently forbidden):
-//   DP1<->DP3, DP3<->DP7, DP3<->DP4, DP1<->DP5, DP1<->DP6.
-const ALLOWED_LEGACY_SUBSYSTEM_CYCLES = new Set([
-  "DP1<->DP2",
-  "DP2<->DP3",
-  "DP2<->DP5",
-  "DP2<->DP6",
-  "DP3<->DP6",
-  "DP4<->DP5",
-]);
+// Strictly lower-triangular subsystem ordering (Axiomatic Design Independence Axiom).
+// Every subsystem may ONLY depend on subsystems with a strictly lower rank.
+// Zero bidirectional or multi-hop cycles are permitted.
+const LOWER_TRIANGULAR_ORDER = [
+  "DP0",
+  "DP8",
+  "DP3",
+  "DP7",
+  "DP6",
+  "DP4",
+  "DP_POLICY",
+  "DP1",
+  "DP5",
+  "DP2",
+  "DP9",
+];
+const DP_RANK = new Map(LOWER_TRIANGULAR_ORDER.map((dp, idx) => [dp, idx]));
 
 function walkProdFiles(dir, out = []) {
   const full = path.join(ROOT, dir);
@@ -65,6 +59,7 @@ function walkProdFiles(dir, out = []) {
 function classifySubsystem(file) {
   if (file.startsWith("lib/kernel/")) return "DP0";
   if (file.startsWith("lib/storage/")) return "DP0";
+  if (file.startsWith("lib/pi-sdk/")) return "DP0";
   if (file.startsWith("lib/policy/")) return "DP_POLICY";
   if (
     file === "lib/rpc-manager.ts" ||
@@ -112,6 +107,8 @@ function classifySubsystem(file) {
       "lib/allowed-roots.ts",
       "lib/path-security.ts",
       "lib/codex-documents.ts",
+      "lib/session-file-references.ts",
+      "lib/session-file-references-core.ts",
     ].includes(file) ||
     file.startsWith("app/api/project-trust")
   ) {
@@ -230,11 +227,13 @@ for (const file of files) {
 }
 
 const adj = new Map();
+const valueAdj = new Map();
 const violations = [];
 
 for (const file of files) {
   const txt = fs.readFileSync(path.join(ROOT, file), "utf8");
   const targets = new Set();
+  const valueTargets = new Set();
 
   const aliasMatches = txt.matchAll(/(?:from|import\s*\(?)\s*['"](@\/[^'"]+)['"]/g);
   for (const m of aliasMatches) {
@@ -247,7 +246,19 @@ for (const file of files) {
     const resolved = modToFile.get(norm);
     if (resolved) targets.add(resolved);
   }
+  // Collect runtime (non-type-only) imports for transitive upward-edge detection.
+  for (const line of txt.split("\n")) {
+    if (/^\s*(?:import|export)\s+type\b/.test(line)) continue;
+    for (const m of line.matchAll(/(?:from|import\s*\(?)\s*['"](@\/[^'"]+|\.\.?\/[^'"]+)['"]/g)) {
+      const spec = m[1].startsWith("@/")
+        ? m[1]
+        : `@/${path.posix.normalize(path.posix.join(path.posix.dirname(file), m[1]))}`;
+      const resolved = modToFile.get(spec);
+      if (resolved) valueTargets.add(resolved);
+    }
+  }
   adj.set(file, targets);
+  valueAdj.set(file, valueTargets);
 
   // Rule 2: Layer-0 purity (lib/kernel/* may only import sibling files inside lib/kernel/*)
   if (file.startsWith("lib/kernel/")) {
@@ -255,6 +266,27 @@ for (const file of files) {
       if (!target.startsWith("lib/kernel/")) {
         violations.push(`[Layer-0 Purity] ${file} must not import ${target}`);
       }
+    }
+  }
+
+  // Rule 2b: Pi SDK ACL purity (lib/pi-sdk/* may only import sibling lib/pi-sdk/* internally)
+  if (file.startsWith("lib/pi-sdk/")) {
+    for (const target of targets) {
+      if (!target.startsWith("lib/pi-sdk/")) {
+        violations.push(`[Pi SDK ACL Purity] ${file} must not import internal module ${target}`);
+      }
+    }
+  }
+
+  // Rule 2c: Pi SDK encapsulation (only lib/pi-sdk/* may import @earendil-works/*)
+  if (!file.startsWith("lib/pi-sdk/")) {
+    const sdkImport = txt.match(
+      /(?:from|import\s*\(|require\s*\()\s*["'](@earendil-works\/[^"']+)["']/,
+    );
+    if (sdkImport) {
+      violations.push(
+        `[Pi SDK Boundary] ${file} must not import ${sdkImport[1]} directly (import from lib/pi-sdk/* instead)`,
+      );
     }
   }
 
@@ -299,6 +331,7 @@ for (const file of files) {
       "lib/terminal-manager.ts",
       "lib/file-index-cache.ts",
       "lib/allowed-roots.ts",
+      "lib/remote-projects.ts",
     ],
     "app/api/projects/route.ts": [
       "lib/allowed-roots.ts",
@@ -306,14 +339,28 @@ for (const file of files) {
       "lib/remote-projects.ts",
     ],
     "app/api/agent/[id]/route.ts": ["lib/terminal-manager.ts", "lib/file-index-cache.ts"],
-    "app/api/agent/new/route.ts": ["lib/connection-manager.ts", "lib/remote-resource.ts"],
-    "app/api/agent/running/route.ts": ["lib/connection-manager.ts", "lib/remote-resource.ts"],
-    "app/api/sessions/route.ts": ["lib/connection-manager.ts", "lib/remote-resource.ts"],
+    "app/api/agent/new/route.ts": [
+      "lib/connection-manager.ts",
+      "lib/remote-resource.ts",
+      "lib/remote-projects.ts",
+    ],
+    "app/api/agent/running/route.ts": [
+      "lib/connection-manager.ts",
+      "lib/remote-resource.ts",
+      "lib/remote-projects.ts",
+    ],
+    "app/api/sessions/route.ts": [
+      "lib/connection-manager.ts",
+      "lib/remote-resource.ts",
+      "lib/remote-projects.ts",
+    ],
     "app/api/models/route.ts": ["lib/connection-manager.ts", "lib/remote-projects.ts"],
     "app/api/subagents/route.ts": ["lib/rpc-manager.ts"],
     "app/api/subagents/[id]/route.ts": ["lib/rpc-manager.ts"],
     "app/api/terminal/route.ts": ["lib/rpc-manager.ts"],
     "app/api/projects/[id]/adopt-sessions/route.ts": ["lib/rpc-manager.ts"],
+    "app/api/connections/[id]/projects/route.ts": ["lib/connection-manager.ts"],
+    "app/api/connections/[id]/proxy/[...path]/route.ts": ["lib/connection-manager.ts"],
   };
   if (file === "lib/rpc-manager.ts" || file.startsWith("lib/runtime/")) {
     for (const target of targets) {
@@ -340,10 +387,13 @@ for (const file of files) {
     }
   }
 
-  // Rule 5: globalThis.__* singleton ratchet
+  // Rule 5: globalThis.__* singleton ratchet (including aliased globalThis type augmentations)
   const globalMatches = new Set([
     ...[...txt.matchAll(/globalThis\.(__[A-Za-z0-9_]+)/g)].map((m) => m[1]),
     ...[...txt.matchAll(/var\s+(__[A-Za-z0-9_]+)\s*:/g)].map((m) => m[1]),
+    ...[...txt.matchAll(/typeof\s+globalThis\s*&\s*\{[\s\S]*?(__[A-Za-z0-9_]+)\s*\??\s*:/g)].map(
+      (m) => m[1],
+    ),
   ]);
   for (const name of globalMatches) {
     const allowedFiles = LEGACY_GLOBAL_SINGLETONS.get(name);
@@ -352,6 +402,19 @@ for (const file of files) {
         `[Singleton Ratchet] Unauthorized globalThis.${name} in ${file} (register state in MyPiKernel instead)`,
       );
     }
+  }
+}
+
+// Rule 2c (frontend): components/ and hooks/ must also never import @earendil-works/* directly
+for (const uiFile of [...walkProdFiles("components"), ...walkProdFiles("hooks")]) {
+  const txt = fs.readFileSync(path.join(ROOT, uiFile), "utf8");
+  const sdkImport = txt.match(
+    /(?:from|import\s*\(|require\s*\()\s*["'](@earendil-works\/[^"']+)["']/,
+  );
+  if (sdkImport) {
+    violations.push(
+      `[Pi SDK Boundary] ${uiFile} must not import ${sdkImport[1]} directly (import types from @/lib/pi-sdk/types instead)`,
+    );
   }
 }
 
@@ -396,8 +459,9 @@ for (const file of files) {
   if (!indices.has(file)) strongConnect(file);
 }
 
-// Rule 6: Bidirectional subsystem cycle ratchet
+// Rule 6: Strict lower-triangular subsystem dependency enforcement (zero cycles of any length)
 const dpEdges = new Map();
+const dpEdgeSamples = new Map();
 for (const [srcFile, targets] of adj) {
   const srcDp = classifySubsystem(srcFile);
   if (!srcDp) continue;
@@ -406,24 +470,46 @@ for (const [srcFile, targets] of adj) {
     if (!dstDp || dstDp === srcDp) continue;
     const key = `${srcDp}->${dstDp}`;
     dpEdges.set(key, (dpEdges.get(key) ?? 0) + 1);
+    if (!dpEdgeSamples.has(key)) dpEdgeSamples.set(key, `${srcFile} -> ${dstFile}`);
   }
 }
 
-const dps = ["DP0", "DP_POLICY", "DP1", "DP2", "DP3", "DP4", "DP5", "DP6", "DP7", "DP8", "DP9"];
-const activeCycles = [];
-for (let i = 0; i < dps.length; i += 1) {
-  for (let j = i + 1; j < dps.length; j += 1) {
-    const a = dps[i];
-    const b = dps[j];
-    const ab = dpEdges.get(`${a}->${b}`) ?? 0;
-    const ba = dpEdges.get(`${b}->${a}`) ?? 0;
-    if (ab > 0 && ba > 0) {
-      const pair = `${a}<->${b}`;
-      activeCycles.push(`${pair} (${ab}<->${ba})`);
-      if (!ALLOWED_LEGACY_SUBSYSTEM_CYCLES.has(pair)) {
-        violations.push(
-          `[Subsystem Cycle Regression] New or re-introduced bidirectional coupling ${pair} (${ab} <-> ${ba})`,
-        );
+for (const [edgeKey, count] of dpEdges) {
+  const [srcDp, dstDp] = edgeKey.split("->");
+  const srcRank = DP_RANK.get(srcDp);
+  const dstRank = DP_RANK.get(dstDp);
+  if (srcRank !== undefined && dstRank !== undefined && dstRank >= srcRank) {
+    violations.push(
+      `[Lower-Triangular Violation] Upward subsystem dependency ${srcDp}(rank ${srcRank}) -> ${dstDp}(rank ${dstRank}) (${count} edge${count === 1 ? "" : "s"}, e.g. ${dpEdgeSamples.get(edgeKey)})`,
+    );
+  }
+}
+
+// Rule 6b: Transitive runtime upward-edge check through unclassified helper modules.
+// Prevents a helper module omitted from classifySubsystem() from smuggling an
+// upward runtime dependency between classified subsystems.
+const COMPOSITION_ROOTS = new Set(["lib/bootstrap.ts"]);
+for (const srcFile of files) {
+  const srcDp = classifySubsystem(srcFile);
+  if (!srcDp) continue;
+  const srcRank = DP_RANK.get(srcDp);
+  const visited = new Set([srcFile]);
+  const queue = [[srcFile, [srcFile]]];
+  while (queue.length > 0) {
+    const [cur, chain] = queue.shift();
+    for (const next of valueAdj.get(cur) ?? []) {
+      if (visited.has(next) || COMPOSITION_ROOTS.has(next)) continue;
+      visited.add(next);
+      const nextDp = classifySubsystem(next);
+      if (nextDp) {
+        const dstRank = DP_RANK.get(nextDp);
+        if (chain.length > 1 && dstRank > srcRank) {
+          violations.push(
+            `[Transitive Lower-Triangular Violation] ${srcDp}(rank ${srcRank}) -> ${nextDp}(rank ${dstRank}) via unclassified module: ${[...chain, next].join(" -> ")}`,
+          );
+        }
+      } else {
+        queue.push([next, [...chain, next]]);
       }
     }
   }
@@ -440,5 +526,5 @@ if (violations.length > 0) {
 }
 
 console.log(
-  `[arch:check] OK (${files.length} files, 0 file cycles, ${activeCycles.length} remaining legacy subsystem cycles: ${activeCycles.join(", ")})`,
+  `[arch:check] OK (${files.length} files, 0 file cycles, 0 subsystem cycles, strictly lower-triangular across ${LOWER_TRIANGULAR_ORDER.length} subsystems)`,
 );
