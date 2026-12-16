@@ -1,4 +1,4 @@
-# My pi (fork of Pi Web) - Development Notes
+# My pi - Development Notes
 
 ## Quick Start & Unified Commands
 
@@ -71,7 +71,7 @@ Browser                Next.js Server              AgentSession (in-process)
 
 ## Repository Map & Knowledge Base
 
-See [docs/README.md](./docs/README.md) for the complete index of ADRs (`docs/adr/0001`–`0010`), feature guides, and E2E scripts, [SECURITY.md](./SECURITY.md) for security boundaries, and [CONTEXT.md](./CONTEXT.md) for core domain terminology.
+See [docs/README.md](./docs/README.md) for the complete index of ADRs (`docs/adr/0004`–`0010`), feature guides, and E2E scripts, [SECURITY.md](./SECURITY.md) for security boundaries, and [CONTEXT.md](./CONTEXT.md) for core domain terminology.
 
 ```text
 app/api/        Next.js route handlers (sessions, agent/SSE, auth, models, plugins, skills,
@@ -190,7 +190,6 @@ Newer pi emits `compaction_start` / `compaction_end`; older versions emitted `au
 - The inline built-in extension factory is always present so reloading an existing wrapper can apply setting changes, but it registers no tools while disabled. After changing the switch, the user must explicitly reload the current session.
 - When enabled, only a recognized legacy `pi-subagents` extension that registers any reserved tool (`Agent`, `get_subagent_result`, or `steer_subagent`) is removed. Unrelated extensions remain loaded, and resolved conflict diagnostics are discarded.
 - Runtime `Agent` dispatch checks the setting again so a stale tool call cannot start a subagent after the feature is switched off.
-- See `docs/adr/0003-built-in-subagent-toggle.md` for the precedence and persistence rationale.
 - Agent profile files (`~/.pi/agent/agents/*.md`, project `.pi/agents/*.md`) are shared with other runtimes, so a save round-trips the frontmatter keys this app does not own (`name`, `allowed_subagents`, `exclude_extensions`, `disallowed_tools`, …) and carries foreign `ext:` tool selectors through. Managed keys are exactly `description`, `display_name`, `tools`, `load_skills`, `load_extensions`, `enabled`, `inherit_context`, `run_in_background`, `model`, `thinking`, `max_turns`.
 - The `skills` / `extensions` spellings pi-subagents reads are seeded on first save and kept in step while they are booleans; a hand-authored whitelist such as `extensions: pi-advisor-flow` is never rewritten, and the two flags fall back to those aliases when `load_skills` / `load_extensions` are absent.
 

@@ -1,6 +1,6 @@
 # Skill enablement scopes
 
-Pi Web separates a skill's **installation source**, **enablement policy**, and
+My pi separates a skill's **installation source**, **enablement policy**, and
 **model auto-discovery** metadata.
 
 ## Settings
@@ -36,7 +36,7 @@ written user-side file:
 No policy entry means globally enabled, with no project override. Restoring
 inheritance removes the override. Project paths are canonicalized, including
 realpath and Windows case normalization. Project identity comes from
-`resolveProject()`, matching Pi Web's project grouping: linked worktree roots
+`resolveProject()`, matching My pi's project grouping: linked worktree roots
 share the main project's identity; separately grouped subdirectories retain
 their own identity.
 

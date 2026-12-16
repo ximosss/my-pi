@@ -11,6 +11,19 @@
     "url": "https://github.com/ximosss/my-pi/issues"
   },
   "license": "MIT",
+  "author": {
+    "name": "ximosss",
+    "url": "https://github.com/ximosss"
+  },
+  "contributors": [
+    {
+      "name": "ximosss",
+      "url": "https://github.com/ximosss"
+    },
+    {
+      "name": "Antigravity"
+    }
+  ],
   "engines": {
     "node": ">=22.19.0"
   },

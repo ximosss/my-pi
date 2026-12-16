@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-Pi Web already has a built-in subagent runtime, persistent child sessions, profile discovery, queueing, and steer/abort APIs. The `Agent` tool exposes those capabilities to the model, but users need an explicit `/subagent` workflow and a central place to inspect and control runs.
+My pi already has a built-in subagent runtime, persistent child sessions, profile discovery, queueing, and steer/abort APIs. The `Agent` tool exposes those capabilities to the model, but users need an explicit `/subagent` workflow and a central place to inspect and control runs.
 
 A second execution system would diverge from the `Agent` tool in profile precedence, isolation, approvals, persistence, and concurrency behavior. Side conversations and subagent sessions also intentionally exclude all subagent control tools.
 

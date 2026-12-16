@@ -2,7 +2,7 @@
 
 ## Context
 
-Pi has no built-in MCP client and instead connects to external resources and services through plugins (extensions). Previously, Pi Web managed tools through two separate mechanisms:
+Pi has no built-in MCP client and instead connects to external resources and services through plugins (extensions). Previously, My pi managed tools through two separate mechanisms:
 
 1. A hardcoded first-party preset list (`none` / `read-only` / `default` / `full`) stored in `pi-web:tool-selection` that rejected extension tool names.
 2. `withExtensionTools()` in `lib/rpc-manager.ts`, which unconditionally injected every plugin-registered tool's description, JSON schema, prompt snippet, and prompt guidelines into every non-empty session.

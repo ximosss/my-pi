@@ -1,9 +1,9 @@
 # Project and chat sandbox boundaries
 
-Pi Web provides an optional, fail-closed sandbox for built-in commands and file
+My pi provides an optional, fail-closed sandbox for built-in commands and file
 operations. It is intended to reduce accidental access outside the active
 project and accidental network access. It is not a security boundary around the
-Pi Web Node.js process or third-party extensions.
+My pi Node.js process or third-party extensions.
 
 ## Scope and threat model
 
@@ -12,9 +12,9 @@ and worktree subprocesses, and shell commands started by built-in subagents. The
 same policy also gates built-in `read`, `write`, and `edit` operations, Explorer
 file operations and uploads, Git/worktree paths, and subagent input files.
 
-Third-party extensions execute in the Pi Web process and can create their own
+Third-party extensions execute in the My pi process and can create their own
 subprocesses or access Node.js APIs. They are outside this boundary. The sandbox
-also does not defend against a compromised Pi Web process, malicious kernels, or
+also does not defend against a compromised My pi process, malicious kernels, or
 resource-exhaustion attacks.
 
 ## Modes
@@ -81,7 +81,7 @@ Side conversations inherit the source Chat policy.
 
 ## Path and approval semantics
 
-Sandbox path checks add a read/write permission layer to Pi Web's existing file
+Sandbox path checks add a read/write permission layer to My pi's existing file
 allow-list. They reuse the shared canonical containment implementation, including
 symlink resolution for existing paths and nearest-existing-parent resolution for
 new write targets. Sandbox code must not maintain a second, subtly different
@@ -111,4 +111,4 @@ continues to apply. Built-in file tools remain subject to path checks before the
 run.
 
 > Sandbox protects built-in tools and commands. Third-party extensions execute
-> in the Pi Web process and may not be fully isolated.
+> in the My pi process and may not be fully isolated.
