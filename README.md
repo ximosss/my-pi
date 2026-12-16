@@ -40,15 +40,15 @@
 - **First-class context control.** Ephemeral side conversations (`/side`), background handoffs (`/handoff`), persistent goals (`/goal`), profile-scoped sub-agents (`/subagent`), and unified Global / Project / Session tool & skill controls.
 - **Layered local workbench.** Strict 11-layer lower-triangular architecture (`npm run arch:check`), single HMR-safe kernel, scheduled project tasks, allow-listed files/diffs/terminals, and strict-tunnel SSH multi-host federation.
 
-## Quick start
-
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/preview-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="./assets/preview-light.png" />
-    <img src="./assets/preview-light.png" width="100%" alt="my-pi workbench preview" />
-  </picture>
+  <img src="./assets/screenshot-side-conversation.png" width="100%" alt="my-pi Projects sidebar and side conversation" />
 </p>
+<p align="center">
+  <img src="./assets/screenshot-slash-commands.png" width="49%" alt="my-pi slash commands and skills palette" />
+  <img src="./assets/screenshot-settings.png" width="49%" alt="my-pi settings and workspace controls" />
+</p>
+
+## Quick start
 
 Requires **Node.js `>= 22.19.0`** (see [.node-version](./.node-version)) and a local `~/.pi/agent` configuration:
 

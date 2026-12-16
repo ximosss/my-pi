@@ -40,15 +40,15 @@
 - **一等公民的 Context 控制。** 旁路对话（`/side`）、后台交接（`/handoff`）、持久化目标（`/goal`）、独立 Sub-agent（`/subagent`）以及 Global / Project / Session 三级工具与 Skills 开关。
 - **清晰分层的本地工作台。** 严格 11 层下三角架构门禁（`npm run arch:check`）、单一内核容器、项目级定时任务、文件/Diff/终端工作台以及严格 OpenSSH 隧道多主机联邦。
 
-## 快速开始
-
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/preview-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="./assets/preview-light.png" />
-    <img src="./assets/preview-light.png" width="100%" alt="my-pi 工作台界面预览" />
-  </picture>
+  <img src="./assets/screenshot-side-conversation.png" width="100%" alt="my-pi Projects 侧边栏与旁路对话" />
 </p>
+<p align="center">
+  <img src="./assets/screenshot-slash-commands.png" width="49%" alt="my-pi 斜杠命令与 Skills 面板" />
+  <img src="./assets/screenshot-settings.png" width="49%" alt="my-pi 设置与工作区控制面板" />
+</p>
+
+## 快速开始
 
 需要 **Node.js `>= 22.19.0`**（见 [.node-version](./.node-version)）与本机 `~/.pi/agent` 配置：
 
