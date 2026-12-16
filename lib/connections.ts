@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { writePrivateFileAtomicSync } from "./atomic-file";
+import { existsSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
+import { getAgentDir } from "./pi-sdk/env";
+import { JsonRepository } from "./storage";
 
 export interface SshConnection {
   id: string;
@@ -35,13 +35,15 @@ function text(value: unknown, label: string, max: number): string {
   if (typeof value !== "string") throw new Error(`${label} must be a string`);
   const result = value.trim();
   if (!result) throw new Error(`${label} cannot be empty`);
-  if (result.length > max || /\p{Cc}/u.test(result)) throw new Error(`Invalid ${label.toLowerCase()}`);
+  if (result.length > max || /\p{Cc}/u.test(result))
+    throw new Error(`Invalid ${label.toLowerCase()}`);
   return result;
 }
 
 function host(value: unknown): string {
   const result = text(value, "SSH host", 253);
-  if (!HOST_PATTERN.test(result) || result.startsWith("-")) throw new Error("Invalid SSH host or config alias");
+  if (!HOST_PATTERN.test(result) || result.startsWith("-"))
+    throw new Error("Invalid SSH host or config alias");
   return result;
 }
 
@@ -62,17 +64,24 @@ function port(value: unknown, label: string, fallback: number): number {
 
 function identityFile(value: unknown): string | undefined {
   if (value === undefined || value === null || value === "") return undefined;
-  if (typeof value !== "string" || !isAbsolute(value)) throw new Error("Identity file must be an absolute path");
+  if (typeof value !== "string" || !isAbsolute(value))
+    throw new Error("Identity file must be an absolute path");
   const path = resolve(value);
   if (!existsSync(path)) throw new Error("Identity file does not exist");
   return path;
 }
 
 function parseConnection(value: unknown): SshConnection {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid SSH connection entry");
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid SSH connection entry");
   const raw = value as Record<string, unknown>;
-  if (typeof raw.id !== "string" || !ID_PATTERN.test(raw.id)) throw new Error("Invalid SSH connection id");
-  if (typeof raw.enabled !== "boolean" || typeof raw.createdAt !== "string" || typeof raw.updatedAt !== "string") {
+  if (typeof raw.id !== "string" || !ID_PATTERN.test(raw.id))
+    throw new Error("Invalid SSH connection id");
+  if (
+    typeof raw.enabled !== "boolean" ||
+    typeof raw.createdAt !== "string" ||
+    typeof raw.updatedAt !== "string"
+  ) {
     throw new Error("Invalid SSH connection metadata");
   }
   if (Number.isNaN(Date.parse(raw.createdAt)) || Number.isNaN(Date.parse(raw.updatedAt))) {
@@ -94,31 +103,47 @@ function parseConnection(value: unknown): SshConnection {
   };
 }
 
+const connectionRegistryRepo = new JsonRepository<ConnectionRegistry>({
+  filePath: () => getConnectionsPath(),
+  defaultValue: () => ({ version: 1, connections: [] }),
+  failClosed: true,
+  dirMode: 0o700,
+  parse(parsed) {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      throw new Error("Invalid connection registry");
+    const raw = parsed as Record<string, unknown>;
+    if (raw.version !== 1 || !Array.isArray(raw.connections))
+      throw new Error("Unsupported connection registry format");
+    const connections = raw.connections.map(parseConnection);
+    if (new Set(connections.map((item) => item.id)).size !== connections.length)
+      throw new Error("Duplicate SSH connection id");
+    return { version: 1, connections };
+  },
+});
+
 export function readConnectionRegistry(registryPath = getConnectionsPath()): ConnectionRegistry {
-  if (!existsSync(registryPath)) return { version: 1, connections: [] };
-  const parsed: unknown = JSON.parse(readFileSync(registryPath, "utf8"));
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid connection registry");
-  const raw = parsed as Record<string, unknown>;
-  if (raw.version !== 1 || !Array.isArray(raw.connections)) throw new Error("Unsupported connection registry format");
-  const connections = raw.connections.map(parseConnection);
-  if (new Set(connections.map((item) => item.id)).size !== connections.length) throw new Error("Duplicate SSH connection id");
-  return { version: 1, connections };
+  return connectionRegistryRepo.read(registryPath);
 }
 
 function writeRegistry(registry: ConnectionRegistry, registryPath: string): void {
-  mkdirSync(dirname(registryPath), { recursive: true, mode: 0o700 });
-  writePrivateFileAtomicSync(registryPath, `${JSON.stringify(registry, null, 2)}\n`);
+  connectionRegistryRepo.write(registry, registryPath);
 }
 
 export function listConnections(registryPath = getConnectionsPath()): SshConnection[] {
   return readConnectionRegistry(registryPath).connections;
 }
 
-export function getConnection(id: string, registryPath = getConnectionsPath()): SshConnection | undefined {
+export function getConnection(
+  id: string,
+  registryPath = getConnectionsPath(),
+): SshConnection | undefined {
   return listConnections(registryPath).find((item) => item.id === id);
 }
 
-export function createConnection(input: Record<string, unknown>, registryPath = getConnectionsPath()): SshConnection {
+export function createConnection(
+  input: Record<string, unknown>,
+  registryPath = getConnectionsPath(),
+): SshConnection {
   const registry = readConnectionRegistry(registryPath);
   const now = new Date().toISOString();
   const connection = parseConnection({
@@ -138,18 +163,31 @@ export function createConnection(input: Record<string, unknown>, registryPath = 
   return connection;
 }
 
-export function updateConnection(id: string, input: Record<string, unknown>, registryPath = getConnectionsPath()): SshConnection | null {
+export function updateConnection(
+  id: string,
+  input: Record<string, unknown>,
+  registryPath = getConnectionsPath(),
+): SshConnection | null {
   const registry = readConnectionRegistry(registryPath);
   const index = registry.connections.findIndex((item) => item.id === id);
   if (index < 0) return null;
   const current = registry.connections[index];
-  const updated = parseConnection({ ...current, ...input, id, createdAt: current.createdAt, updatedAt: new Date().toISOString() });
+  const updated = parseConnection({
+    ...current,
+    ...input,
+    id,
+    createdAt: current.createdAt,
+    updatedAt: new Date().toISOString(),
+  });
   registry.connections[index] = updated;
   writeRegistry(registry, registryPath);
   return updated;
 }
 
-export function deleteConnection(id: string, registryPath = getConnectionsPath()): SshConnection | null {
+export function deleteConnection(
+  id: string,
+  registryPath = getConnectionsPath(),
+): SshConnection | null {
   const registry = readConnectionRegistry(registryPath);
   const found = registry.connections.find((item) => item.id === id);
   if (!found) return null;

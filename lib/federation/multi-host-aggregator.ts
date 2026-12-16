@@ -1,11 +1,22 @@
 import {
   getSshConnectionStatus,
+  isSshConnectionAutoConnectAllowed,
   publicConnectionStatus,
   type PublicConnectionStatus,
 } from "../connection-manager";
-import { getRemoteProject, listRemoteProjects, type RemoteProjectLink } from "../remote-projects";
+import { getConnection } from "../connections";
+import {
+  getRemoteProject,
+  listRemoteProjects,
+  unlinkRemoteProject,
+  updateRemoteProject,
+  type RemoteProjectLink,
+} from "../remote-projects";
 import {
   SshExecutionHost,
+  type ExecutionHost,
+  type HostRunningSnapshot,
+  type HostSessionListingResult,
   type RemoteExecutionHost,
   type RemoteFetcher,
   type RemoteRunningSnapshot,
@@ -22,14 +33,58 @@ export interface RemoteProjectView extends RemoteProjectLink {
 export interface MultiHostAggregatorDependencies {
   readonly listLinks?: () => RemoteProjectLink[];
   readonly getLink?: (projectId: string) => RemoteProjectLink | undefined;
-  readonly createHost?: (connectionId: string) => RemoteExecutionHost;
+  readonly hasConnection?: (connectionId: string) => boolean;
+  readonly createHost?: (
+    connectionId: string,
+    linkedProjects?: readonly RemoteProjectLink[],
+  ) => RemoteExecutionHost;
   readonly getConnectionStatus?: (connectionId: string) => PublicConnectionStatus;
+  readonly shouldAutoConnect?: (connectionId: string) => boolean;
 }
 
 function defaultHostFactory(
   fetcher?: RemoteFetcher,
-): (connectionId: string) => RemoteExecutionHost {
-  return (connectionId) => new SshExecutionHost(connectionId, fetcher);
+): (connectionId: string, linkedProjects?: readonly RemoteProjectLink[]) => RemoteExecutionHost {
+  return (connectionId, linkedProjects = []) =>
+    new SshExecutionHost(connectionId, fetcher, linkedProjects);
+}
+
+export function getRemoteHostForConnection(
+  connectionId: string,
+  deps: MultiHostAggregatorDependencies = {},
+): RemoteExecutionHost | null {
+  const exists = deps.hasConnection
+    ? deps.hasConnection(connectionId)
+    : Boolean(getConnection(connectionId));
+  if (!exists) return null;
+  const createHost = deps.createHost ?? defaultHostFactory();
+  return createHost(connectionId);
+}
+
+export function listRemoteProjectLinksForConnection(
+  connectionId: string,
+  deps: MultiHostAggregatorDependencies = {},
+): RemoteProjectLink[] {
+  const links = (deps.listLinks ?? listRemoteProjects)();
+  return links.filter((link) => link.connectionId === connectionId);
+}
+
+export function listLinkedRemoteHosts(
+  deps: MultiHostAggregatorDependencies = {},
+): RemoteExecutionHost[] {
+  const links = (deps.listLinks ?? listRemoteProjects)();
+  if (links.length === 0) return [];
+  const createHost = deps.createHost ?? defaultHostFactory();
+  const shouldAutoConnect =
+    deps.shouldAutoConnect ??
+    (deps.createHost || deps.listLinks ? () => true : isSshConnectionAutoConnectAllowed);
+  const linksByConnection = Map.groupBy(links, (link) => link.connectionId);
+  const hosts: RemoteExecutionHost[] = [];
+  for (const [connectionId, connectionLinks] of linksByConnection) {
+    if (!shouldAutoConnect(connectionId)) continue;
+    hosts.push(createHost(connectionId, connectionLinks));
+  }
+  return hosts;
 }
 
 export function getRemoteHostForProject(
@@ -50,13 +105,88 @@ export function listAllRemoteProjectViews(
     deps.getConnectionStatus ??
     ((connectionId: string) => publicConnectionStatus(getSshConnectionStatus(connectionId)));
 
-  return links.map((project) => ({
+  return links.map((project) => toRemoteProjectView(project, getStatus));
+}
+
+function toRemoteProjectView(
+  project: RemoteProjectLink,
+  getStatus: (connectionId: string) => PublicConnectionStatus,
+): RemoteProjectView {
+  return {
     ...project,
     additionalRoots: [],
     sandbox: { mode: "off" as const, network: false as const },
     remote: true as const,
     connectionStatus: getStatus(project.connectionId),
-  }));
+  };
+}
+
+export function updateRemoteProjectView(
+  id: string,
+  changes: { name?: unknown; pinned?: unknown },
+  deps: MultiHostAggregatorDependencies = {},
+): RemoteProjectView | null {
+  const updated = updateRemoteProject(id, changes);
+  if (!updated) return null;
+  const getStatus =
+    deps.getConnectionStatus ??
+    ((connectionId: string) => publicConnectionStatus(getSshConnectionStatus(connectionId)));
+  return toRemoteProjectView(updated, getStatus);
+}
+
+export function unlinkRemoteProjectLink(id: string): RemoteProjectLink | null {
+  return unlinkRemoteProject(id);
+}
+
+/**
+ * Unified scatter-gather across heterogeneous ExecutionHost instances
+ * (`LocalExecutionHost` + `SshExecutionHost[]`). Local host errors propagate;
+ * remote host errors are fault-isolated so unreachable tunnels never break local data.
+ */
+export async function aggregateHostSessions(
+  hosts: readonly ExecutionHost[],
+  options: { force?: boolean } = {},
+): Promise<HostSessionListingResult> {
+  const settled = await Promise.allSettled(
+    hosts.map(async (host) => ({ host, result: await host.listSessions(options) })),
+  );
+  const fulfilled: HostSessionListingResult[] = [];
+  for (let i = 0; i < settled.length; i += 1) {
+    const entry = settled[i];
+    if (entry.status === "fulfilled") {
+      fulfilled.push(entry.value.result);
+    } else if (hosts[i]?.kind === "local") {
+      throw entry.reason;
+    }
+  }
+  return {
+    sessions: fulfilled.flatMap((item) => item.sessions),
+    runningSessionIds: fulfilled.flatMap((item) => item.runningSessionIds),
+    completionNotificationSuppressedSessionIds: fulfilled.flatMap(
+      (item) => item.completionNotificationSuppressedSessionIds,
+    ),
+  };
+}
+
+export async function aggregateHostRunningSnapshots(
+  hosts: readonly ExecutionHost[],
+): Promise<HostRunningSnapshot> {
+  const settled = await Promise.allSettled(hosts.map((host) => host.getRunningSnapshot()));
+  const fulfilled: HostRunningSnapshot[] = [];
+  for (let i = 0; i < settled.length; i += 1) {
+    const entry = settled[i];
+    if (entry.status === "fulfilled") {
+      fulfilled.push(entry.value);
+    } else if (hosts[i]?.kind === "local") {
+      throw entry.reason;
+    }
+  }
+  return {
+    runningSessionIds: fulfilled.flatMap((item) => item.runningSessionIds),
+    completionNotificationSuppressedSessionIds: fulfilled.flatMap(
+      (item) => item.completionNotificationSuppressedSessionIds,
+    ),
+  };
 }
 
 /**
@@ -76,23 +206,21 @@ export async function collectRemoteSessions(
       completionNotificationSuppressedSessionIds: [],
     };
   }
-  const createHost = deps.createHost ?? defaultHostFactory();
+  if (!deps.createHost) {
+    return aggregateHostSessions(listLinkedRemoteHosts(deps), options);
+  }
   const linksByConnection = Map.groupBy(links, (link) => link.connectionId);
-  const settled = await Promise.allSettled(
-    [...linksByConnection].map(([connectionId, connectionLinks]) =>
-      createHost(connectionId).listLinkedSessions(connectionLinks, options),
-    ),
-  );
-  const fulfilled = settled.flatMap((result) =>
-    result.status === "fulfilled" ? [result.value] : [],
-  );
-  return {
-    sessions: fulfilled.flatMap((item) => item.sessions),
-    runningSessionIds: fulfilled.flatMap((item) => item.runningSessionIds),
-    completionNotificationSuppressedSessionIds: fulfilled.flatMap(
-      (item) => item.completionNotificationSuppressedSessionIds,
-    ),
-  };
+  const hosts: ExecutionHost[] = [...linksByConnection].map(([connectionId, connectionLinks]) => {
+    const host = deps.createHost!(connectionId, connectionLinks);
+    return {
+      hostId: host.hostId,
+      kind: host.kind,
+      capabilities: host.capabilities,
+      listSessions: (opts) => host.listLinkedSessions(connectionLinks, opts),
+      getRunningSnapshot: () => host.getRunningSnapshot(),
+    };
+  });
+  return aggregateHostSessions(hosts, options);
 }
 
 /**
@@ -101,22 +229,9 @@ export async function collectRemoteSessions(
 export async function collectRemoteRunningSnapshots(
   deps: MultiHostAggregatorDependencies = {},
 ): Promise<RemoteRunningSnapshot> {
-  const links = (deps.listLinks ?? listRemoteProjects)();
-  const connectionIds = [...new Set(links.map((project) => project.connectionId))];
-  if (connectionIds.length === 0) {
+  const hosts = listLinkedRemoteHosts(deps);
+  if (hosts.length === 0) {
     return { runningSessionIds: [], completionNotificationSuppressedSessionIds: [] };
   }
-  const createHost = deps.createHost ?? defaultHostFactory();
-  const settled = await Promise.allSettled(
-    connectionIds.map((connectionId) => createHost(connectionId).getRunningSnapshot()),
-  );
-  const fulfilled = settled.flatMap((result) =>
-    result.status === "fulfilled" ? [result.value] : [],
-  );
-  return {
-    runningSessionIds: fulfilled.flatMap((item) => item.runningSessionIds),
-    completionNotificationSuppressedSessionIds: fulfilled.flatMap(
-      (item) => item.completionNotificationSuppressedSessionIds,
-    ),
-  };
+  return aggregateHostRunningSnapshots(hosts);
 }

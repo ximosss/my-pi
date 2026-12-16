@@ -48,6 +48,17 @@ function registry(): Map<string, ManagedConnection> {
   return getKernel().getState<Map<string, ManagedConnection>>(
     SSH_CONNECTIONS_STATE_KEY,
     () => new Map(),
+    (map) => {
+      for (const managed of map.values()) {
+        managed.intentionalStop = true;
+        try {
+          managed.process?.kill("SIGTERM");
+        } catch {
+          // Best-effort process cleanup on kernel disposal.
+        }
+      }
+      map.clear();
+    },
   );
 }
 
@@ -289,8 +300,19 @@ export function listSshConnectionStatuses(): Record<string, PublicConnectionStat
   );
 }
 
+export function isSshConnectionAutoConnectAllowed(id: string): boolean {
+  const connection = getConnection(id);
+  if (!connection?.enabled) return false;
+  const managed = registry().get(id);
+  if (managed?.intentionalStop) return false;
+  return true;
+}
+
 export async function remoteFetch(id: string, path: string, init?: RequestInit): Promise<Response> {
   if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Invalid remote API path");
+  const connection = getConnection(id);
+  if (!connection) throw new Error("Connection not found");
+  if (!connection.enabled) throw new Error("SSH connection is disabled");
   const status = await connectSshConnection(id);
   if (!status.localUrl) throw new Error("SSH connection is not available");
   return fetch(`${status.localUrl}${path}`, { ...init, cache: "no-store" });

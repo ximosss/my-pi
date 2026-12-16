@@ -8,8 +8,11 @@ const calls = [];
 // Exercise the real handler with only its local/remote exporters substituted.
 const key = Symbol.for("pi-web.history-route-test");
 globalThis[key] = calls;
-after(() => { delete globalThis[key]; });
-const mockModule = (kind) => `data:text/javascript,${encodeURIComponent(`
+after(() => {
+  delete globalThis[key];
+});
+const mockModule = (kind) =>
+  `data:text/javascript,${encodeURIComponent(`
   export async function GET(request, context) {
     const params = await context.params;
     globalThis[Symbol.for("pi-web.history-route-test")].push({ kind: ${JSON.stringify(kind)}, url: request.url, params });
@@ -19,21 +22,33 @@ const mockModule = (kind) => `data:text/javascript,${encodeURIComponent(`
     });
   }
 `)}`;
-const javascript = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-}).outputText
-  .replace('"@/app/api/sessions/[id]/export/route"', JSON.stringify(mockModule("local")))
-  .replace('"@/app/api/connections/[id]/proxy/[...path]/route"', JSON.stringify(mockModule("remote")));
+const sessionIdUrl = new URL("../../../lib/federation/session-id.ts", import.meta.url).href;
+const javascript = ts
+  .transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
+  })
+  .outputText.replace('"@/app/api/sessions/[id]/export/route"', JSON.stringify(mockModule("local")))
+  .replace(
+    '"@/app/api/connections/[id]/proxy/[...path]/route"',
+    JSON.stringify(mockModule("remote")),
+  )
+  .replace('"@/lib/federation/session-id"', JSON.stringify(sessionIdUrl));
 const { GET } = await import(`data:text/javascript,${encodeURIComponent(javascript)}`);
-const request = (id) => GET(new Request(`http://localhost/history/${encodeURIComponent(id)}?ignored=1`, {
-  headers: { Origin: "null", "Sec-Fetch-Site": "cross-site" },
-}), { params: Promise.resolve({ id }) });
+const request = (id) =>
+  GET(
+    new Request(`http://localhost/history/${encodeURIComponent(id)}?ignored=1`, {
+      headers: { Origin: "null", "Sec-Fetch-Site": "cross-site" },
+    }),
+    { params: Promise.resolve({ id }) },
+  );
 
 test("serves local history inline through the existing exporter with document security headers", async () => {
   const response = await request("session-id");
   assert.equal(response.status, 200);
   assert.deepEqual(calls.at(-1), {
-    kind: "local", url: "http://localhost/history/session-id?inline=1", params: { id: "session-id" },
+    kind: "local",
+    url: "http://localhost/history/session-id?inline=1",
+    params: { id: "session-id" },
   });
   assert.match(response.headers.get("content-type"), /text\/html/);
   assert.match(response.headers.get("content-disposition"), /^inline/);
@@ -63,8 +78,13 @@ test("preserves exporter errors instead of displaying them as successful HTML", 
 });
 
 test("Full history navigates to the protected document, not the API", async () => {
-  const appShell = await readFile(new URL("../../../components/AppShell.tsx", import.meta.url), "utf8");
-  const handler = appShell.match(/const handleViewFullHistory = useCallback\([\s\S]*?\}, \[selectedSession\]\);/)?.[0];
+  const appShell = await readFile(
+    new URL("../../../components/AppShell.tsx", import.meta.url),
+    "utf8",
+  );
+  const handler = appShell.match(
+    /const handleViewFullHistory = useCallback\([\s\S]*?\}, \[selectedSession\]\);/,
+  )?.[0];
   assert.ok(handler);
   assert.match(handler, /`\/history\/\$\{encodeURIComponent\(selectedSession.id\)\}`/);
   assert.match(handler, /noopener,noreferrer/);

@@ -1,18 +1,48 @@
 export {
+  qualifyCreateSessionPayload,
+  qualifyRunningSnapshotPayload,
+  qualifySessionDetailPayload,
+  qualifySessionInfo,
+  qualifySessionListPayload,
+  type RawRemoteRunningPayload,
+  type RawRemoteSessionsPayload,
+} from "./dto";
+export {
   isPathWithinRemoteProject,
+  LOCAL_HOST_CAPABILITIES,
+  LocalExecutionHost,
   SSH_HOST_CAPABILITIES,
   SshExecutionHost,
+  type ExecutionHost,
   type HostCapabilities,
+  type HostRunningSnapshot,
+  type HostSessionListingResult,
+  type LocalExecutionHostProviders,
   type RemoteExecutionHost,
   type RemoteFetcher,
   type RemoteRunningSnapshot,
   type RemoteSessionListingResult,
 } from "./execution-host";
 export {
+  aggregateHostRunningSnapshots,
+  aggregateHostSessions,
   collectRemoteRunningSnapshots,
   collectRemoteSessions,
+  getRemoteHostForConnection,
   getRemoteHostForProject,
   listAllRemoteProjectViews,
+  listLinkedRemoteHosts,
+  listRemoteProjectLinksForConnection,
+  unlinkRemoteProjectLink,
+  updateRemoteProjectView,
   type MultiHostAggregatorDependencies,
   type RemoteProjectView,
 } from "./multi-host-aggregator";
+export {
+  formatRemoteSessionId,
+  isRemoteSessionId,
+  parseFederatedSessionId,
+  parseRemoteSessionId,
+  type FederatedSessionRef,
+  type RemoteSessionOrigin,
+} from "./session-id";

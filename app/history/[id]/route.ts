@@ -1,5 +1,6 @@
 import { GET as exportSession } from "@/app/api/sessions/[id]/export/route";
 import { GET as proxyRemoteRequest } from "@/app/api/connections/[id]/proxy/[...path]/route";
+import { parseRemoteSessionId } from "@/lib/federation/session-id";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,11 +16,14 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const url = new URL(request.url);
   url.search = "?inline=1";
   const exportRequest = new Request(url, { headers: request.headers });
-  const remote = id.match(/^ssh:([0-9a-f-]{36}):([0-9a-f-]{36})$/i);
+  const remote = parseRemoteSessionId(id);
   const response = remote
     ? await proxyRemoteRequest(exportRequest, {
-      params: Promise.resolve({ id: remote[1], path: ["sessions", remote[2], "export"] }),
-    })
+        params: Promise.resolve({
+          id: remote.connectionId,
+          path: ["sessions", remote.sessionId, "export"],
+        }),
+      })
     : await exportSession(exportRequest, { params: Promise.resolve({ id }) });
 
   // The remote proxy forwards content headers but not the exporter's CSP.
