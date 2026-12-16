@@ -4,8 +4,7 @@ import { NextResponse } from "next/server";
 import { getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
 import { getKernel } from "@/lib/kernel";
 import { createTerminal, getTerminalShell } from "@/lib/terminal-manager";
-import { resolveSessionPath } from "@/lib/session-reader";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@/lib/pi-sdk/sessions";
 import { resolveProjectSandboxForCwd, resolveSessionSandbox } from "@/lib/sandbox/effective-policy";
 import { wrapSandboxedCommand } from "@/lib/sandbox/command";
 import { samePath } from "@/lib/paths";
@@ -50,11 +49,12 @@ export async function POST(req: Request) {
     }
     let policy = await resolveProjectSandboxForCwd(cwd);
     if (typeof body.sessionId === "string") {
-      const running = getKernel().sessionSnapshots.getLiveSessionPolicy(body.sessionId);
+      const kernel = getKernel();
+      const running = kernel.sessionSnapshots.getLiveSessionPolicy(body.sessionId);
       if (running && samePath(running.cwd, cwd) && running.sandboxPolicy) {
         policy = running.sandboxPolicy;
       } else {
-        const sessionFile = await resolveSessionPath(body.sessionId);
+        const sessionFile = await kernel.sessionStore.resolveSessionPath(body.sessionId);
         if (sessionFile) {
           const manager = SessionManager.open(sessionFile, undefined);
           if (samePath(manager.getCwd(), cwd)) {

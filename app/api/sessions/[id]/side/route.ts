@@ -1,8 +1,13 @@
 import { existsSync, unlinkSync } from "fs";
 import { NextResponse } from "next/server";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@/lib/pi-sdk/sessions";
 import { getRpcSession, startRpcSession } from "@/lib/rpc-manager";
-import { cacheSessionPath, invalidateSessionListCache, invalidateSessionPathCache, resolveSessionPath } from "@/lib/session-reader";
+import {
+  cacheSessionPath,
+  invalidateSessionListCache,
+  invalidateSessionPathCache,
+  resolveSessionPath,
+} from "@/lib/session-reader";
 import { appendSideMetadata, readSideRelation } from "@/lib/session-side";
 import { clearSessionGoal, readSessionGoal } from "@/lib/session-goal";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
@@ -14,15 +19,20 @@ type RouteContext = { params: Promise<{ id: string }> };
 const MAX_SIDE_PROMPT_CHARS = 100_000;
 
 export async function POST(req: Request, { params }: RouteContext) {
-  if (!isApiRequestAllowed(req)) return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
-  if (!hasJsonContentType(req)) return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
+  if (!isApiRequestAllowed(req))
+    return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
+  if (!hasJsonContentType(req))
+    return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
   const { id } = await params;
   let createdSide: { id: string; path: string } | null = null;
 
   try {
-    const body = await req.json() as { prompt?: unknown; leafId?: unknown };
+    const body = (await req.json()) as { prompt?: unknown; leafId?: unknown };
     if (body.prompt !== undefined && typeof body.prompt !== "string") {
-      return NextResponse.json({ error: "Side conversation prompt must be a string" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Side conversation prompt must be a string" },
+        { status: 400 },
+      );
     }
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (prompt.length > MAX_SIDE_PROMPT_CHARS) {
@@ -31,32 +41,49 @@ export async function POST(req: Request, { params }: RouteContext) {
 
     const liveRpc = getRpcSession(id);
     if (liveRpc?.isRunning()) {
-      return NextResponse.json({ error: "Wait for the current response to finish before starting a side conversation" }, { status: 409 });
+      return NextResponse.json(
+        { error: "Wait for the current response to finish before starting a side conversation" },
+        { status: 409 },
+      );
     }
-    const sourcePath = liveRpc?.sessionFile || await resolveSessionPath(id);
+    const sourcePath = liveRpc?.sessionFile || (await resolveSessionPath(id));
     if (!sourcePath || !existsSync(sourcePath)) {
-      return NextResponse.json({ error: "The main session must be saved before starting a side conversation" }, { status: 409 });
+      return NextResponse.json(
+        { error: "The main session must be saved before starting a side conversation" },
+        { status: 409 },
+      );
     }
 
     const source = liveRpc?.inner.sessionManager ?? SessionManager.open(sourcePath);
     const sourceEntries = source.getEntries() as unknown as SessionEntry[];
     if (readSideRelation(sourceEntries)) {
-      return NextResponse.json({ error: "A side conversation cannot start another side conversation" }, { status: 409 });
+      return NextResponse.json(
+        { error: "A side conversation cannot start another side conversation" },
+        { status: 409 },
+      );
     }
-    const leafId = typeof body.leafId === "string" && body.leafId ? body.leafId : source.getLeafId();
+    const leafId =
+      typeof body.leafId === "string" && body.leafId ? body.leafId : source.getLeafId();
     if (!leafId || !source.getEntry(leafId)) {
-      return NextResponse.json({ error: "Send a message in the main session before starting a side conversation" }, { status: 409 });
+      return NextResponse.json(
+        { error: "Send a message in the main session before starting a side conversation" },
+        { status: 409 },
+      );
     }
-    const hasAssistant = source.getBranch(leafId).some(
-      (entry) => entry.type === "message" && entry.message.role === "assistant",
-    );
+    const hasAssistant = source
+      .getBranch(leafId)
+      .some((entry) => entry.type === "message" && entry.message.role === "assistant");
     if (!hasAssistant) {
-      return NextResponse.json({ error: "Wait for the first response before starting a side conversation" }, { status: 409 });
+      return NextResponse.json(
+        { error: "Wait for the first response before starting a side conversation" },
+        { status: 409 },
+      );
     }
 
     const forkSource = SessionManager.open(sourcePath, source.getSessionDir());
     const sidePath = forkSource.createBranchedSession(leafId);
-    if (!sidePath || !existsSync(sidePath)) throw new Error("Failed to create the side conversation");
+    if (!sidePath || !existsSync(sidePath))
+      throw new Error("Failed to create the side conversation");
     const side = SessionManager.open(sidePath, source.getSessionDir());
     const newSessionId = side.getSessionId();
     createdSide = { id: newSessionId, path: sidePath };
@@ -79,17 +106,25 @@ export async function POST(req: Request, { params }: RouteContext) {
         await failedRpc.shutdown().catch(() => {});
       }
       if (existsSync(createdSide.path)) {
-        try { unlinkSync(createdSide.path); } catch { /* best-effort rollback */ }
+        try {
+          unlinkSync(createdSide.path);
+        } catch {
+          /* best-effort rollback */
+        }
       }
       invalidateSessionPathCache(createdSide.id);
       invalidateSessionListCache();
     }
-    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : String(error) },
+      { status: 500 },
+    );
   }
 }
 
 export async function DELETE(req: Request, { params }: RouteContext) {
-  if (!isApiRequestAllowed(req)) return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
+  if (!isApiRequestAllowed(req))
+    return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
   const { id } = await params;
 
   try {
@@ -97,7 +132,10 @@ export async function DELETE(req: Request, { params }: RouteContext) {
     if (!sidePath || !existsSync(sidePath)) return NextResponse.json({ ok: true });
     const manager = SessionManager.open(sidePath);
     if (!readSideRelation(manager.getEntries() as unknown as SessionEntry[])) {
-      return NextResponse.json({ error: "Only side conversations can be closed through this endpoint" }, { status: 409 });
+      return NextResponse.json(
+        { error: "Only side conversations can be closed through this endpoint" },
+        { status: 409 },
+      );
     }
     const rpc = getRpcSession(id);
     if (rpc?.isAlive()) {
@@ -109,6 +147,9 @@ export async function DELETE(req: Request, { params }: RouteContext) {
     invalidateSessionListCache();
     return NextResponse.json({ ok: true });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : String(error) },
+      { status: 500 },
+    );
   }
 }

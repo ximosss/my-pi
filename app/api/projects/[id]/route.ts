@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { deleteProject, getProject, isProjectId, updateProject } from "@/lib/projects";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
-import { getKernel } from "@/lib/kernel";
+import { getKernel, PolicyTransitionError, runPolicyTransition } from "@/lib/kernel";
 import { resolve } from "node:path";
 import { detectSandboxCapability } from "@/lib/sandbox/backend";
-import { getRemoteProject, unlinkRemoteProject, updateRemoteProject } from "@/lib/remote-projects";
+import {
+  getRemoteHostForProject,
+  unlinkRemoteProjectLink,
+  updateRemoteProjectView,
+} from "@/lib/federation";
 
 export const dynamic = "force-dynamic";
 
@@ -24,25 +28,19 @@ export async function PATCH(req: Request, { params }: RouteContext) {
       primaryRoot?: unknown;
       sandbox?: unknown;
     };
-    const remote = getRemoteProject(id);
+    const remote = getRemoteHostForProject(id);
     if (remote) {
-      if (body.primaryRoot !== undefined || body.sandbox !== undefined) {
+      if (
+        (body.primaryRoot !== undefined && !remote.host.capabilities.canEditPrimaryRoot) ||
+        (body.sandbox !== undefined && !remote.host.capabilities.canEditSandbox)
+      ) {
         return NextResponse.json(
           { error: "Remote Project roots and Sandbox are managed by the remote My-Pi" },
           { status: 400 },
         );
       }
-      const project = updateRemoteProject(id, body);
-      return NextResponse.json({
-        project: project
-          ? {
-              ...project,
-              additionalRoots: [],
-              sandbox: { mode: "off", network: false },
-              remote: true,
-            }
-          : null,
-      });
+      const project = updateRemoteProjectView(id, body);
+      return NextResponse.json({ project });
     }
     if (
       body.name === undefined &&
@@ -81,24 +79,37 @@ export async function PATCH(req: Request, { params }: RouteContext) {
       }
     }
 
-    const project = updateProject(id, body);
+    const project = await runPolicyTransition({
+      commit: () => updateProject(id, body),
+      notify: (updated) => {
+        if (updated) kernel.eventBus.emitSync({ type: "project.roots.changed", projectId: id });
+      },
+      teardown:
+        body.sandbox !== undefined
+          ? async (updated) => {
+              if (!updated) return;
+              return kernel.eventBus.emitAsync({
+                type: "project.sandbox.changed",
+                projectId: id,
+                affectedRoots: [
+                  previous.primaryRoot,
+                  ...previous.additionalRoots,
+                  `${resolve(previous.primaryRoot)}-worktrees`,
+                ],
+              });
+            }
+          : undefined,
+    });
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
-    kernel.eventBus.emitSync({ type: "project.roots.changed", projectId: id });
-    if (body.sandbox !== undefined) {
-      await kernel.eventBus.emitAsync({
-        type: "project.sandbox.changed",
-        projectId: id,
-        affectedRoots: [
-          previous.primaryRoot,
-          ...previous.additionalRoots,
-          `${resolve(previous.primaryRoot)}-worktrees`,
-        ],
-      });
-    }
     return NextResponse.json({ project });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const status = /already registered/i.test(message) ? 409 : 400;
+    const status =
+      error instanceof PolicyTransitionError && error.phase === "teardown"
+        ? 500
+        : /already registered/i.test(message)
+          ? 409
+          : 400;
     return NextResponse.json({ error: message }, { status });
   }
 }
@@ -109,7 +120,7 @@ export async function DELETE(req: Request, { params }: RouteContext) {
   const { id } = await params;
   if (!isProjectId(id)) return NextResponse.json({ error: "Invalid project id" }, { status: 400 });
   try {
-    const remote = unlinkRemoteProject(id);
+    const remote = unlinkRemoteProjectLink(id);
     if (remote) return NextResponse.json({ removed: remote, chatsDeleted: 0 });
     const project = deleteProject(id);
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });

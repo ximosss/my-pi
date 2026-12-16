@@ -1,14 +1,9 @@
 import { NextResponse } from "next/server";
 import { existsSync, readFileSync, statSync } from "fs";
 import { basename, dirname, extname, join, relative } from "path";
-import {
-  DefaultPackageManager,
-  getAgentDir,
-  SettingsManager,
-  type PackageSource,
-  type ResolvedPaths,
-  type ResolvedResource,
-} from "@earendil-works/pi-coding-agent";
+import { getAgentDir, SettingsManager } from "@/lib/pi-sdk/env";
+import { DefaultPackageManager } from "@/lib/pi-sdk/runtime";
+import type { PackageSource, ResolvedPaths, ResolvedResource } from "@/lib/pi-sdk/types";
 import { getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import { getProjectTrustStatus } from "@/lib/project-trust";

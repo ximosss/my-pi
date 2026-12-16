@@ -20,6 +20,8 @@ writeFileSync(skillFile, original);
 writeFileSync(join(agentDir, "settings.json"), '{"defaultProjectTrust":"never"}');
 process.env.PI_CODING_AGENT_DIR = agentDir;
 const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() }, moduleCache: false });
+const { ensureKernelRegistered } = await jiti.import("../../../lib/bootstrap.ts");
+ensureKernelRegistered();
 const { allowFileRoot } = await jiti.import("../../../lib/allowed-roots.ts");
 allowFileRoot(cwd);
 allowFileRoot(otherCwd);
@@ -30,11 +32,18 @@ after(() => {
   else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
   rmSync(root, { recursive: true, force: true });
 });
-const patch = (body) => PATCH(new Request("http://localhost/api/skills", {
-  method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-}));
+const patch = (body) =>
+  PATCH(
+    new Request("http://localhost/api/skills", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
 async function state(project = cwd) {
-  const response = await GET(new Request(`http://localhost/api/skills?cwd=${encodeURIComponent(project)}`));
+  const response = await GET(
+    new Request(`http://localhost/api/skills?cwd=${encodeURIComponent(project)}`),
+  );
   assert.equal(response.status, 200);
   const catalog = await response.json();
   assert.equal(catalog.projectRoot, project);
@@ -49,7 +58,11 @@ test("scoped API keeps disabled skills visible and does not edit SKILL.md", asyn
   assert.equal((await state()).effectiveEnabled, false);
   response = await patch({ cwd, filePath: skillFile, scope: "project", enabled: true });
   assert.equal(response.status, 200);
-  assert.deepEqual(await state(), { globalEnabled: false, projectOverride: "enabled", effectiveEnabled: true });
+  assert.deepEqual(await state(), {
+    globalEnabled: false,
+    projectOverride: "enabled",
+    effectiveEnabled: true,
+  });
   assert.equal((await state(otherCwd)).effectiveEnabled, false);
   response = await patch({ cwd, filePath: skillFile, scope: "project", enabled: "inherit" });
   assert.equal(response.status, 200);
@@ -61,14 +74,23 @@ test("management API disable filters a real project .agents skill on runtime rel
   const project = join(root, "trusted-project");
   const filePath = join(project, ".agents", "skills", "project-probe", "SKILL.md");
   mkdirSync(join(filePath, ".."), { recursive: true });
-  const contents = "---\nname: project-probe\ndescription: Real project skill regression\n---\nInstructions\n";
+  const contents =
+    "---\nname: project-probe\ndescription: Real project skill regression\n---\nInstructions\n";
   writeFileSync(filePath, contents);
   allowFileRoot(project);
   new ProjectTrustStore(agentDir).set(project, true);
-  const runtime = await withSkillPolicy(new DefaultResourceLoader({
-    cwd: project, agentDir, noExtensions: true, noPromptTemplates: true,
-    noThemes: true, noContextFiles: true,
-  }), project, agentDir);
+  const runtime = await withSkillPolicy(
+    new DefaultResourceLoader({
+      cwd: project,
+      agentDir,
+      noExtensions: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      noContextFiles: true,
+    }),
+    project,
+    agentDir,
+  );
   const reload = () => runtime.reload({ resolveProjectTrust: async () => true });
   const isLoaded = () => runtime.getSkills().skills.some((skill) => skill.filePath === filePath);
   await reload();
@@ -77,14 +99,26 @@ test("management API disable filters a real project .agents skill on runtime rel
     const response = await patch({ cwd: project, filePath, scope, enabled: false });
     assert.equal(response.status, 200);
     // Management still lists the disabled skill with its enriched project origin.
-    const catalog = await GET(new Request(`http://localhost/api/skills?cwd=${encodeURIComponent(project)}`));
+    const catalog = await GET(
+      new Request(`http://localhost/api/skills?cwd=${encodeURIComponent(project)}`),
+    );
     const skill = (await catalog.json()).skills.find((item) => item.filePath === filePath);
     assert.equal(skill.sourceInfo.scope, "project");
     assert.equal(skill.policy.effectiveEnabled, false);
     assert.equal(isLoaded(), true, "saving cannot alter the loaded session before reload");
     await reload();
     assert.equal(isLoaded(), false, `${scope} disable applies to runtime's enriched skills`);
-    assert.equal((await patch({ cwd: project, filePath, scope, enabled: scope === "project" ? "inherit" : true })).status, 200);
+    assert.equal(
+      (
+        await patch({
+          cwd: project,
+          filePath,
+          scope,
+          enabled: scope === "project" ? "inherit" : true,
+        })
+      ).status,
+      200,
+    );
     await reload();
     assert.equal(isLoaded(), true);
   }
@@ -98,7 +132,16 @@ test("scoped API validates input and rejects unauthorized cwd and undiscovered r
     { cwd, filePath: skillFile, scope: "unknown", enabled: false },
     { filePath: skillFile, scope: "project", enabled: false },
     { filePath: skillFile, disableModelInvocation: "false" },
-  ]) assert.equal((await patch(body)).status, 400);
-  assert.equal((await patch({ cwd: forbiddenCwd, filePath: skillFile, scope: "project", enabled: false })).status, 403);
-  assert.equal((await patch({ cwd, filePath: join(cwd, "not-a-skill.md"), scope: "global", enabled: false })).status, 404);
+  ])
+    assert.equal((await patch(body)).status, 400);
+  assert.equal(
+    (await patch({ cwd: forbiddenCwd, filePath: skillFile, scope: "project", enabled: false }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await patch({ cwd, filePath: join(cwd, "not-a-skill.md"), scope: "global", enabled: false }))
+      .status,
+    404,
+  );
 });

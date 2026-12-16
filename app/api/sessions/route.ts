@@ -6,7 +6,7 @@ import {
   listAllSessions,
   mergeSessionLists,
 } from "@/lib/session-reader";
-import { collectRemoteSessions } from "@/lib/federation";
+import { aggregateHostSessions, listLinkedRemoteHosts, LocalExecutionHost } from "@/lib/federation";
 import {
   getCompletionNotificationSuppressedRpcSessionIds,
   getRpcSessionInfos,
@@ -15,28 +15,45 @@ import {
 
 export const dynamic = "force-dynamic";
 
+const localExecutionHost = new LocalExecutionHost({
+  async listSessions({ force } = {}) {
+    const [persistedSessions, runtimeSessions] = await Promise.all([
+      listAllSessions({ force }),
+      attachSessionProjectInfo(getRpcSessionInfos()),
+    ]);
+    return {
+      sessions: mergeSessionLists(persistedSessions, runtimeSessions),
+      runningSessionIds: getRunningRpcSessionIds(),
+      completionNotificationSuppressedSessionIds:
+        getCompletionNotificationSuppressedRpcSessionIds(),
+    };
+  },
+  getRunningSnapshot() {
+    return {
+      runningSessionIds: getRunningRpcSessionIds(),
+      completionNotificationSuppressedSessionIds:
+        getCompletionNotificationSuppressedRpcSessionIds(),
+    };
+  },
+});
+
 export async function GET(req: Request) {
   try {
     const force = new URL(req.url).searchParams.get("force") === "1";
-    const persistedSessionsPromise = listAllSessions({ force });
     // Capture before awaiting: mutations during the scan still require a later refresh.
     const sessionListVersion = getSessionListVersion();
-    const [persistedSessions, runtimeSessions, remote] = await Promise.all([
-      persistedSessionsPromise,
-      attachSessionProjectInfo(getRpcSessionInfos()),
-      collectRemoteSessions({ force }),
-    ]);
-    const sessions = mergeSessionLists(persistedSessions, runtimeSessions);
+    const aggregated = await aggregateHostSessions(
+      [localExecutionHost, ...listLinkedRemoteHosts()],
+      { force },
+    );
     return jsonResponse(
       req,
       {
-        sessions: [...sessions, ...remote.sessions],
+        sessions: aggregated.sessions,
         sessionListVersion,
-        runningSessionIds: [...getRunningRpcSessionIds(), ...remote.runningSessionIds],
-        completionNotificationSuppressedSessionIds: [
-          ...getCompletionNotificationSuppressedRpcSessionIds(),
-          ...remote.completionNotificationSuppressedSessionIds,
-        ],
+        runningSessionIds: aggregated.runningSessionIds,
+        completionNotificationSuppressedSessionIds:
+          aggregated.completionNotificationSuppressedSessionIds,
       },
       { headers: { "Cache-Control": "no-store" } },
     );

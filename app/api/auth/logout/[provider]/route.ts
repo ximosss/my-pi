@@ -1,13 +1,10 @@
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime } from "@/lib/pi-sdk/models";
 import { invalidateModelsCache } from "@/lib/models-cache";
 import { removeStoredCredentialIfType } from "@/lib/provider-credential-store";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(
-  _req: Request,
-  { params }: { params: Promise<{ provider: string }> }
-) {
+export async function POST(_req: Request, { params }: { params: Promise<{ provider: string }> }) {
   const { provider } = await params;
   const modelRuntime = await ModelRuntime.create();
   if (!modelRuntime.getProvider(provider)?.auth.oauth) {
@@ -15,7 +12,10 @@ export async function POST(
   }
   const removal = await removeStoredCredentialIfType(provider, "oauth");
   if (removal.status === "type_mismatch") {
-    return Response.json({ error: `${provider} is authenticated with an API key, not OAuth` }, { status: 409 });
+    return Response.json(
+      { error: `${provider} is authenticated with an API key, not OAuth` },
+      { status: 409 },
+    );
   }
   invalidateModelsCache();
   return Response.json({ ok: true });

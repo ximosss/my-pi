@@ -1,24 +1,27 @@
-import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { AuthEvent, AuthPrompt } from "@/lib/pi-sdk/types";
+import { ModelRuntime } from "@/lib/pi-sdk/models";
+import { getKernel } from "@/lib/kernel";
 import { invalidateModelsCache } from "@/lib/models-cache";
 
 export const dynamic = "force-dynamic";
 
-// In-memory registry: loginToken -> resolve/reject for the manualCodeInput promise
-declare global {
-  var __piLoginCallbacks: Map<string, { resolve: (v: string) => void; reject: (e: Error) => void }> | undefined;
-}
+type LoginCallbackEntry = { resolve: (v: string) => void; reject: (e: Error) => void };
+const LOGIN_CALLBACKS_STATE_KEY = "auth-login-callbacks";
 
-function getCallbackRegistry() {
-  if (!globalThis.__piLoginCallbacks) globalThis.__piLoginCallbacks = new Map();
-  return globalThis.__piLoginCallbacks;
+// In-memory registry: loginToken -> resolve/reject for the manualCodeInput promise
+function getCallbackRegistry(): Map<string, LoginCallbackEntry> {
+  return getKernel().getState<Map<string, LoginCallbackEntry>>(
+    LOGIN_CALLBACKS_STATE_KEY,
+    () => new Map(),
+    (map) => {
+      for (const entry of map.values()) entry.reject(new Error("Login cancelled"));
+      map.clear();
+    },
+  );
 }
 
 // POST /api/auth/login/[provider] — frontend sends redirect URL or auth code
-export async function POST(
-  req: Request,
-  { params }: { params: Promise<{ provider: string }> }
-) {
+export async function POST(req: Request, { params }: { params: Promise<{ provider: string }> }) {
   const { provider } = await params;
   const { token, code } = (await req.json()) as { token?: string; code?: string };
 
@@ -42,10 +45,7 @@ export async function POST(
 }
 
 // GET /api/auth/login/[provider] — SSE stream for OAuth flow
-export async function GET(
-  req: Request,
-  { params }: { params: Promise<{ provider: string }> }
-) {
+export async function GET(req: Request, { params }: { params: Promise<{ provider: string }> }) {
   const { provider } = await params;
 
   const encoder = new TextEncoder();
@@ -119,9 +119,8 @@ export async function GET(
       try {
         await modelRuntime.login(provider, "oauth", {
           prompt: async (prompt: AuthPrompt) => {
-            const request = prompt.type === "manual_code"
-              ? getManualInputRequest()
-              : createClientInputRequest();
+            const request =
+              prompt.type === "manual_code" ? getManualInputRequest() : createClientInputRequest();
             if (prompt.type === "select") {
               send(controller, {
                 type: "select_request",

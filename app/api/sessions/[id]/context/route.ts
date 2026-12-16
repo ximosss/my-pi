@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@/lib/pi-sdk/sessions";
 import { resolveSessionPath, buildSessionContext } from "@/lib/session-reader";
 import { resolveSessionContextUsage } from "@/lib/session-context-usage";
 import type { SessionEntry } from "@/lib/types";

@@ -1,14 +1,9 @@
 import { NextResponse } from "next/server";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@/lib/pi-sdk/sessions";
 import { getProject, isProjectId, listProjects } from "@/lib/projects";
 import { isApiRequestAllowed } from "@/lib/request-security";
 import { appendSessionProjectMembership } from "@/lib/session-project";
 import { getKernel } from "@/lib/kernel";
-import {
-  invalidateSessionListCache,
-  listAllSessions,
-  resolveSessionPath,
-} from "@/lib/session-reader";
 import { projectIdentityKey } from "@/lib/project-identity";
 
 export const dynamic = "force-dynamic";
@@ -24,9 +19,10 @@ export async function POST(req: Request, { params }: RouteContext) {
   if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
 
   try {
+    const kernel = getKernel();
     const projectKey = projectIdentityKey(project.primaryRoot);
     const registeredIds = new Set(listProjects().map((item) => item.id));
-    const candidates = (await listAllSessions({ force: true })).filter(
+    const candidates = (await kernel.sessionStore.listAllSessions({ force: true })).filter(
       (session) =>
         (session.projectId === undefined ||
           (typeof session.projectId === "string" && !registeredIds.has(session.projectId))) &&
@@ -35,7 +31,7 @@ export async function POST(req: Request, { params }: RouteContext) {
     );
     const adopted: string[] = [];
     const skippedBusy: string[] = [];
-    const sessionSnapshots = getKernel().sessionSnapshots;
+    const sessionSnapshots = kernel.sessionSnapshots;
     for (const session of candidates) {
       const liveStatus = sessionSnapshots.adoptLiveSessionProject(session.id, id);
       if (liveStatus === "busy") {
@@ -46,12 +42,12 @@ export async function POST(req: Request, { params }: RouteContext) {
         adopted.push(session.id);
         continue;
       }
-      const filePath = session.path || (await resolveSessionPath(session.id));
+      const filePath = session.path || (await kernel.sessionStore.resolveSessionPath(session.id));
       if (!filePath) continue;
       appendSessionProjectMembership(SessionManager.open(filePath), id);
       adopted.push(session.id);
     }
-    if (adopted.length > 0) invalidateSessionListCache();
+    if (adopted.length > 0) kernel.sessionStore.invalidateSessionListCache();
     return NextResponse.json({ adopted, adoptedCount: adopted.length, skippedBusy });
   } catch (error) {
     return NextResponse.json(

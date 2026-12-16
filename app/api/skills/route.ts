@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { homedir } from "os";
 import path from "path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "@/lib/pi-sdk/env";
 import { loadSkillsWithInstallInfo } from "@/lib/skills-service";
 import { setDisableModelInvocation } from "@/lib/skill-frontmatter";
 import { getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
@@ -33,17 +33,28 @@ export async function GET(req: Request) {
 // PATCH /api/skills — scoped enablement, or the legacy frontmatter visibility setting
 export async function PATCH(req: Request) {
   try {
-    const body = await req.json() as {
-      cwd?: string; filePath?: string; scope?: "global" | "project";
-      enabled?: boolean | "inherit"; disableModelInvocation?: boolean;
+    const body = (await req.json()) as {
+      cwd?: string;
+      filePath?: string;
+      scope?: "global" | "project";
+      enabled?: boolean | "inherit";
+      disableModelInvocation?: boolean;
     };
     const { filePath, disableModelInvocation } = body;
-    if (typeof filePath !== "string" || !filePath) return NextResponse.json({ error: "filePath required" }, { status: 400 });
+    if (typeof filePath !== "string" || !filePath)
+      return NextResponse.json({ error: "filePath required" }, { status: 400 });
     if (body.scope !== undefined) {
-      if ((body.scope !== "global" && body.scope !== "project")
-        || (typeof body.enabled !== "boolean" && !(body.scope === "project" && body.enabled === "inherit"))
-        || typeof body.cwd !== "string" || !body.cwd) {
-        return NextResponse.json({ error: "Valid cwd, scope and enabled required" }, { status: 400 });
+      if (
+        (body.scope !== "global" && body.scope !== "project") ||
+        (typeof body.enabled !== "boolean" &&
+          !(body.scope === "project" && body.enabled === "inherit")) ||
+        typeof body.cwd !== "string" ||
+        !body.cwd
+      ) {
+        return NextResponse.json(
+          { error: "Valid cwd, scope and enabled required" },
+          { status: 400 },
+        );
       }
       const roots = await getAllowedFileRoots();
       if (!isExistingFilePathAllowed(body.cwd, roots)) {
@@ -53,15 +64,27 @@ export async function PATCH(req: Request) {
       // Accept only a skill actually discovered in this cwd, never arbitrary paths/keys.
       const skill = catalog.skills.find((item) => samePath(item.filePath, filePath));
       if (!skill || !catalog.projectRoot) {
-        return NextResponse.json({ error: "Skill not found in current workspace" }, { status: 404 });
+        return NextResponse.json(
+          { error: "Skill not found in current workspace" },
+          { status: 404 },
+        );
       }
-      writeSkillPolicy(skillPolicyKey(skill, body.cwd, catalog.projectRoot), catalog.projectRoot, body.scope, body.enabled!);
+      writeSkillPolicy(
+        skillPolicyKey(skill, body.cwd, catalog.projectRoot),
+        catalog.projectRoot,
+        body.scope,
+        body.enabled!,
+      );
       return NextResponse.json({ success: true, reloadRequired: true });
     }
     if (typeof disableModelInvocation !== "boolean") {
-      return NextResponse.json({ error: "disableModelInvocation must be boolean" }, { status: 400 });
+      return NextResponse.json(
+        { error: "disableModelInvocation must be boolean" },
+        { status: 400 },
+      );
     }
-    if (!existsSync(filePath)) return NextResponse.json({ error: "file not found" }, { status: 404 });
+    if (!existsSync(filePath))
+      return NextResponse.json({ error: "file not found" }, { status: 404 });
     const allowedRoots = new Set(await getAllowedFileRoots());
     allowedRoots.add(getAgentDir());
     // Globally installed skills live in ~/.agents/skills and are symlinked into

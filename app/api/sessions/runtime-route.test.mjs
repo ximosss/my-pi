@@ -29,6 +29,7 @@ const {
   invalidateSessionListCache,
 } = await jiti.import("../../../lib/session-reader.ts");
 const { SessionManager } = await jiti.import("@earendil-works/pi-coding-agent");
+const { getKernel } = await jiti.import("../../../lib/kernel/index.ts");
 
 test("list versions expose idle session creation, rename and deletion to other windows", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "pi-web-list-sync-"));
@@ -135,11 +136,14 @@ test("session listing leaves transport compression to Next.js", async (t) => {
 
 test("deleting an unpersisted session shuts down its runtime and invalidates caches", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "pi-web-delete-empty-"));
-  const previousRegistry = globalThis.__piSessions;
+  const kernel = getKernel();
+  const previousRegistry = kernel.peekState("rpc-sessions");
   const ids = [];
-  globalThis.__piSessions = new Map();
+  const registry = new Map();
+  kernel.setState("rpc-sessions", registry);
   t.after(async () => {
-    globalThis.__piSessions = previousRegistry;
+    if (previousRegistry !== undefined) kernel.setState("rpc-sessions", previousRegistry);
+    else kernel.deleteState("rpc-sessions");
     for (const id of ids) invalidateSessionPathCache(id);
     invalidateSessionListCache();
     await rm(dir, { recursive: true, force: true });
@@ -153,12 +157,12 @@ test("deleting an unpersisted session shuts down its runtime and invalidates cac
     await assert.rejects(readFile(filePath), { code: "ENOENT" });
     cacheSessionPath(id, filePath);
     let shutdownCalled = false;
-    globalThis.__piSessions.set(id, {
+    registry.set(id, {
       isRunning: () => false,
       shutdown: async () => {
         shutdownCalled = true;
         if (persistOnShutdown) await writeFile(filePath, JSON.stringify(manager.getHeader()));
-        globalThis.__piSessions.delete(id);
+        registry.delete(id);
       },
     });
     const before = (await (await getRunningSessions()).json()).sessionListVersion;
@@ -171,7 +175,7 @@ test("deleting an unpersisted session shuts down its runtime and invalidates cac
     assert.deepEqual(await response.json(), { ok: true });
     assert.equal(shutdownCalled, true);
     const { pathCache, pathToIdCache } = getSessionPathCachesForTests();
-    assert.equal(globalThis.__piSessions.has(id), false);
+    assert.equal(registry.has(id), false);
     assert.equal(pathCache.has(id), false);
     assert.equal([...pathToIdCache.values()].includes(id), false);
     assert.ok((await (await getRunningSessions()).json()).sessionListVersion > before);
@@ -285,7 +289,8 @@ test("deleting a session removes all persisted subagent descendants", async (t) 
 });
 
 test("live detail and state routes work without a persisted JSONL file", async (t) => {
-  const previousRegistry = globalThis.__piSessions;
+  const kernel = getKernel();
+  const previousRegistry = kernel.peekState("rpc-sessions");
   const id = "live-route-test";
   const timestamp = "2026-08-12T01:02:03.000Z";
   const entry = {
@@ -303,22 +308,26 @@ test("live detail and state routes work without a persisted JSONL file", async (
     getSessionName: () => undefined,
     getSessionFile: () => `/tmp/pi-web-live-route-not-persisted-${process.pid}.jsonl`,
   };
-  globalThis.__piSessions = new Map([
-    [
-      id,
-      {
-        isAlive: () => true,
-        isRunning: () => true,
-        inner: { sessionManager },
-        sessionFile: sessionManager.getSessionFile(),
-        sessionId: id,
-        cwd: "/tmp",
-        send: async () => ({ isStreaming: true }),
-      },
-    ],
-  ]);
+  kernel.setState(
+    "rpc-sessions",
+    new Map([
+      [
+        id,
+        {
+          isAlive: () => true,
+          isRunning: () => true,
+          inner: { sessionManager },
+          sessionFile: sessionManager.getSessionFile(),
+          sessionId: id,
+          cwd: "/tmp",
+          send: async () => ({ isStreaming: true }),
+        },
+      ],
+    ]),
+  );
   t.after(() => {
-    globalThis.__piSessions = previousRegistry;
+    if (previousRegistry !== undefined) kernel.setState("rpc-sessions", previousRegistry);
+    else kernel.deleteState("rpc-sessions");
   });
 
   const routeContext = { params: Promise.resolve({ id }) };
@@ -348,7 +357,8 @@ test("live detail and state routes work without a persisted JSONL file", async (
 });
 
 test("session detail leaves transport compression to Next.js", async (t) => {
-  const previousRegistry = globalThis.__piSessions;
+  const kernel = getKernel();
+  const previousRegistry = kernel.peekState("rpc-sessions");
   const id = "live-route-gzip-test";
   const timestamp = "2026-09-05T00:00:00.000Z";
   const firstMessage = "large session detail content ".repeat(500);
@@ -367,21 +377,25 @@ test("session detail leaves transport compression to Next.js", async (t) => {
     getSessionName: () => undefined,
     getSessionFile: () => `/tmp/pi-web-live-route-gzip-${process.pid}.jsonl`,
   };
-  globalThis.__piSessions = new Map([
-    [
-      id,
-      {
-        isAlive: () => true,
-        isRunning: () => false,
-        inner: { sessionManager },
-        sessionFile: sessionManager.getSessionFile(),
-        sessionId: id,
-        cwd: "/tmp",
-      },
-    ],
-  ]);
+  kernel.setState(
+    "rpc-sessions",
+    new Map([
+      [
+        id,
+        {
+          isAlive: () => true,
+          isRunning: () => false,
+          inner: { sessionManager },
+          sessionFile: sessionManager.getSessionFile(),
+          sessionId: id,
+          cwd: "/tmp",
+        },
+      ],
+    ]),
+  );
   t.after(() => {
-    globalThis.__piSessions = previousRegistry;
+    if (previousRegistry !== undefined) kernel.setState("rpc-sessions", previousRegistry);
+    else kernel.deleteState("rpc-sessions");
   });
 
   const response = await getSessionDetail(

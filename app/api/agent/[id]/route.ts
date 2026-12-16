@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { resolveSessionPath } from "@/lib/session-reader";
+import { getKernel } from "@/lib/kernel";
 import {
   startRpcSession,
   getRpcSession,
@@ -30,7 +30,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // Fast path: already-running session
     const existing = getRpcSession(id);
     if (body.type === "set_tools" || body.type === "set_sandbox") {
-      const filePath = existing?.sessionFile || (await resolveSessionPath(id)) || undefined;
+      const filePath =
+        existing?.sessionFile ||
+        (await getKernel().sessionStore.resolveSessionPath(id)) ||
+        undefined;
       if (!existing?.isAlive() && !filePath) {
         return NextResponse.json({ error: "Session not found" }, { status: 404 });
       }
@@ -58,7 +61,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ success: true, data: result });
     }
 
-    const filePath = await resolveSessionPath(id);
+    const filePath = await getKernel().sessionStore.resolveSessionPath(id);
     if (!filePath) {
       return NextResponse.json(
         {

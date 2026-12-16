@@ -1,14 +1,11 @@
 import { createAgentEventStream } from "@/lib/agent-event-stream";
-import { resolveSessionPath } from "@/lib/session-reader";
+import { getKernel } from "@/lib/kernel";
 import { getRpcSession, startRpcSession } from "@/lib/rpc-manager";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/agent/[id]/events - SSE stream of agent events
-export async function GET(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (req.signal.aborted) return new Response(null, { status: 204 });
 
@@ -18,7 +15,7 @@ export async function GET(
   if (session?.isAlive()) {
     sessionPromise = Promise.resolve(session);
   } else {
-    const filePath = await resolveSessionPath(id);
+    const filePath = await getKernel().sessionStore.resolveSessionPath(id);
     if (!filePath) {
       return new Response("Session not found", { status: 404 });
     }

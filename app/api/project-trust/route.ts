@@ -1,9 +1,9 @@
 import { stat } from "fs/promises";
 import { resolve } from "path";
 import { NextResponse } from "next/server";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "@/lib/pi-sdk/env";
 import { getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
-import { getKernel } from "@/lib/kernel";
+import { getKernel, runPolicyTransition } from "@/lib/kernel";
 import { getProjectTrustStatus, trustProject } from "@/lib/project-trust";
 
 export const dynamic = "force-dynamic";
@@ -57,8 +57,14 @@ export async function POST(req: Request) {
       );
     }
 
-    const status = trustProject(result.cwd, agentDir);
-    await kernel.eventBus.emitAsync({ type: "project.trust.changed", cwd: result.cwd });
+    const status = await runPolicyTransition({
+      commit: () => trustProject(result.cwd, agentDir),
+      teardown: () =>
+        kernel.eventBus.emitAsync({
+          type: "project.trust.changed",
+          cwd: result.cwd,
+        }),
+    });
     return NextResponse.json(status);
   } catch (error) {
     return NextResponse.json(

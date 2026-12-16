@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
-import { getSessionListVersion } from "@/lib/session-reader";
-import { collectRemoteRunningSnapshots } from "@/lib/federation";
+import { getKernel } from "@/lib/kernel";
+import {
+  aggregateHostRunningSnapshots,
+  listLinkedRemoteHosts,
+  LocalExecutionHost,
+} from "@/lib/federation";
 import {
   getCompletionNotificationSuppressedRpcSessionIds,
   getRunningRpcSessionIds,
@@ -8,17 +12,36 @@ import {
 
 export const dynamic = "force-dynamic";
 
+const localRunningHost = new LocalExecutionHost({
+  async listSessions() {
+    return {
+      sessions: [],
+      runningSessionIds: getRunningRpcSessionIds(),
+      completionNotificationSuppressedSessionIds:
+        getCompletionNotificationSuppressedRpcSessionIds(),
+    };
+  },
+  getRunningSnapshot() {
+    return {
+      runningSessionIds: getRunningRpcSessionIds(),
+      completionNotificationSuppressedSessionIds:
+        getCompletionNotificationSuppressedRpcSessionIds(),
+    };
+  },
+});
+
 // GET /api/agent/running - Lightweight snapshot for visible-tab polling.
 export async function GET() {
-  const remote = await collectRemoteRunningSnapshots();
+  const snapshot = await aggregateHostRunningSnapshots([
+    localRunningHost,
+    ...listLinkedRemoteHosts(),
+  ]);
   return NextResponse.json(
     {
-      sessionListVersion: getSessionListVersion(),
-      runningSessionIds: [...getRunningRpcSessionIds(), ...remote.runningSessionIds],
-      completionNotificationSuppressedSessionIds: [
-        ...getCompletionNotificationSuppressedRpcSessionIds(),
-        ...remote.completionNotificationSuppressedSessionIds,
-      ],
+      sessionListVersion: getKernel().sessionStore.getSessionListVersion(),
+      runningSessionIds: snapshot.runningSessionIds,
+      completionNotificationSuppressedSessionIds:
+        snapshot.completionNotificationSuppressedSessionIds,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

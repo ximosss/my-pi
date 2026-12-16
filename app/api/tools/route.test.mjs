@@ -9,6 +9,8 @@ const jiti = createJiti(import.meta.url, {
   alias: { "@": new URL("../../..", import.meta.url).pathname.replace(/\/$/, "") },
 });
 
+const { ensureKernelRegistered } = await jiti.import("../../../lib/bootstrap.ts");
+ensureKernelRegistered();
 const { allowFileRoot } = await jiti.import("../../../lib/file-access.ts");
 const { GET, PATCH } = await jiti.import("./route.ts");
 

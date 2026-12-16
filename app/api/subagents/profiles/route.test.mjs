@@ -14,6 +14,8 @@ const jiti = createJiti(import.meta.url, {
   interopDefault: true,
   moduleCache: false,
 });
+const { ensureKernelRegistered } = await jiti.import("../../../../lib/bootstrap.ts");
+ensureKernelRegistered();
 const { GET, PUT, PATCH, DELETE } = await jiti.import("./route.ts");
 const { allowFileRoot } = await jiti.import("../../../../lib/file-access.ts");
 
@@ -64,7 +66,9 @@ test("profiles route creates, lists, and deletes a project profile", async (t) =
   assert.match(source, /load_skills: true/);
   assert.match(source, /load_extensions: true/);
 
-  const getResponse = await GET(new Request(`http://localhost/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`));
+  const getResponse = await GET(
+    new Request(`http://localhost/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`),
+  );
   const getBody = await getResponse.json();
   assert.equal(getResponse.status, 200);
   const listedProfile = getBody.profiles.find((item) => item.name === "api-test-agent");
@@ -72,13 +76,20 @@ test("profiles route creates, lists, and deletes a project profile", async (t) =
   assert.equal(listedProfile.loadSkills, true);
   assert.equal(listedProfile.loadExtensions, true);
 
-  const deleteResponse = await DELETE(jsonRequest("DELETE", { cwd, scope: "project", name: "api-test-agent" }));
+  const deleteResponse = await DELETE(
+    jsonRequest("DELETE", { cwd, scope: "project", name: "api-test-agent" }),
+  );
   assert.equal(deleteResponse.status, 200);
   assert.deepEqual(await deleteResponse.json(), { ok: true });
 
-  const afterDelete = await GET(new Request(`http://localhost/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`));
+  const afterDelete = await GET(
+    new Request(`http://localhost/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`),
+  );
   const afterDeleteBody = await afterDelete.json();
-  assert.equal(afterDeleteBody.profiles.some((item) => item.name === "api-test-agent"), false);
+  assert.equal(
+    afterDeleteBody.profiles.some((item) => item.name === "api-test-agent"),
+    false,
+  );
 });
 
 test("profiles route keeps same-name global and project profiles independently editable", async (t) => {
@@ -86,50 +97,78 @@ test("profiles route keeps same-name global and project profiles independently e
   allowFileRoot(cwd);
   t.after(() => rm(cwd, { recursive: true, force: true }));
 
-  let response = await PUT(jsonRequest("PUT", {
-    cwd,
-    scope: "global",
-    profile: profile({ description: "Global profile" }),
-  }));
+  let response = await PUT(
+    jsonRequest("PUT", {
+      cwd,
+      scope: "global",
+      profile: profile({ description: "Global profile" }),
+    }),
+  );
   assert.equal(response.status, 200);
   assert.equal((await response.json()).profile.scope, "global");
-  assert.match(await readFile(join(testAgentDir, "agents", "api-test-agent.md"), "utf8"), /Global profile/);
+  assert.match(
+    await readFile(join(testAgentDir, "agents", "api-test-agent.md"), "utf8"),
+    /Global profile/,
+  );
 
-  response = await PUT(jsonRequest("PUT", {
-    cwd,
-    scope: "project",
-    profile: profile({ description: "Project profile" }),
-  }));
+  response = await PUT(
+    jsonRequest("PUT", {
+      cwd,
+      scope: "project",
+      profile: profile({ description: "Project profile" }),
+    }),
+  );
   assert.equal(response.status, 200);
 
-  response = await GET(new Request(`http://localhost/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`));
+  response = await GET(
+    new Request(`http://localhost/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`),
+  );
   const sources = (await response.json()).profiles
     .filter((item) => item.name === "api-test-agent")
     .sort((a, b) => a.scope.localeCompare(b.scope));
-  assert.deepEqual(sources.map((item) => item.scope), ["global", "project"]);
-  assert.deepEqual(sources.map((item) => item.description), ["Global profile", "Project profile"]);
+  assert.deepEqual(
+    sources.map((item) => item.scope),
+    ["global", "project"],
+  );
+  assert.deepEqual(
+    sources.map((item) => item.description),
+    ["Global profile", "Project profile"],
+  );
 
-  response = await PATCH(jsonRequest("PATCH", {
-    cwd,
-    scope: "global",
-    name: "api-test-agent",
-    enabled: false,
-  }));
+  response = await PATCH(
+    jsonRequest("PATCH", {
+      cwd,
+      scope: "global",
+      name: "api-test-agent",
+      enabled: false,
+    }),
+  );
   assert.equal(response.status, 200);
   assert.equal((await response.json()).profile.enabled, false);
-  response = await GET(new Request(`http://localhost/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`));
-  const toggledSources = (await response.json()).profiles.filter((item) => item.name === "api-test-agent");
+  response = await GET(
+    new Request(`http://localhost/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`),
+  );
+  const toggledSources = (await response.json()).profiles.filter(
+    (item) => item.name === "api-test-agent",
+  );
   assert.equal(toggledSources.find((item) => item.scope === "global").enabled, false);
-  assert.equal(toggledSources.find((item) => item.scope === "global").description, "Global profile");
+  assert.equal(
+    toggledSources.find((item) => item.scope === "global").description,
+    "Global profile",
+  );
   assert.equal(toggledSources.find((item) => item.scope === "global").loadSkills, true);
   assert.equal(toggledSources.find((item) => item.scope === "global").loadExtensions, true);
   assert.equal(toggledSources.find((item) => item.scope === "project").enabled, true);
 
   response = await DELETE(jsonRequest("DELETE", { cwd, scope: "project", name: "api-test-agent" }));
   assert.equal(response.status, 200);
-  response = await GET(new Request(`http://localhost/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`));
+  response = await GET(
+    new Request(`http://localhost/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`),
+  );
   assert.deepEqual(
-    (await response.json()).profiles.filter((item) => item.name === "api-test-agent").map((item) => item.scope),
+    (await response.json()).profiles
+      .filter((item) => item.name === "api-test-agent")
+      .map((item) => item.scope),
     ["global"],
   );
 
@@ -149,11 +188,15 @@ test("profiles route rejects missing paths, malformed profiles, and unsafe names
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "profile required" });
 
-  response = await PUT(jsonRequest("PUT", { cwd, scope: "project", profile: profile({ name: "../escape" }) }));
+  response = await PUT(
+    jsonRequest("PUT", { cwd, scope: "project", profile: profile({ name: "../escape" }) }),
+  );
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /Agent name may contain only/);
 
-  response = await PUT(jsonRequest("PUT", { cwd, scope: "project", profile: profile({ thinking: "extreme" }) }));
+  response = await PUT(
+    jsonRequest("PUT", { cwd, scope: "project", profile: profile({ thinking: "extreme" }) }),
+  );
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /Invalid thinking level/);
 
@@ -169,7 +212,9 @@ test("profiles route rejects missing paths, malformed profiles, and unsafe names
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "scope must be global or project" });
 
-  response = await PATCH(jsonRequest("PATCH", { cwd, scope: "project", name: "missing", enabled: false }));
+  response = await PATCH(
+    jsonRequest("PATCH", { cwd, scope: "project", name: "missing", enabled: false }),
+  );
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { error: "Agent profile not found" });
 

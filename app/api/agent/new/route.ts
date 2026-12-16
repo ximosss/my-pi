@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingLevel } from "@/lib/pi-sdk/types";
 import { existsSync } from "fs";
 import { randomUUID } from "crypto";
 import { createChatWorkspace } from "@/lib/chat-workspace";
 import { allowFileRoot } from "@/lib/file-access";
-import { invalidateSessionListCache } from "@/lib/session-reader";
+import { getKernel } from "@/lib/kernel";
 import { startRpcSession } from "@/lib/rpc-manager";
 import { getProject, isPathInProject, isProjectId } from "@/lib/projects";
 import { getRemoteHostForProject } from "@/lib/federation";
@@ -52,7 +52,7 @@ export async function POST(req: Request) {
     const remoteTarget =
       typeof command.projectId === "string" ? getRemoteHostForProject(command.projectId) : null;
     if (remoteTarget) {
-      return remoteTarget.host.createSession(remoteTarget.link, rawCwd, command);
+      return await remoteTarget.host.createSession(remoteTarget.link, rawCwd, command);
     }
 
     // Use a one-time key so startRpcSession's lock doesn't conflict with real session ids
@@ -138,7 +138,7 @@ export async function POST(req: Request) {
     // in sync so the new cwd is immediately readable via /api/files. Without this,
     // a file request under a brand-new cwd would 403 for up to the cache TTL.
     allowFileRoot(cwd);
-    invalidateSessionListCache();
+    getKernel().sessionStore.invalidateSessionListCache();
 
     const state = (await session.send({ type: "get_state" })) as {
       model?: { id: string; provider: string };

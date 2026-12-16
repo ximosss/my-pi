@@ -1,37 +1,21 @@
 import { randomUUID } from "crypto";
 import { execFile } from "child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "fs";
+import { mkdirSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
-import { basename, dirname, join } from "path";
+import { basename, join } from "path";
 import { promisify } from "util";
-import { fileURLToPath, pathToFileURL } from "url";
 import { NextResponse } from "next/server";
+import { exportSessionHtmlFromFile, resolvePiCliPath } from "@/lib/pi-sdk/env";
 import { resolveSessionPath } from "@/lib/session-reader";
 
 const execFileAsync = promisify(execFile);
 
 export const runtime = "nodejs";
 
-type PiCodingAgentModule = {
-  getPackageDir: () => string;
-};
-
-type ExportHtmlModule = {
-  exportFromFile: (inputPath: string, outputPath: string) => Promise<string>;
-};
-
-async function getPiPackageDir(): Promise<string | null> {
-  try {
-    const { getPackageDir } = (await import("@earendil-works/pi-coding-agent")) as PiCodingAgentModule;
-    return getPackageDir();
-  } catch {
-    return null;
-  }
-}
-
 function encodeHeaderValue(value: string): string {
-  return encodeURIComponent(value).replace(/[!'()*]/g, (ch) =>
-    `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 }
 
@@ -39,43 +23,6 @@ function getContentDisposition(fileName: string, inline: boolean): string {
   const fallback = fileName.replace(/[^\x20-\x7E]|["\\;\r\n]/g, "_") || "session.html";
   const disposition = inline ? "inline" : "attachment";
   return `${disposition}; filename="${fallback}"; filename*=UTF-8''${encodeHeaderValue(fileName)}`;
-}
-
-async function getPiCliPath(): Promise<string | null> {
-  const candidates = new Set<string>();
-  const packageDir = await getPiPackageDir();
-
-  if (packageDir) {
-    candidates.add(join(packageDir, "dist", "cli.js"));
-  }
-
-  try {
-    const resolver = (import.meta as ImportMeta & {
-      resolve?: (specifier: string) => string | Promise<string>;
-    }).resolve;
-    if (typeof resolver === "function") {
-      const indexUrl = await resolver("@earendil-works/pi-coding-agent");
-      candidates.add(join(dirname(fileURLToPath(indexUrl)), "cli.js"));
-    }
-  } catch {
-    // Next.js production bundles can strip import.meta.resolve.
-  }
-
-  candidates.add(
-    join(
-      process.cwd(),
-      "node_modules",
-      "@earendil-works",
-      "pi-coding-agent",
-      "dist",
-      "cli.js"
-    )
-  );
-
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
 }
 
 /**
@@ -127,19 +74,15 @@ function patchExportHtml(html: string): string {
   const n = (s: string) => s.replace(/\r\n/g, "\n");
   html = n(html);
 
-  const replaceRequired = (source: string, name: string, search: string, replacement: string) => {
+  const replaceIfPresent = (source: string, search: string, replacement: string) => {
     const normalizedSearch = n(search);
     const normalizedReplacement = n(replacement);
-    const matches = source.split(normalizedSearch).length - 1;
-    if (matches !== 1) {
-      throw new Error(`Failed to patch exported HTML: ${name} expected 1 match, found ${matches}`);
-    }
+    if (!source.includes(normalizedSearch)) return source;
     return source.replace(normalizedSearch, normalizedReplacement);
   };
 
-  html = replaceRequired(
+  html = replaceIfPresent(
     html,
-    "sortChildren",
     `        function sortChildren(node) {
           node.children.sort((a, b) =>
             new Date(a.entry.timestamp).getTime() - new Date(b.entry.timestamp).getTime()
@@ -157,12 +100,11 @@ function patchExportHtml(html: string): string {
               stack.push(node.children[i]);
             }
           }
-        }`
+        }`,
   );
 
-  html = replaceRequired(
+  html = replaceIfPresent(
     html,
-    "mapNodes",
     `          function mapNodes(node) {
             treeNodeMap.set(node.entry.id, node);
             node.children.forEach(mapNodes);
@@ -175,12 +117,11 @@ function patchExportHtml(html: string): string {
             for (let i = node.children.length - 1; i >= 0; i--) {
               stack.push(node.children[i]);
             }
-          }`
+          }`,
   );
 
-  html = replaceRequired(
+  html = replaceIfPresent(
     html,
-    "markActive",
     `        function markActive(node) {
           let has = activePathIds.has(node.entry.id);
           for (const child of node.children) {
@@ -208,14 +149,14 @@ function patchExportHtml(html: string): string {
             }
             containsActive.set(node, has);
           }
-        }`
+        }`,
   );
 
   return html;
 }
 
 async function exportSession(filePath: string, outputPath: string): Promise<void> {
-  const cliPath = await getPiCliPath();
+  const cliPath = await resolvePiCliPath();
   if (cliPath) {
     await execFileAsync(process.execPath, [cliPath, "--export", filePath, outputPath], {
       cwd: process.cwd(),
@@ -230,18 +171,10 @@ async function exportSession(filePath: string, outputPath: string): Promise<void
     return;
   }
 
-  const packageDir = await getPiPackageDir();
-  if (!packageDir) throw new Error("pi CLI not found");
-
-  const exporterUrl = pathToFileURL(join(packageDir, "dist", "core", "export-html", "index.js")).href;
-  const { exportFromFile } = (await import(exporterUrl)) as ExportHtmlModule;
-  await exportFromFile(filePath, outputPath);
+  await exportSessionHtmlFromFile(filePath, outputPath);
 }
 
-export async function GET(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const inline = new URL(req.url).searchParams.get("inline") === "1";
 

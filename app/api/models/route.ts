@@ -1,12 +1,10 @@
 import { stat } from "fs/promises";
 import { tmpdir } from "os";
 import { resolve } from "path";
-import {
-  createAgentSessionServices,
-  getAgentDir,
-  type SettingsManager,
-} from "@earendil-works/pi-coding-agent";
-import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import { getAgentDir } from "@/lib/pi-sdk/env";
+import { createAgentSessionServices } from "@/lib/pi-sdk/runtime";
+import type { SettingsManager } from "@/lib/pi-sdk/types";
+import { getSupportedThinkingLevels } from "@/lib/pi-sdk/models";
 import {
   loadModelsWithCache,
   withModelRuntimeError,
@@ -113,7 +111,11 @@ export async function GET(req: Request) {
   const remoteProject = url.searchParams.get("projectId");
   const remoteTarget = remoteProject ? getRemoteHostForProject(remoteProject) : null;
   if (remoteTarget) {
-    return remoteTarget.host.fetchModels(url.searchParams.get("cwd"));
+    try {
+      return await remoteTarget.host.fetchModels(url.searchParams.get("cwd"));
+    } catch {
+      return Response.json(withSafeModelLoadFailure(EMPTY_MODELS));
+    }
   }
   const requestedCwd = url.searchParams.get("cwd");
   if (!requestedCwd) {

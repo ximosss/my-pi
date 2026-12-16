@@ -6,7 +6,7 @@ import { getKernel } from "@/lib/kernel";
 export const dynamic = "force-dynamic";
 
 const CURRENT_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0";
-const NPM_LATEST_URL = "https://registry.npmjs.org/@agegr%2Fpi-web/latest";
+const NPM_LATEST_URL = "https://registry.npmjs.org/my-pi/latest";
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 5_000;
 // My Pi is built from a reviewed, pinned source tree. Do not make an

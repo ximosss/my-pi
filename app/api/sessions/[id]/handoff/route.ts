@@ -1,10 +1,22 @@
 import { existsSync } from "fs";
 import { NextResponse } from "next/server";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@/lib/pi-sdk/sessions";
 import { getRpcSession, startRpcSession } from "@/lib/rpc-manager";
-import { cacheSessionPath, getLatestModelChange, invalidateSessionListCache, resolveSessionPath } from "@/lib/session-reader";
-import { appendHandoffContext, appendHandoffRelation, materializeHandoffSession } from "@/lib/session-handoff";
-import { appendSessionProjectMembership, readSessionProjectMembership } from "@/lib/session-project";
+import {
+  cacheSessionPath,
+  getLatestModelChange,
+  invalidateSessionListCache,
+  resolveSessionPath,
+} from "@/lib/session-reader";
+import {
+  appendHandoffContext,
+  appendHandoffRelation,
+  materializeHandoffSession,
+} from "@/lib/session-handoff";
+import {
+  appendSessionProjectMembership,
+  readSessionProjectMembership,
+} from "@/lib/session-project";
 import { appendSessionToolSelection, readSessionToolSelection } from "@/lib/session-tool-selection";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import { appendSessionGoal, inheritSessionGoal, readSessionGoal } from "@/lib/session-goal";
@@ -14,7 +26,8 @@ export const dynamic = "force-dynamic";
 
 const MAX_HANDOFF_SUMMARY_CHARS = 100_000;
 const MAX_HANDOFF_COMMAND_CHARS = 10_000;
-const HANDOFF_START_PROMPT = "Continue the work described in the handoff context. Verify the current state, then proceed with the next appropriate step.";
+const HANDOFF_START_PROMPT =
+  "Continue the work described in the handoff context. Verify the current state, then proceed with the next appropriate step.";
 type RouteContext = { params: Promise<{ id: string }> };
 
 function hasHandoffContent(entries: readonly SessionEntry[]): boolean {
@@ -28,18 +41,21 @@ function hasHandoffContent(entries: readonly SessionEntry[]): boolean {
 function latestThinkingLevel(entries: readonly SessionEntry[]): string | null {
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index];
-    if (entry.type === "thinking_level_change" && typeof entry.thinkingLevel === "string") return entry.thinkingLevel;
+    if (entry.type === "thinking_level_change" && typeof entry.thinkingLevel === "string")
+      return entry.thinkingLevel;
   }
   return null;
 }
 
 export async function POST(req: Request, { params }: RouteContext) {
-  if (!isApiRequestAllowed(req)) return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
-  if (!hasJsonContentType(req)) return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
+  if (!isApiRequestAllowed(req))
+    return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
+  if (!hasJsonContentType(req))
+    return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
   const { id } = await params;
 
   try {
-    const body = await req.json() as { summary?: unknown; command?: unknown };
+    const body = (await req.json()) as { summary?: unknown; command?: unknown };
     if (typeof body.summary !== "string" || !body.summary.trim()) {
       return NextResponse.json({ error: "Handoff summary is required" }, { status: 400 });
     }
@@ -49,17 +65,21 @@ export async function POST(req: Request, { params }: RouteContext) {
     }
     const command = body.command === undefined ? "/handoff" : body.command;
     if (
-      typeof command !== "string"
-      || command.length > MAX_HANDOFF_COMMAND_CHARS
-      || !/^\/handoff(?:[ \t]+[^\r\n]*)?$/.test(command)
+      typeof command !== "string" ||
+      command.length > MAX_HANDOFF_COMMAND_CHARS ||
+      !/^\/handoff(?:[ \t]+[^\r\n]*)?$/.test(command)
     ) {
       return NextResponse.json({ error: "Invalid handoff command" }, { status: 400 });
     }
 
     const rpc = getRpcSession(id);
     const liveRpc = rpc?.isAlive() ? rpc : undefined;
-    if (liveRpc?.isRunning()) return NextResponse.json({ error: "Wait for the current response to finish" }, { status: 409 });
-    const sourcePath = liveRpc?.sessionFile || await resolveSessionPath(id);
+    if (liveRpc?.isRunning())
+      return NextResponse.json(
+        { error: "Wait for the current response to finish" },
+        { status: 409 },
+      );
+    const sourcePath = liveRpc?.sessionFile || (await resolveSessionPath(id));
     if (!sourcePath || !existsSync(sourcePath)) {
       return NextResponse.json({ error: "Session must be saved before handoff" }, { status: 409 });
     }
@@ -69,7 +89,9 @@ export async function POST(req: Request, { params }: RouteContext) {
     if (!hasHandoffContent(sourceEntries)) {
       return NextResponse.json({ error: "Cannot hand off an empty session" }, { status: 409 });
     }
-    const target = SessionManager.create(source.getCwd(), source.getSessionDir(), { parentSession: sourcePath });
+    const target = SessionManager.create(source.getCwd(), source.getSessionDir(), {
+      parentSession: sourcePath,
+    });
     const targetPath = target.getSessionFile();
     if (!targetPath) throw new Error("Failed to create handoff session");
 
@@ -81,16 +103,18 @@ export async function POST(req: Request, { params }: RouteContext) {
       appendSessionGoal(target, "set", inheritSessionGoal(sourceGoal, id, createdAt));
     }
 
-    const membership = liveRpc?.projectId !== undefined
-      ? { explicit: true, projectId: liveRpc.projectId }
-      : readSessionProjectMembership(sourceEntries);
+    const membership =
+      liveRpc?.projectId !== undefined
+        ? { explicit: true, projectId: liveRpc.projectId }
+        : readSessionProjectMembership(sourceEntries);
     if (membership.explicit) appendSessionProjectMembership(target, membership.projectId);
 
     const model = liveRpc?.inner.model
       ? { provider: liveRpc.inner.model.provider, modelId: liveRpc.inner.model.id }
       : getLatestModelChange(sourceEntries);
     if (model) target.appendModelChange(model.provider, model.modelId);
-    const thinkingLevel = liveRpc?.inner.agent.state?.thinkingLevel ?? latestThinkingLevel(sourceEntries);
+    const thinkingLevel =
+      liveRpc?.inner.agent.state?.thinkingLevel ?? latestThinkingLevel(sourceEntries);
     if (thinkingLevel) target.appendThinkingLevelChange(thinkingLevel);
     const tools = readSessionToolSelection(sourceEntries);
     if (tools !== undefined) appendSessionToolSelection(target, tools);
@@ -122,6 +146,9 @@ export async function POST(req: Request, { params }: RouteContext) {
     }
     return NextResponse.json({ ok: true, newSessionId, started, ...(warning ? { warning } : {}) });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : String(error) },
+      { status: 500 },
+    );
   }
 }
