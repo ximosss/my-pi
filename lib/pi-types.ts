@@ -1,17 +1,18 @@
 import type {
   AgentSessionEvent,
   BashOperations,
+  PromptDisposition,
   SessionManager,
   SettingsManager,
   SlashCommandInfo,
   Theme,
-} from "@earendil-works/pi-coding-agent";
+} from "./pi-sdk/types";
 import type {
   AgentLoopTurnUpdate,
   AgentMessage as PiAgentMessage,
   PrepareNextTurnContext,
-} from "@earendil-works/pi-agent-core";
-import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
+} from "./pi-sdk/types";
+import type { ImageContent, TextContent } from "./pi-sdk/types";
 
 export interface ContextUsage {
   percent: number | null;
@@ -173,7 +174,7 @@ export interface AgentSessionLike {
       images?: Array<{ type: "image"; data: string; mimeType: string }>;
       streamingBehavior?: "steer" | "followUp";
       source?: "interactive" | "rpc";
-      preflightResult?: (success: boolean) => void;
+      preflightResult?: (disposition: PromptDisposition | boolean) => void;
     },
   ): Promise<void>;
   sendCustomMessage<T = unknown>(
@@ -217,11 +218,11 @@ export interface AgentSessionLike {
   steer(
     text: string,
     images?: Array<{ type: "image"; data: string; mimeType: string }>,
-  ): Promise<void>;
+  ): Promise<unknown>;
   followUp(
     text: string,
     images?: Array<{ type: "image"; data: string; mimeType: string }>,
-  ): Promise<void>;
+  ): Promise<unknown>;
   readonly pendingMessageCount: number;
   getSteeringMessages(): readonly string[];
   getFollowUpMessages(): readonly string[];

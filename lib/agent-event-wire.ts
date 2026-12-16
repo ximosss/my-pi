@@ -1,4 +1,4 @@
-import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { JsonAgentSessionEvent } from "./pi-sdk/types";
 
 export interface AgentEventLike {
   type: string;

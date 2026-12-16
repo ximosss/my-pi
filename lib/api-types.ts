@@ -1,4 +1,4 @@
-import type { ResourceDiagnostic } from "@earendil-works/pi-coding-agent";
+import type { ResourceDiagnostic } from "./pi-sdk/types";
 import type { SubagentProfile } from "./subagents";
 import type { ToolPolicyState, ToolSourceInfo } from "./tool-types";
 

@@ -13,6 +13,9 @@ const PRIVATE_FILES = [
   "models-store.json",
   "trust.json",
   "pi-web-session-index.json",
+  "my-pi-index.sqlite",
+  "my-pi-index.sqlite-wal",
+  "my-pi-index.sqlite-shm",
   "web-push.json",
   path.join("pi-web", "projects.json"),
 ];
