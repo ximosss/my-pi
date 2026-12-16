@@ -1,4 +1,4 @@
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime } from "./pi-sdk/models";
 import type { ProviderUsageId } from "./provider-usage-ids";
 
 export { PROVIDER_USAGE_IDS, isProviderUsageId, type ProviderUsageId } from "./provider-usage-ids";
@@ -52,7 +52,8 @@ export type ProviderUsageResult =
   | { providerId: ProviderUsageId; status: "ready"; report: UsageReport }
   | { providerId: ProviderUsageId; status: "auth-unavailable" | "query-failed"; message: string };
 
-const CODEX_RESET_CREDITS_ENDPOINT = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
+const CODEX_RESET_CREDITS_ENDPOINT =
+  "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 const CODEX_RESET_CONSUME_ENDPOINT = `${CODEX_RESET_CREDITS_ENDPOINT}/consume`;
 
 type ResolvedProviderAuth = {
@@ -90,7 +91,9 @@ const CURRENCY: Record<"moonshotai" | "moonshotai-cn" | "minimax" | "minimax-cn"
   "minimax-cn": "CNY",
 };
 
-export async function queryProviderUsage(providerId: ProviderUsageId): Promise<ProviderUsageResult> {
+export async function queryProviderUsage(
+  providerId: ProviderUsageId,
+): Promise<ProviderUsageResult> {
   const runtime = await ModelRuntime.create({ refreshOnCreate: false });
   const provider = runtime.getProvider(providerId);
   if (!provider || !isOfficialProviderUsageOrigin(providerId, provider.baseUrl)) {
@@ -100,24 +103,33 @@ export async function queryProviderUsage(providerId: ProviderUsageId): Promise<P
   try {
     resolved = await runtime.getAuth(providerId);
   } catch {
-    return { providerId, status: "auth-unavailable", message: "Provider authentication is unavailable." };
+    return {
+      providerId,
+      status: "auth-unavailable",
+      message: "Provider authentication is unavailable.",
+    };
   }
   if (!resolved) {
-    return { providerId, status: "auth-unavailable", message: "Connect this provider before querying usage." };
+    return {
+      providerId,
+      status: "auth-unavailable",
+      message: "Connect this provider before querying usage.",
+    };
   }
 
   try {
     // Codex CLI fetches usage and detailed reset credits concurrently, then
     // falls back to the reset-credit summary embedded in the usage response.
-    const resetCreditDetails = providerId === "openai-codex"
-      ? queryCodexResetCreditDetails(resolved.auth)
-      : null;
+    const resetCreditDetails =
+      providerId === "openai-codex" ? queryCodexResetCreditDetails(resolved.auth) : null;
     const payload = await fetchJson(providerId, resolved.auth);
     const capturedAt = Date.now();
     const report = normalize(providerId, payload, capturedAt);
     if (providerId === "openai-codex") {
       const detailedCount = await resetCreditDetails;
-      report.resetCredits = { availableCount: detailedCount ?? report.resetCredits?.availableCount ?? 0 };
+      report.resetCredits = {
+        availableCount: detailedCount ?? report.resetCredits?.availableCount ?? 0,
+      };
     }
     return { providerId, status: "ready", report };
   } catch {
@@ -125,7 +137,10 @@ export async function queryProviderUsage(providerId: ProviderUsageId): Promise<P
   }
 }
 
-async function fetchJson(providerId: ProviderUsageId, auth: ResolvedProviderAuth): Promise<Record<string, unknown>> {
+async function fetchJson(
+  providerId: ProviderUsageId,
+  auth: ResolvedProviderAuth,
+): Promise<Record<string, unknown>> {
   if (auth.baseUrl && !isOfficialProviderUsageOrigin(providerId, auth.baseUrl)) {
     throw new Error("A custom provider origin cannot be used for official usage queries.");
   }
@@ -154,7 +169,8 @@ function authHeaders(auth: ResolvedProviderAuth): Headers {
   for (const [name, value] of Object.entries(auth.headers ?? {})) {
     if (typeof value === "string") headers.set(name, value);
   }
-  if (!headers.has("authorization") && auth.apiKey) headers.set("Authorization", `Bearer ${auth.apiKey}`);
+  if (!headers.has("authorization") && auth.apiKey)
+    headers.set("Authorization", `Bearer ${auth.apiKey}`);
   return headers;
 }
 
@@ -188,7 +204,10 @@ export async function consumeCodexRateLimitResetCredit(
   }
   const resolved = await runtime.getAuth("openai-codex");
   if (!resolved) throw new Error("Connect OpenAI Codex before resetting usage.");
-  if (resolved.auth.baseUrl && !isOfficialProviderUsageOrigin("openai-codex", resolved.auth.baseUrl)) {
+  if (
+    resolved.auth.baseUrl &&
+    !isOfficialProviderUsageOrigin("openai-codex", resolved.auth.baseUrl)
+  ) {
     throw new Error("A custom provider origin cannot be used for an official usage reset.");
   }
 
@@ -206,7 +225,12 @@ export async function consumeCodexRateLimitResetCredit(
   const parsed: unknown = JSON.parse(body);
   if (!isRecord(parsed)) throw new Error("The usage limit reset returned an invalid response.");
   const outcome = parsed.code;
-  if (outcome !== "reset" && outcome !== "nothing_to_reset" && outcome !== "no_credit" && outcome !== "already_redeemed") {
+  if (
+    outcome !== "reset" &&
+    outcome !== "nothing_to_reset" &&
+    outcome !== "no_credit" &&
+    outcome !== "already_redeemed"
+  ) {
     throw new Error("The usage limit reset returned an unknown outcome.");
   }
   return {
@@ -219,7 +243,10 @@ function resetCreditCount(value: Record<string, unknown> | undefined): number | 
   return nonnegativeInteger(value?.available_count);
 }
 
-export function isOfficialProviderUsageOrigin(providerId: ProviderUsageId, baseUrl: string | undefined): boolean {
+export function isOfficialProviderUsageOrigin(
+  providerId: ProviderUsageId,
+  baseUrl: string | undefined,
+): boolean {
   if (!baseUrl) return false;
   try {
     return new URL(baseUrl).origin === new URL(ENDPOINTS[providerId]).origin;
@@ -228,16 +255,26 @@ export function isOfficialProviderUsageOrigin(providerId: ProviderUsageId, baseU
   }
 }
 
-function normalize(providerId: ProviderUsageId, payload: Record<string, unknown>, capturedAt: number): UsageReport {
+function normalize(
+  providerId: ProviderUsageId,
+  payload: Record<string, unknown>,
+  capturedAt: number,
+): UsageReport {
   switch (providerId) {
-    case "openai-codex": return normalizeCodex(payload, capturedAt);
-    case "deepseek": return normalizeDeepSeek(payload, capturedAt);
-    case "openrouter": return normalizeOpenRouter(payload, capturedAt);
-    case "vercel-ai-gateway": return normalizeVercel(payload, capturedAt);
+    case "openai-codex":
+      return normalizeCodex(payload, capturedAt);
+    case "deepseek":
+      return normalizeDeepSeek(payload, capturedAt);
+    case "openrouter":
+      return normalizeOpenRouter(payload, capturedAt);
+    case "vercel-ai-gateway":
+      return normalizeVercel(payload, capturedAt);
     case "moonshotai":
-    case "moonshotai-cn": return normalizeMoonshot(providerId, payload, capturedAt);
+    case "moonshotai-cn":
+      return normalizeMoonshot(providerId, payload, capturedAt);
     case "minimax":
-    case "minimax-cn": return normalizeMiniMax(providerId, payload, capturedAt);
+    case "minimax-cn":
+      return normalizeMiniMax(providerId, payload, capturedAt);
   }
 }
 
@@ -252,7 +289,10 @@ export function normalizeProviderUsagePayload(
 function normalizeCodex(payload: Record<string, unknown>, capturedAt: number): UsageReport {
   const buckets: UsageBucket[] = [];
   const addGroup = (group: Record<string, unknown>, groupLabel: string, groupId: string) => {
-    for (const [position, raw] of [["primary", group.primary_window], ["secondary", group.secondary_window]] as const) {
+    for (const [position, raw] of [
+      ["primary", group.primary_window],
+      ["secondary", group.secondary_window],
+    ] as const) {
       const window = record(raw);
       const used = number(window?.used_percent);
       if (used === undefined) continue;
@@ -272,16 +312,30 @@ function normalizeCodex(payload: Record<string, unknown>, capturedAt: number): U
   };
   const rateLimit = record(payload.rate_limit);
   if (rateLimit) addGroup(rateLimit, "Codex", "codex");
-  const additional = Array.isArray(payload.additional_rate_limits) ? payload.additional_rate_limits : [];
+  const additional = Array.isArray(payload.additional_rate_limits)
+    ? payload.additional_rate_limits
+    : [];
   additional.forEach((item, index) => {
     const value = record(item);
     const rate = record(value?.rate_limit);
-    if (rate) addGroup(rate, stringValue(value?.limit_name) ?? `Limit ${index + 1}`, stringValue(value?.metered_feature) ?? `additional-${index}`);
+    if (rate)
+      addGroup(
+        rate,
+        stringValue(value?.limit_name) ?? `Limit ${index + 1}`,
+        stringValue(value?.metered_feature) ?? `additional-${index}`,
+      );
   });
   const metrics: UsageMetric[] = [];
   const credits = record(payload.credits);
-  if (credits?.unlimited === true) metrics.push({ id: "credits", label: "Credits", value: "Unlimited" });
-  else if (number(credits?.balance) !== undefined) metrics.push({ id: "credits", label: "Credits", value: number(credits?.balance)!, unit: "count" });
+  if (credits?.unlimited === true)
+    metrics.push({ id: "credits", label: "Credits", value: "Unlimited" });
+  else if (number(credits?.balance) !== undefined)
+    metrics.push({
+      id: "credits",
+      label: "Credits",
+      value: number(credits?.balance)!,
+      unit: "count",
+    });
   if (!buckets.length && !metrics.length) throw new Error("Codex returned no usage data.");
   const availableResetCredits = resetCreditCount(record(payload.rate_limit_reset_credits));
   return {
@@ -290,24 +344,50 @@ function normalizeCodex(payload: Record<string, unknown>, capturedAt: number): U
     capturedAt,
     buckets,
     metrics,
-    ...(availableResetCredits !== undefined ? { resetCredits: { availableCount: availableResetCredits } } : {}),
+    ...(availableResetCredits !== undefined
+      ? { resetCredits: { availableCount: availableResetCredits } }
+      : {}),
   };
 }
 
 function normalizeDeepSeek(payload: Record<string, unknown>, capturedAt: number): UsageReport {
-  const metrics: UsageMetric[] = [{ id: "availability", label: "API calls", value: payload.is_available === true ? "Available" : "Unavailable" }];
+  const metrics: UsageMetric[] = [
+    {
+      id: "availability",
+      label: "API calls",
+      value: payload.is_available === true ? "Available" : "Unavailable",
+    },
+  ];
   const rows = Array.isArray(payload.balance_infos) ? payload.balance_infos : [];
   for (const row of rows) {
     const value = record(row);
-    const currency = value?.currency === "CNY" || value?.currency === "USD" ? value.currency : undefined;
+    const currency =
+      value?.currency === "CNY" || value?.currency === "USD" ? value.currency : undefined;
     if (!currency) continue;
-    for (const [id, label, field] of [["total", "Total balance", "total_balance"], ["granted", "Granted balance", "granted_balance"], ["topped-up", "Topped-up balance", "topped_up_balance"]] as const) {
+    for (const [id, label, field] of [
+      ["total", "Total balance", "total_balance"],
+      ["granted", "Granted balance", "granted_balance"],
+      ["topped-up", "Topped-up balance", "topped_up_balance"],
+    ] as const) {
       const amount = decimal(value?.[field]);
-      if (amount !== undefined) metrics.push({ id: `${currency.toLowerCase()}-${id}`, label, value: amount, unit: "currency", currency });
+      if (amount !== undefined)
+        metrics.push({
+          id: `${currency.toLowerCase()}-${id}`,
+          label,
+          value: amount,
+          unit: "currency",
+          currency,
+        });
     }
   }
   if (rows.length === 0) throw new Error("DeepSeek returned no balance data.");
-  return { providerId: "deepseek", providerName: PROVIDER_NAMES.deepseek, capturedAt, buckets: [], metrics };
+  return {
+    providerId: "deepseek",
+    providerName: PROVIDER_NAMES.deepseek,
+    capturedAt,
+    buckets: [],
+    metrics,
+  };
 }
 
 function normalizeOpenRouter(payload: Record<string, unknown>, capturedAt: number): UsageReport {
@@ -316,48 +396,109 @@ function normalizeOpenRouter(payload: Record<string, unknown>, capturedAt: numbe
   const buckets: UsageBucket[] = [];
   const limit = nonnegative(data.limit);
   const remaining = nonnegative(data.limit_remaining);
-  if (limit !== undefined) buckets.push({ id: "key-limit", label: "Key limit", limit, ...(remaining !== undefined ? { remaining, used: Math.max(0, limit - remaining) } : {}), unit: "currency", currency: "USD", ...(stringValue(data.limit_reset) ? { period: stringValue(data.limit_reset) } : {}) });
+  if (limit !== undefined)
+    buckets.push({
+      id: "key-limit",
+      label: "Key limit",
+      limit,
+      ...(remaining !== undefined ? { remaining, used: Math.max(0, limit - remaining) } : {}),
+      unit: "currency",
+      currency: "USD",
+      ...(stringValue(data.limit_reset) ? { period: stringValue(data.limit_reset) } : {}),
+    });
   const metrics: UsageMetric[] = [];
-  for (const [id, label, field] of [["daily", "Usage today", "usage_daily"], ["weekly", "Usage this week", "usage_weekly"], ["monthly", "Usage this month", "usage_monthly"], ["total", "All-time usage", "usage"]] as const) {
+  for (const [id, label, field] of [
+    ["daily", "Usage today", "usage_daily"],
+    ["weekly", "Usage this week", "usage_weekly"],
+    ["monthly", "Usage this month", "usage_monthly"],
+    ["total", "All-time usage", "usage"],
+  ] as const) {
     const amount = nonnegative(data[field]);
-    if (amount !== undefined) metrics.push({ id, label, value: amount, unit: "currency", currency: "USD" });
+    if (amount !== undefined)
+      metrics.push({ id, label, value: amount, unit: "currency", currency: "USD" });
   }
   if (!buckets.length && !metrics.length) throw new Error("OpenRouter returned no usage data.");
-  return { providerId: "openrouter", providerName: PROVIDER_NAMES.openrouter, capturedAt, buckets, metrics };
+  return {
+    providerId: "openrouter",
+    providerName: PROVIDER_NAMES.openrouter,
+    capturedAt,
+    buckets,
+    metrics,
+  };
 }
 
 function normalizeVercel(payload: Record<string, unknown>, capturedAt: number): UsageReport {
   const balance = decimal(payload.balance);
   const used = decimal(payload.total_used);
-  if (balance === undefined && used === undefined) throw new Error("Vercel returned no credit data.");
+  if (balance === undefined && used === undefined)
+    throw new Error("Vercel returned no credit data.");
   return {
     providerId: "vercel-ai-gateway",
     providerName: PROVIDER_NAMES["vercel-ai-gateway"],
     capturedAt,
     buckets: [],
     metrics: [
-      ...(balance !== undefined ? [{ id: "balance", label: "Credit balance", value: balance, unit: "currency" as const, currency: "USD" }] : []),
-      ...(used !== undefined ? [{ id: "spent", label: "Lifetime spend", value: used, unit: "currency" as const, currency: "USD" }] : []),
+      ...(balance !== undefined
+        ? [
+            {
+              id: "balance",
+              label: "Credit balance",
+              value: balance,
+              unit: "currency" as const,
+              currency: "USD",
+            },
+          ]
+        : []),
+      ...(used !== undefined
+        ? [
+            {
+              id: "spent",
+              label: "Lifetime spend",
+              value: used,
+              unit: "currency" as const,
+              currency: "USD",
+            },
+          ]
+        : []),
     ],
   };
 }
 
-function normalizeMoonshot(providerId: "moonshotai" | "moonshotai-cn", payload: Record<string, unknown>, capturedAt: number): UsageReport {
+function normalizeMoonshot(
+  providerId: "moonshotai" | "moonshotai-cn",
+  payload: Record<string, unknown>,
+  capturedAt: number,
+): UsageReport {
   const data = record(payload.data);
-  if (payload.code !== 0 || payload.status !== true || !data) throw new Error("Moonshot returned an unsuccessful response.");
+  if (payload.code !== 0 || payload.status !== true || !data)
+    throw new Error("Moonshot returned an unsuccessful response.");
   const metrics = [
     ["available", "Available balance", data.available_balance],
     ["voucher", "Voucher balance", data.voucher_balance],
     ["cash", "Cash balance", data.cash_balance],
   ].flatMap(([id, label, value]) => {
     const amount = number(value);
-    return amount === undefined ? [] : [{ id: String(id), label: String(label), value: String(amount), unit: "currency" as const, currency: CURRENCY[providerId] }];
+    return amount === undefined
+      ? []
+      : [
+          {
+            id: String(id),
+            label: String(label),
+            value: String(amount),
+            unit: "currency" as const,
+            currency: CURRENCY[providerId],
+          },
+        ];
   });
   if (!metrics.length) throw new Error("Moonshot returned no balance data.");
   return { providerId, providerName: PROVIDER_NAMES[providerId], capturedAt, buckets: [], metrics };
 }
 
-function normalizeMiniMax(providerId: "minimax" | "minimax-cn", payload: Record<string, unknown>, capturedAt: number): UsageReport {
+function normalizeMiniMax(
+  providerId: "minimax" | "minimax-cn",
+  payload: Record<string, unknown>,
+  capturedAt: number,
+): UsageReport {
   const base = record(payload.base_resp);
   if (base && base.status_code !== 0) throw new Error("MiniMax returned an unsuccessful response.");
   if (Array.isArray(payload.model_remains)) {
@@ -366,11 +507,37 @@ function normalizeMiniMax(providerId: "minimax" | "minimax-cn", payload: Record<
       const row = record(rowValue);
       if (!row) continue;
       const groupLabel = stringValue(row.model_name) ?? `Quota ${index + 1}`;
-      addMiniMaxWindow(buckets, row, groupLabel, "interval", "current_interval_remaining_percent", "current_interval_usage_count", "current_interval_total_count", "end_time", "start_time");
-      addMiniMaxWindow(buckets, row, groupLabel, "weekly", "current_weekly_remaining_percent", "current_weekly_usage_count", "current_weekly_total_count", "weekly_end_time", "weekly_start_time");
+      addMiniMaxWindow(
+        buckets,
+        row,
+        groupLabel,
+        "interval",
+        "current_interval_remaining_percent",
+        "current_interval_usage_count",
+        "current_interval_total_count",
+        "end_time",
+        "start_time",
+      );
+      addMiniMaxWindow(
+        buckets,
+        row,
+        groupLabel,
+        "weekly",
+        "current_weekly_remaining_percent",
+        "current_weekly_usage_count",
+        "current_weekly_total_count",
+        "weekly_end_time",
+        "weekly_start_time",
+      );
     }
     if (!buckets.length) throw new Error("MiniMax returned no quota data.");
-    return { providerId, providerName: PROVIDER_NAMES[providerId], capturedAt, buckets, metrics: [] };
+    return {
+      providerId,
+      providerName: PROVIDER_NAMES[providerId],
+      capturedAt,
+      buckets,
+      metrics: [],
+    };
   }
   const metrics = [
     ["available", "Available balance", payload.available_amount],
@@ -379,37 +546,89 @@ function normalizeMiniMax(providerId: "minimax" | "minimax-cn", payload: Record<
     ["credit", "Credit balance", payload.credit_balance],
   ].flatMap(([id, label, value]) => {
     const amount = decimal(value);
-    return amount === undefined ? [] : [{ id: String(id), label: String(label), value: amount, unit: "currency" as const, currency: CURRENCY[providerId] }];
+    return amount === undefined
+      ? []
+      : [
+          {
+            id: String(id),
+            label: String(label),
+            value: amount,
+            unit: "currency" as const,
+            currency: CURRENCY[providerId],
+          },
+        ];
   });
   if (!metrics.length) throw new Error("MiniMax returned no balance data.");
   return { providerId, providerName: PROVIDER_NAMES[providerId], capturedAt, buckets: [], metrics };
 }
 
-function addMiniMaxWindow(buckets: UsageBucket[], row: Record<string, unknown>, groupLabel: string, suffix: string, percentField: string, countField: string, totalField: string, endField: string, startField: string): void {
-  const status = number(row[`${suffix === "interval" ? "current_interval" : "current_weekly"}_status`]);
+function addMiniMaxWindow(
+  buckets: UsageBucket[],
+  row: Record<string, unknown>,
+  groupLabel: string,
+  suffix: string,
+  percentField: string,
+  countField: string,
+  totalField: string,
+  endField: string,
+  startField: string,
+): void {
+  const status = number(
+    row[`${suffix === "interval" ? "current_interval" : "current_weekly"}_status`],
+  );
   const end = number(row[endField]);
   const start = number(row[startField]);
   const percent = nonnegative(row[percentField]);
   if (status === 3) {
-    buckets.push({ id: `${groupLabel}:${suffix}`, label: suffix === "weekly" ? "Weekly" : "Rolling", groupLabel, remaining: 100, unit: "percent", period: "Unlimited" });
+    buckets.push({
+      id: `${groupLabel}:${suffix}`,
+      label: suffix === "weekly" ? "Weekly" : "Rolling",
+      groupLabel,
+      remaining: 100,
+      unit: "percent",
+      period: "Unlimited",
+    });
     return;
   }
   const total = nonnegativeInteger(row[totalField]);
   const count = nonnegativeInteger(row[countField]);
   if (total === undefined && percent === undefined) return;
-  const windowMinutes = end !== undefined && start !== undefined ? Math.max(1, Math.round((end - start) / 60_000)) : undefined;
+  const windowMinutes =
+    end !== undefined && start !== undefined
+      ? Math.max(1, Math.round((end - start) / 60_000))
+      : undefined;
   const resetsAt = end !== undefined ? Math.floor(end / 1_000) : undefined;
   if (total && count !== undefined) {
     let remaining = count;
     if (percent !== undefined) {
-      const asRemaining = count / total * 100;
-      const asUsed = (total - count) / total * 100;
+      const asRemaining = (count / total) * 100;
+      const asUsed = ((total - count) / total) * 100;
       if (Math.abs(asUsed - percent) < Math.abs(asRemaining - percent)) remaining = total - count;
     }
-    buckets.push({ id: `${groupLabel}:${suffix}`, label: suffix === "weekly" ? "Weekly" : "Rolling", groupLabel, used: total - remaining, remaining, limit: total, unit: "count", ...(windowMinutes ? { windowMinutes } : {}), ...(resetsAt ? { resetsAt } : {}) });
+    buckets.push({
+      id: `${groupLabel}:${suffix}`,
+      label: suffix === "weekly" ? "Weekly" : "Rolling",
+      groupLabel,
+      used: total - remaining,
+      remaining,
+      limit: total,
+      unit: "count",
+      ...(windowMinutes ? { windowMinutes } : {}),
+      ...(resetsAt ? { resetsAt } : {}),
+    });
     return;
   }
-  buckets.push({ id: `${groupLabel}:${suffix}`, label: suffix === "weekly" ? "Weekly" : "Rolling", groupLabel, used: 100 - clamp(percent!), remaining: clamp(percent!), limit: 100, unit: "percent", ...(windowMinutes ? { windowMinutes } : {}), ...(resetsAt ? { resetsAt } : {}) });
+  buckets.push({
+    id: `${groupLabel}:${suffix}`,
+    label: suffix === "weekly" ? "Weekly" : "Rolling",
+    groupLabel,
+    used: 100 - clamp(percent!),
+    remaining: clamp(percent!),
+    limit: 100,
+    unit: "percent",
+    ...(windowMinutes ? { windowMinutes } : {}),
+    ...(resetsAt ? { resetsAt } : {}),
+  });
 }
 
 function windowLabel(seconds: number | undefined): string {
@@ -435,13 +654,17 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 function stringValue(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  const cleaned = value.replace(/[\u0000-\u001f\u007f]/gu, "").trim().slice(0, 80);
+  const cleaned = value
+    .replace(/[\u0000-\u001f\u007f]/gu, "")
+    .trim()
+    .slice(0, 80);
   return cleaned || undefined;
 }
 
 function number(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return Number(value);
+  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value)))
+    return Number(value);
   return undefined;
 }
 
@@ -457,7 +680,12 @@ function nonnegativeInteger(value: unknown): number | undefined {
 
 function decimal(value: unknown): string | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  if (typeof value === "string" && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(value) && value.length <= 64) return value;
+  if (
+    typeof value === "string" &&
+    /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(value) &&
+    value.length <= 64
+  )
+    return value;
   return undefined;
 }
 

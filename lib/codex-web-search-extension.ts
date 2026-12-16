@@ -1,8 +1,4 @@
-import type {
-  ExtensionAPI,
-  InlineExtension,
-  LoadExtensionsResult,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, InlineExtension, LoadExtensionsResult } from "./pi-sdk/types";
 import { Type } from "typebox";
 import {
   resolveCodexToolRuntime,

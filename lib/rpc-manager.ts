@@ -1,70 +1,53 @@
-import type { Agent, ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { Agent, ThinkingLevel } from "./pi-sdk/types";
+import { getAgentDir, SettingsManager } from "./pi-sdk/env";
+import { SessionManager } from "./pi-sdk/sessions";
 import {
   createAgentSessionFromServices,
   createAgentSessionServices,
-  getAgentDir,
   initTheme,
-  SessionManager,
-  SettingsManager,
-} from "@earendil-works/pi-coding-agent";
+} from "./pi-sdk/runtime";
 import { randomUUID } from "crypto";
-import { existsSync, realpathSync, writeFileSync } from "fs";
-import { resolve } from "path";
+import { existsSync, mkdirSync, writeFileSync } from "fs";
+import { dirname } from "path";
 import { generateApprovalExplanation } from "./approval-explanation";
-import { validateAgentImages } from "./image-attachments";
 import { withSkillPolicy } from "./skill-policy";
-import { getKernel } from "./kernel";
+import { getKernel, runPolicyTransition } from "./kernel";
 import { classifySessionKind, resolveEffectiveSessionPolicy } from "./policy";
 import { sandboxReadRoots } from "./sandbox/policy";
-import { attachmentMessagePreview } from "./chat-attachments";
 import { resolveVisibleModels, selectInitialModelScope } from "./model-scope";
-import { createProjectCommandBashOperations } from "./project-command-env";
-import {
-  cacheSessionPath,
-  getLatestModelChange,
-  invalidateSessionListCache,
-} from "./session-reader";
-import { computeSessionContextUsage } from "./session-context-usage";
 import { getProjectTrustStatus } from "./project-trust";
 import { persistExplicitStartupPreferences } from "./startup-preferences";
 import { DEFAULT_SESSION_APPROVAL_MODE } from "./session-defaults";
 import { notifySessionComplete } from "./web-push";
 import { appendSessionProjectMembership } from "./session-project";
 import { appendSessionSandbox, isSandboxOverride } from "./session-sandbox";
-import {
-  appendSessionApprovalMode,
-  isApprovalMode,
-  type ApprovalModeController,
-} from "./session-approval";
+import { appendSessionApprovalMode, type ApprovalModeController } from "./session-approval";
 import { resolveSessionSandboxOverride } from "./sandbox/effective-policy";
 import type { SandboxOverride, SandboxPolicy } from "./sandbox/types";
 import { createSandboxedFileToolDefinitions } from "./sandbox/file-tools";
 import { detectSandboxCapability } from "./sandbox/backend";
 import { hasActiveSessionLivenessProvider } from "./session-liveness";
-import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
-import type { AgentSessionLike, ExtensionUiContextLike, ToolInfo } from "./pi-types";
-import type {
-  ExtensionUiRequest,
-  ExtensionUiResponse,
-  SessionEntry,
-  SessionInfo,
-  SessionMessageEntry,
-} from "./types";
-import { isPowerShellToolEnabled } from "./powershell-settings";
-import {
-  appendSessionToolSelection,
-  readSessionToolSelection,
-  validateSessionToolSelection,
-} from "./session-tool-selection";
-import {
-  readToolPolicy,
-  resolveEffectiveSessionTools,
-  resolveToolPolicy,
-  toolPolicyPath,
-} from "./tool-policy";
-import { estimateToolSchemaChars, getToolSourceGroup, type ToolSourceInfo } from "./tool-types";
+import type { AgentSessionLike, ExtensionUiContextLike } from "./pi-types";
+import type { ExtensionUiRequest, SessionEntry, SessionInfo } from "./types";
+import { appendSessionToolSelection, validateSessionToolSelection } from "./session-tool-selection";
+import { readToolPolicy, resolveEffectiveSessionTools, toolPolicyPath } from "./tool-policy";
+import { dispatchSessionCommand, type CommandDispatcherHost } from "./runtime/command-dispatcher";
 import { ExtensionUiBridge } from "./runtime/extension-ui-bridge";
 import { buildSessionResourceLoaderOptions } from "./runtime/session-extension-pipeline";
+import {
+  destroyPooledSessionsForCwd,
+  destroyPooledSessionsForProject,
+  getCompletionNotificationSuppressedPooledSessionIds,
+  getPooledSession,
+  getPooledSessionInfos,
+  getRunningPooledSessionIds,
+  getSessionPoolRegistry,
+  getSessionStartLocks,
+  hasBusyPooledSessionForCwd,
+  hasBusyPooledSessionForProject,
+  registerPooledSessionWrapper,
+  trackStartingSession,
+} from "./runtime/session-host-pool";
 
 // ============================================================================
 // Types
@@ -135,17 +118,6 @@ export function resolveSessionIdleTimeoutMs(
 }
 
 const SESSION_IDLE_TIMEOUT_MS = resolveSessionIdleTimeoutMs();
-
-const SESSION_REPLACEMENT_COMMAND_TYPES = new Set(["fork", "clone"]);
-const COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT = new Set([
-  "get_state",
-  "get_session_stats",
-  "get_last_assistant_text",
-  "get_tools",
-  "get_commands",
-  "extension_ui_response",
-  "extension_ui_input",
-]);
 
 export interface RpcSessionStartOptions {
   toolNames?: string[];
@@ -265,7 +237,7 @@ export class AgentSessionWrapper {
     this.unsubscribe = this.inner.subscribe((event: AgentEvent) => {
       if (event.type === "agent_start") this.agentRunNeedsCompletion = true;
       if (event.type === "agent_end") {
-        invalidateSessionListCache();
+        getKernel().sessionStore.invalidateSessionListCache();
       }
       const toolCallId = event.toolCallId;
       if (typeof toolCallId === "string") {
@@ -377,16 +349,6 @@ export class AgentSessionWrapper {
     }
   }
 
-  private shouldWaitForExtensions(type: string): boolean {
-    return (
-      type === "prompt" ||
-      type === "steer" ||
-      type === "follow_up" ||
-      type === "get_commands" ||
-      type === "get_state"
-    );
-  }
-
   private async withFinalIdleReset<T>(operation: () => Promise<T>): Promise<T> {
     try {
       return await operation();
@@ -418,7 +380,7 @@ export class AgentSessionWrapper {
   setProjectMembership(projectId: string | null): void {
     appendSessionProjectMembership(this.inner.sessionManager, projectId);
     this.projectId = projectId;
-    invalidateSessionListCache();
+    getKernel().sessionStore.invalidateSessionListCache();
   }
 
   setActiveToolSelection(toolNames: readonly string[] | undefined): string[] {
@@ -496,13 +458,14 @@ export class AgentSessionWrapper {
 
     const content =
       [header, ...manager.getEntries()].map((entry) => JSON.stringify(entry)).join("\n") + "\n";
+    mkdirSync(dirname(sessionFile), { recursive: true, mode: 0o700 });
     writeFileSync(sessionFile, content, { encoding: "utf8", flag: "wx" });
 
     // Pi normally delays the first flush until an assistant message exists.
     // A leading shell command has no assistant message, so mark this SDK
     // manager as flushed after writing its own generated entries.
     (manager as unknown as { flushed: boolean }).flushed = true;
-    cacheSessionPath(this.inner.sessionId, sessionFile);
+    getKernel().sessionStore.cacheSessionPath(this.inner.sessionId, sessionFile);
   }
 
   onEvent(listener: EventListener): () => void {
@@ -552,627 +515,80 @@ export class AgentSessionWrapper {
     }
   }
 
+  private createCommandDispatcherHost(): CommandDispatcherHost {
+    const host: CommandDispatcherHost = {
+      inner: this.inner,
+      cwd: this.cwd,
+      projectRoot: this.projectRoot,
+      isSubagentSession: this.isSubagentSession,
+      sandboxPolicy: this.sandboxPolicy,
+      sandboxOverride: this.sandboxOverride,
+      approvalController: this.approvalController,
+      uiBridge: this.uiBridge,
+      exactSystemPrompt: this.exactSystemPrompt,
+      sessionReplacement: this.sessionReplacement,
+      activeMutatingCommands: this.activeMutatingCommands,
+      pendingPromptCount: this.pendingPromptCount,
+      agentRunNeedsCompletion: this.agentRunNeedsCompletion,
+      forceShutdownOnIdle: this.forceShutdownOnIdle,
+      isRunning: () => this.isRunning(),
+      isSessionRunningForReplacement: () => this.isSessionRunningForReplacement(),
+      resetIdleTimer: () => this.resetIdleTimer(),
+      waitForExtensionsBound: () => this.waitForExtensionsBound(),
+      acquirePromptAdmission: () => this.acquirePromptAdmission(),
+      applyExactSystemPrompt: () => this.applyExactSystemPrompt(),
+      notifyAgentRunCompleteIfIdle: () => this.notifyAgentRunCompleteIfIdle(),
+      emit: (event) => this.emit(event as AgentEvent),
+      withFinalIdleReset: (action) => this.withFinalIdleReset(action),
+      withSessionReplacement: (replacement, action) =>
+        this.withSessionReplacement(replacement, action),
+      shutdownAfterSessionReplacement: (replacement) =>
+        this.shutdownAfterSessionReplacement(replacement),
+      setActiveToolSelection: (toolNames) => this.setActiveToolSelection(toolNames),
+      syncProjectTrust: () => this.syncProjectTrust(),
+      persistBashOnlySession: () => this.persistBashOnlySession(),
+    };
+    return Object.defineProperties(host, {
+      sessionReplacement: {
+        get: () => this.sessionReplacement,
+        set: (value: "fork" | "clone" | null) => {
+          this.sessionReplacement = value;
+        },
+        enumerable: true,
+      },
+      activeMutatingCommands: {
+        get: () => this.activeMutatingCommands,
+        set: (value: number) => {
+          this.activeMutatingCommands = value;
+        },
+        enumerable: true,
+      },
+      pendingPromptCount: {
+        get: () => this.pendingPromptCount,
+        set: (value: number) => {
+          this.pendingPromptCount = value;
+        },
+        enumerable: true,
+      },
+      agentRunNeedsCompletion: {
+        get: () => this.agentRunNeedsCompletion,
+        set: (value: boolean) => {
+          this.agentRunNeedsCompletion = value;
+        },
+        enumerable: true,
+      },
+      forceShutdownOnIdle: {
+        get: () => this.forceShutdownOnIdle,
+        set: (value: boolean) => {
+          this.forceShutdownOnIdle = value;
+        },
+        enumerable: true,
+      },
+    });
+  }
+
   async send(command: Record<string, unknown>): Promise<unknown> {
-    const type = command.type as string;
-    const allowedDuringReplacement = COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT.has(type);
-    if (this.sessionReplacement && !allowedDuringReplacement) {
-      throw new Error("Session is being copied to a new session");
-    }
-    if (SESSION_REPLACEMENT_COMMAND_TYPES.has(type) && this.activeMutatingCommands > 0) {
-      throw new Error(`Cannot ${type} while another session command is running`);
-    }
-
-    const tracksMutation = !allowedDuringReplacement;
-    if (tracksMutation) this.activeMutatingCommands += 1;
-
-    try {
-      // Status reconciliation must not postpone forced cleanup after Stop.
-      if (type !== "get_state") this.resetIdleTimer();
-      if (this.shouldWaitForExtensions(type)) await this.waitForExtensionsBound();
-      if (this.sessionReplacement && !allowedDuringReplacement) {
-        throw new Error("Session is being copied to a new session");
-      }
-
-      if (type === "prompt" || type === "steer" || type === "follow_up") {
-        const imageError = validateAgentImages(command.images);
-        if (imageError) throw new Error(imageError);
-      }
-
-      switch (type) {
-        case "prompt": {
-          // Serialize only admission. Once the preceding prompt has either
-          // passed or failed preflight, the SDK can atomically decide whether
-          // this submission starts a run or joins its streaming queue.
-          const releaseAdmission = await this.acquirePromptAdmission();
-          try {
-            if (this.inner.isBashRunning) {
-              throw new Error("Cannot send a prompt while a shell command is running");
-            }
-            this.uiBridge.ensureActiveAbortController();
-            const promptImages = command.images as
-              Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-            const streamingBehavior = command.streamingBehavior as "steer" | "followUp" | undefined;
-            let preflightAccepted = false;
-            let preflightSettled = false;
-            let promptSettled = false;
-            let acceptPreflight!: () => void;
-            let rejectPreflight!: (error: unknown) => void;
-            const preflight = new Promise<void>((resolve, reject) => {
-              acceptPreflight = () => {
-                preflightAccepted = true;
-                this.agentRunNeedsCompletion = true;
-                if (preflightSettled) return;
-                preflightSettled = true;
-                resolve();
-              };
-              rejectPreflight = (error) => {
-                if (preflightSettled) return;
-                preflightSettled = true;
-                reject(error);
-              };
-            });
-            const finishPrompt = () => {
-              if (promptSettled) return;
-              promptSettled = true;
-              this.pendingPromptCount = Math.max(0, this.pendingPromptCount - 1);
-              this.resetIdleTimer();
-              this.notifyAgentRunCompleteIfIdle();
-            };
-
-            this.pendingPromptCount += 1;
-            let prompt: Promise<void>;
-            try {
-              prompt = this.inner.prompt(command.message as string, {
-                ...(promptImages?.length ? { images: promptImages } : {}),
-                ...(streamingBehavior ? { streamingBehavior } : {}),
-                source: "rpc",
-                // Match pi's RPC contract: acknowledge only after synchronous prompt
-                // validation and extension preflight have accepted the submission.
-                preflightResult: (success) => {
-                  if (success) {
-                    this.applyExactSystemPrompt();
-                    acceptPreflight();
-                  }
-                },
-              });
-            } catch (error) {
-              finishPrompt();
-              throw error;
-            }
-
-            void prompt
-              .then(
-                () => {
-                  // Compatibility fallback if a future SDK resolves without invoking
-                  // the internal callback. This waits for the run, but never acks early.
-                  acceptPreflight();
-                  finishPrompt();
-                  if (!streamingBehavior) this.emit({ type: "prompt_done" });
-                },
-                (error) => {
-                  rejectPreflight(error);
-                  finishPrompt();
-                  invalidateSessionListCache();
-                  // A preflight rejection is returned by the POST itself. Only an
-                  // unexpected failure after acceptance needs the asynchronous event.
-                  if (preflightAccepted) {
-                    this.emit({
-                      type: "prompt_error",
-                      errorMessage: error instanceof Error ? error.message : String(error),
-                    });
-                    if (!streamingBehavior) this.emit({ type: "prompt_done" });
-                  }
-                },
-              )
-              .catch((error) => {
-                console.error(
-                  "[pi-web] prompt completion handler failed:",
-                  error instanceof Error ? error.message : error,
-                );
-              });
-
-            await preflight;
-            return null;
-          } finally {
-            releaseAdmission();
-          }
-        }
-
-        case "prepare_handoff": {
-          if (this.isRunning())
-            throw new Error("Wait for the current response to finish before handoff");
-          if (!this.inner.sessionManager.isPersisted() || !this.inner.sessionFile) {
-            throw new Error("Session must be saved before handoff");
-          }
-          const extraInstructions =
-            typeof command.instructions === "string" ? command.instructions.trim() : "";
-          const sourceAgent = this.inner.agent as Agent;
-          const sourceMessages = [...sourceAgent.state.messages];
-          if (
-            !sourceMessages.some(
-              (message) => message.role === "user" || message.role === "assistant",
-            )
-          ) {
-            throw new Error("Cannot hand off an empty session");
-          }
-          const prepareHandoff = getKernel().workflowHooks.prepareHandoff;
-          if (!prepareHandoff) {
-            throw new Error("Handoff workflow is not registered");
-          }
-          this.pendingPromptCount += 1;
-          try {
-            // Preparing is intentionally side-effect free. Persist the visible
-            // command only after the user confirms and the successor exists.
-            return await prepareHandoff({
-              agent: sourceAgent,
-              extraInstructions,
-              sourceMessages,
-            });
-          } finally {
-            this.pendingPromptCount = Math.max(0, this.pendingPromptCount - 1);
-            this.resetIdleTimer();
-          }
-        }
-
-        case "abort":
-          this.forceShutdownOnIdle = true;
-          // Stop must unwind extension commands that have not started the agent yet.
-          this.uiBridge.abortPending(
-            new DOMException("Extension UI cancelled by Stop", "AbortError"),
-          );
-          try {
-            await this.withFinalIdleReset(() => this.inner.abort());
-            return null;
-          } finally {
-            if (!this.isRunning()) this.forceShutdownOnIdle = false;
-          }
-
-        case "get_state": {
-          const model = this.inner.model;
-          const rawContextUsage = this.inner.getContextUsage();
-          let contextUsage =
-            rawContextUsage && rawContextUsage.contextWindow > 0
-              ? {
-                  percent: rawContextUsage.percent,
-                  contextWindow: rawContextUsage.contextWindow,
-                  tokens: rawContextUsage.tokens,
-                }
-              : null;
-          if (!contextUsage || contextUsage.tokens === 0) {
-            const contextWindow = contextUsage?.contextWindow ?? model?.contextWindow;
-            const entries = this.inner.sessionManager?.getEntries?.() as SessionEntry[] | undefined;
-            const leafId = this.inner.sessionManager?.getLeafId?.() ?? null;
-            if (entries && contextWindow && contextWindow > 0) {
-              const computed = computeSessionContextUsage(entries, leafId, contextWindow);
-              contextUsage =
-                computed && (computed.tokens === null || computed.tokens > 0) ? computed : null;
-            } else if (contextUsage?.tokens === 0) {
-              contextUsage = null;
-            }
-          }
-          return {
-            sessionId: this.inner.sessionId,
-            sessionFile: this.inner.sessionFile ?? "",
-            isStreaming: this.inner.isStreaming,
-            isPromptRunning: this.pendingPromptCount > 0,
-            isBashRunning: this.inner.isBashRunning,
-            isCompacting: this.inner.isCompacting,
-            autoCompactionEnabled: this.inner.autoCompactionEnabled,
-            autoRetryEnabled: this.inner.autoRetryEnabled,
-            model: model ? { id: model.id, provider: model.provider } : undefined,
-            messageCount: 0,
-            pendingMessageCount: this.inner.pendingMessageCount,
-            queuedMessages: {
-              steering: [...this.inner.getSteeringMessages()],
-              followUp: [...this.inner.getFollowUpMessages()],
-            },
-            contextUsage,
-            // New SDKs replay agent.state.systemPrompt from transcript messages, which
-            // can be empty in legacy sessions. Read the effective session prompt instead.
-            systemPrompt:
-              this.exactSystemPrompt?.() ??
-              this.inner.systemPrompt ??
-              this.inner.agent.state?.systemPrompt ??
-              "",
-            thinkingLevel: this.inner.agent.state?.thinkingLevel ?? "off",
-            sandbox: this.sandboxPolicy
-              ? {
-                  override: this.sandboxOverride,
-                  effective: this.sandboxPolicy,
-                }
-              : undefined,
-            approvalMode: this.approvalController.mode,
-            extensionStatuses: this.uiBridge.getStatuses(),
-            extensionWidgets: this.uiBridge.getWidgets(),
-          };
-        }
-
-        case "set_approval_mode": {
-          const mode = (command as { mode?: unknown }).mode;
-          if (!isApprovalMode(mode)) throw new Error("Invalid approval mode");
-          if (this.isRunning())
-            throw new Error("Cannot change permissions while the session is running");
-          const entries = this.inner.sessionManager.getEntries() as unknown as SessionEntry[];
-          if (classifySessionKind(entries) !== "main") {
-            throw new Error("Permissions are inherited for this conversation");
-          }
-          appendSessionApprovalMode(this.inner.sessionManager, mode);
-          this.approvalController.mode = mode;
-          invalidateSessionListCache();
-          return { mode };
-        }
-
-        case "set_model": {
-          const { provider, modelId } = command as { provider: string; modelId: string };
-          let model = this.inner.modelRuntime.getModel(provider, modelId);
-          if (!model) {
-            await this.inner.modelRuntime.refresh({ allowNetwork: false });
-            model = this.inner.modelRuntime.getModel(provider, modelId);
-          }
-          if (!model) throw new Error(`Model not found: ${provider}/${modelId}`);
-          await this.inner.setModel(model);
-          getKernel().eventBus.emitSync({ type: "models.auth.changed", provider });
-          invalidateSessionListCache();
-          return { id: model.id, provider: model.provider };
-        }
-
-        case "fork": {
-          if (this.isSessionRunningForReplacement()) {
-            throw new Error("Cannot fork while the session is running");
-          }
-          return this.withSessionReplacement("fork", async () => {
-            const entryId = command.entryId as string;
-            const sessionManager = this.inner.sessionManager;
-            const currentSessionFile = this.inner.sessionFile;
-
-            if (!sessionManager.isPersisted()) return { cancelled: true };
-            if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
-
-            const entry = sessionManager.getEntry(entryId);
-            if (!entry) throw new Error("Invalid entry ID for forking");
-
-            const sessionDir = sessionManager.getSessionDir();
-            let newSessionFile: string;
-            let forkedManager: SessionManager;
-
-            if (!entry.parentId) {
-              // Fork before the first message: create an empty session linked to this one
-              forkedManager = SessionManager.create(sessionManager.getCwd(), sessionDir, {
-                parentSession: currentSessionFile,
-              });
-              newSessionFile = forkedManager.getSessionFile() as string;
-            } else {
-              // Fork after some history: copy path up to (but not including) the fork point
-              forkedManager = SessionManager.open(currentSessionFile, sessionDir);
-              const forkedPath = forkedManager.createBranchedSession(entry.parentId);
-              if (!forkedPath) throw new Error("Failed to create forked session");
-              newSessionFile = forkedPath;
-            }
-
-            getKernel().workflowHooks.inheritChildMetadata?.(
-              forkedManager,
-              sessionManager.getEntries() as unknown as SessionEntry[],
-              this.inner.sessionId,
-            );
-
-            if (!existsSync(newSessionFile)) {
-              const header = forkedManager.getHeader();
-              if (!header) throw new Error("Forked session is missing a session header");
-              const content =
-                [header, ...forkedManager.getEntries()]
-                  .map((forkedEntry) => JSON.stringify(forkedEntry))
-                  .join("\n") + "\n";
-              writeFileSync(newSessionFile, content, { encoding: "utf8", flag: "wx" });
-            }
-
-            const newSessionId = forkedManager.getSessionId();
-            cacheSessionPath(newSessionId, newSessionFile);
-            invalidateSessionListCache();
-            await this.shutdownAfterSessionReplacement("fork");
-            return { cancelled: false, newSessionId };
-          });
-        }
-
-        case "fork_branch": {
-          if (this.isSessionRunningForReplacement()) {
-            throw new Error("Cannot fork while the session is running");
-          }
-          const entryId = command.entryId as string;
-          const sessionManager = this.inner.sessionManager;
-          const currentSessionFile = this.inner.sessionFile;
-          if (!sessionManager.isPersisted()) return { cancelled: true };
-          if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
-          if (!sessionManager.getEntry(entryId)) throw new Error("Invalid entry ID for forking");
-
-          const sessionDir = sessionManager.getSessionDir();
-          const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
-          const forkedPath = sourceManager.createBranchedSession(entryId);
-          if (!forkedPath) throw new Error("Failed to create forked session");
-
-          const forkedManager = SessionManager.open(forkedPath, sessionDir);
-          getKernel().workflowHooks.inheritChildMetadata?.(
-            forkedManager,
-            sessionManager.getEntries() as unknown as SessionEntry[],
-            this.inner.sessionId,
-          );
-          const newSessionId = forkedManager.getSessionId();
-          cacheSessionPath(newSessionId, forkedPath);
-          invalidateSessionListCache();
-          return { cancelled: false, newSessionId };
-        }
-
-        case "clone": {
-          if (this.isSessionRunningForReplacement()) {
-            throw new Error("Cannot clone while the session is running");
-          }
-          const sessionManager = this.inner.sessionManager;
-          const currentSessionFile = this.inner.sessionFile;
-          const leafId =
-            typeof command.leafId === "string" ? command.leafId : sessionManager.getLeafId();
-          const branchHasAssistant =
-            leafId &&
-            sessionManager
-              .getBranch(leafId)
-              .some((entry) => entry.type === "message" && entry.message.role === "assistant");
-
-          if (!sessionManager.isPersisted() || !leafId || !branchHasAssistant)
-            return { cancelled: true };
-          if (!currentSessionFile || !existsSync(currentSessionFile)) return { cancelled: true };
-
-          return this.withSessionReplacement("clone", async () => {
-            const sessionDir = sessionManager.getSessionDir();
-            const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
-            const clonedPath = sourceManager.createBranchedSession(leafId);
-            if (!clonedPath || !existsSync(clonedPath))
-              throw new Error("Failed to clone current session branch");
-
-            const clonedManager = SessionManager.open(clonedPath, sessionDir);
-            getKernel().workflowHooks.inheritChildMetadata?.(
-              clonedManager,
-              sessionManager.getEntries() as unknown as SessionEntry[],
-              this.inner.sessionId,
-            );
-            const newSessionId = clonedManager.getSessionId();
-            cacheSessionPath(newSessionId, clonedPath);
-            invalidateSessionListCache();
-            await this.shutdownAfterSessionReplacement("clone");
-            return { cancelled: false, newSessionId };
-          });
-        }
-
-        case "navigate_tree": {
-          if (this.inner.isBashRunning) {
-            throw new Error("Cannot navigate while a shell command is running");
-          }
-          const result = await this.inner.navigateTree(command.targetId as string, {});
-          return { cancelled: result.cancelled };
-        }
-
-        case "set_thinking_level": {
-          const level = command.level as string;
-          this.inner.setThinkingLevel(level);
-          // setThinkingLevel clamps xhigh→high for models where supportsXhigh()===false.
-          // If the model has DeepSeek thinking compat (reasoningEffortMap maps xhigh→max),
-          // force the state back so the compat layer can use it correctly.
-          if (
-            level === "xhigh" &&
-            (this.inner.model as { compat?: { thinkingFormat?: string } } | null)?.compat
-              ?.thinkingFormat === "deepseek" &&
-            this.inner.agent?.state
-          ) {
-            this.inner.agent.state.thinkingLevel = "xhigh";
-          }
-          invalidateSessionListCache();
-          return null;
-        }
-
-        case "compact": {
-          try {
-            return await this.withFinalIdleReset(() =>
-              this.inner.compact(command.customInstructions as string | undefined),
-            );
-          } finally {
-            invalidateSessionListCache();
-          }
-        }
-
-        case "set_session_name": {
-          const name = (command.name as string | undefined)?.trim();
-          if (!name) throw new Error("Session name cannot be empty");
-          this.inner.setSessionName(name);
-          invalidateSessionListCache();
-          return null;
-        }
-
-        case "get_session_stats": {
-          return {
-            ...this.inner.getSessionStats(),
-            sessionName: this.inner.sessionManager.getSessionName(),
-          };
-        }
-
-        case "get_last_assistant_text": {
-          return { text: this.inner.getLastAssistantText() ?? "" };
-        }
-
-        case "set_auto_compaction": {
-          this.inner.setAutoCompactionEnabled(command.enabled as boolean);
-          return null;
-        }
-
-        case "clear_queue": {
-          // Full clear only: pi has no single-item dequeue, and clear+requeue
-          // races against the agent loop pulling messages mid-flight.
-          return this.inner.clearQueue();
-        }
-
-        case "steer": {
-          const steerImages = command.images as
-            Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-          await this.inner.steer(
-            command.message as string,
-            steerImages?.length ? steerImages : undefined,
-          );
-          return null;
-        }
-
-        case "follow_up": {
-          const followImages = command.images as
-            Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-          await this.inner.followUp(
-            command.message as string,
-            followImages?.length ? followImages : undefined,
-          );
-          return null;
-        }
-
-        case "get_tools": {
-          const all: ToolInfo[] = this.inner.getAllTools();
-          const active = new Set<string>(this.inner.getActiveToolNames());
-          const defaultShellTools = this.inner.settingsManager?.getDefaultTools?.();
-          const includePowerShell =
-            process.platform === "win32" ||
-            isPowerShellToolEnabled(defaultShellTools) ||
-            active.has("powershell");
-          const policy = readToolPolicy();
-          const projectRoot = this.projectRoot ?? this.cwd;
-          return all
-            .filter((t) => includePowerShell || t.name !== "powershell")
-            .map((t) => {
-              const sourceInfo = t.sourceInfo as ToolSourceInfo | undefined;
-              const group = getToolSourceGroup(t.name, sourceInfo);
-              return {
-                ...t,
-                active: active.has(t.name),
-                sourceGroup: group.label,
-                sourceGroupId: group.id,
-                isBuiltIn: group.isBuiltIn,
-                schemaChars: estimateToolSchemaChars(t),
-                policy: resolveToolPolicy(policy, t.name, projectRoot),
-              };
-            });
-        }
-
-        case "get_commands": {
-          const commands: SlashCommandInfo[] = [];
-          for (const registered of this.inner.extensionRunner.getRegisteredCommands()) {
-            commands.push({
-              name: registered.invocationName,
-              description: registered.description,
-              source: "extension",
-              sourceInfo: registered.sourceInfo,
-            });
-          }
-          for (const template of this.inner.promptTemplates) {
-            commands.push({
-              name: template.name,
-              description: template.description,
-              source: "prompt",
-              sourceInfo: template.sourceInfo,
-            });
-          }
-          for (const skill of this.inner.resourceLoader.getSkills().skills) {
-            commands.push({
-              name: `skill:${skill.name}`,
-              description: skill.description,
-              source: "skill",
-              sourceInfo: skill.sourceInfo,
-            });
-          }
-          return { commands };
-        }
-
-        case "set_tools": {
-          const toolNames =
-            command.toolNames === null ? undefined : (command.toolNames as string[] | undefined);
-          this.setActiveToolSelection(toolNames);
-          return null;
-        }
-
-        case "reload": {
-          this.uiBridge.ensureActiveAbortController();
-          const activeToolNamesBeforeReload = this.inner.getActiveToolNames();
-          await this.waitForExtensionsBound();
-          this.uiBridge.resetForReload();
-          this.syncProjectTrust();
-          await this.inner.reload();
-          if (this.isSubagentSession) {
-            this.inner.setActiveToolsByName(activeToolNamesBeforeReload);
-          } else {
-            const entries =
-              typeof this.inner.sessionManager?.getEntries === "function"
-                ? (this.inner.sessionManager.getEntries() as unknown as SessionEntry[])
-                : [];
-            const persistedTools = readSessionToolSelection(entries);
-            this.setActiveToolSelection(persistedTools);
-          }
-          if (typeof this.inner.bindExtensions !== "function") {
-            this.inner.extensionRunner.setUIContext?.(this.uiBridge.createUiContext(), "rpc");
-          }
-          this.applyExactSystemPrompt();
-          getKernel().eventBus.emitSync({ type: "models.auth.changed" });
-          return { success: true };
-        }
-
-        case "abort_compaction": {
-          this.inner.abortCompaction();
-          return null;
-        }
-
-        case "extension_ui_response": {
-          this.uiBridge.resolveResponse(command as ExtensionUiResponse);
-          return null;
-        }
-
-        case "extension_ui_input": {
-          this.uiBridge.handleCustomUiInput(command.id as string, command.data as string);
-          return null;
-        }
-
-        case "set_auto_retry": {
-          this.inner.setAutoRetryEnabled(command.enabled as boolean);
-          return null;
-        }
-
-        case "bash": {
-          if (
-            this.pendingPromptCount > 0 ||
-            this.inner.isStreaming ||
-            this.inner.isCompacting ||
-            this.inner.isBashRunning
-          ) {
-            throw new Error("Cannot run a shell command while the session is busy");
-          }
-          const execution = this.inner.executeBash(command.command as string, undefined, {
-            excludeFromContext: command.excludeFromContext as boolean | undefined,
-            operations: createProjectCommandBashOperations({
-              shellPath: this.inner.settingsManager.getShellPath(),
-              sandboxPolicy: this.sandboxPolicy,
-            }),
-          });
-          try {
-            const result = await execution;
-            this.persistBashOnlySession();
-            return result;
-          } finally {
-            this.resetIdleTimer();
-            invalidateSessionListCache();
-          }
-        }
-
-        case "abort_bash": {
-          this.forceShutdownOnIdle = true;
-          this.inner.abortBash();
-          return null;
-        }
-
-        default:
-          throw new Error(`Unsupported command: ${type}`);
-      }
-    } finally {
-      if (tracksMutation)
-        this.activeMutatingCommands = Math.max(0, this.activeMutatingCommands - 1);
-    }
+    return dispatchSessionCommand(this.createCommandDispatcherHost(), command);
   }
 
   destroy(): void {
@@ -1280,41 +696,15 @@ export class AgentSessionWrapper {
 }
 
 // ============================================================================
-// Session registry
+// Session registry (delegated to Layer-2 SessionHostPool)
 // ============================================================================
 
-declare global {
-  var __piSessions: Map<string, AgentSessionWrapper> | undefined;
-  var __piStartLocks:
-    Map<string, Promise<{ session: AgentSessionWrapper; realSessionId: string }>> | undefined;
-  var __piStartingSessionCwds: Map<string, number> | undefined;
-}
-
 function getRegistry(): Map<string, AgentSessionWrapper> {
-  if (!globalThis.__piSessions) {
-    globalThis.__piSessions = new Map();
-    const destroy = () => globalThis.__piSessions?.forEach((session) => session.destroy());
-    const shutdown = () => {
-      const sessions = Array.from(globalThis.__piSessions?.values() ?? []);
-      void Promise.allSettled(sessions.map((session) => session.shutdown()));
-    };
-    // Node cannot await work from an exit handler; direct destruction starts
-    // extension cleanup synchronously as a final best effort.
-    process.once("exit", destroy);
-    process.once("SIGINT", shutdown);
-    process.once("SIGTERM", shutdown);
-  }
-  return globalThis.__piSessions;
+  return getSessionPoolRegistry<AgentSessionWrapper>();
 }
 
 function registerRpcWrapper(wrapper: AgentSessionWrapper): void {
-  const registry = getRegistry();
-  const sessionId = wrapper.sessionId;
-  if (wrapper.sessionFile) cacheSessionPath(sessionId, wrapper.sessionFile);
-  wrapper.onDestroy(() => registry.delete(sessionId));
-  registry.set(sessionId, wrapper);
-  wrapper.start();
-  if (!wrapper.isChatOnly()) wrapper.beginExtensionBinding();
+  registerPooledSessionWrapper(wrapper);
 }
 
 export interface RegisterSubagentRpcSessionOptions {
@@ -1344,37 +734,11 @@ export function registerSubagentRpcSession(
 }
 
 function getLocks(): Map<string, Promise<{ session: AgentSessionWrapper; realSessionId: string }>> {
-  if (!globalThis.__piStartLocks) globalThis.__piStartLocks = new Map();
-  return globalThis.__piStartLocks;
-}
-
-function normalizeRpcCwd(cwd: string): string {
-  const resolvedCwd = resolve(cwd);
-  try {
-    return realpathSync(resolvedCwd);
-  } catch {
-    return resolvedCwd;
-  }
-}
-
-function getStartingSessionCwds(): Map<string, number> {
-  if (!globalThis.__piStartingSessionCwds) globalThis.__piStartingSessionCwds = new Map();
-  return globalThis.__piStartingSessionCwds;
-}
-
-function trackStartingSession(cwd: string): () => void {
-  const startingCwds = getStartingSessionCwds();
-  const key = normalizeRpcCwd(cwd);
-  startingCwds.set(key, (startingCwds.get(key) ?? 0) + 1);
-  return () => {
-    const remaining = (startingCwds.get(key) ?? 1) - 1;
-    if (remaining > 0) startingCwds.set(key, remaining);
-    else startingCwds.delete(key);
-  };
+  return getSessionStartLocks<AgentSessionWrapper>();
 }
 
 export function getRpcSession(sessionId: string): AgentSessionWrapper | undefined {
-  return getRegistry().get(sessionId);
+  return getPooledSession<AgentSessionWrapper>(sessionId);
 }
 
 export interface SetRpcSessionToolsResult {
@@ -1434,15 +798,19 @@ export async function setRpcSessionSandbox(
       );
     }
   }
-  appendSessionSandbox(manager, override, resolved.policy);
-  invalidateSessionListCache();
-
-  if (existing?.isAlive()) await existing.shutdown();
-  const started = await startRpcSession(sessionId, persistedFile, undefined);
-  await getKernel().eventBus.emitAsync({
-    type: "session.sandbox.changed",
-    sessionId: started.realSessionId,
-    affectedRoots: [...sandboxReadRoots(resolved.policy)],
+  const started = await runPolicyTransition({
+    commit: async () => {
+      appendSessionSandbox(manager, override, resolved.policy);
+      getKernel().sessionStore.invalidateSessionListCache();
+      if (existing?.isAlive()) await existing.shutdown();
+      return startRpcSession(sessionId, persistedFile, undefined);
+    },
+    teardown: (next) =>
+      getKernel().eventBus.emitAsync({
+        type: "session.sandbox.changed",
+        sessionId: next.realSessionId,
+        affectedRoots: [...sandboxReadRoots(resolved.policy)],
+      }),
   });
   return {
     session: started.session,
@@ -1470,7 +838,7 @@ export async function setRpcSessionTools(
       throw new Error("Subagent tool selection is fixed by its profile");
     }
     appendSessionToolSelection(manager, toolNames);
-    invalidateSessionListCache();
+    getKernel().sessionStore.invalidateSessionListCache();
     const started = await startRpcSession(sessionId, sessionFile, undefined);
     return { session: started.session, sessionId: started.realSessionId, recreated: false };
   }
@@ -1484,145 +852,37 @@ export async function setRpcSessionTools(
   }
 
   appendSessionToolSelection(existing.inner.sessionManager, toolNames);
-  invalidateSessionListCache();
+  getKernel().sessionStore.invalidateSessionListCache();
   existing.setActiveToolSelection(toolNames ?? undefined);
   return { session: existing, sessionId, recreated: false };
 }
 
-function runtimeMessageText(entry: SessionMessageEntry): string {
-  if (entry.message.role === "bashExecution") return "";
-  const content = entry.message.content;
-  if (typeof content === "string") return content;
-  return content
-    .map((block) => (block.type === "text" ? block.text : ""))
-    .filter(Boolean)
-    .join(" ");
-}
-
-function runtimeMessageActivityMs(entry: SessionMessageEntry): number | undefined {
-  if (entry.message.role !== "user" && entry.message.role !== "assistant") return undefined;
-  if (typeof entry.message.timestamp === "number") return entry.message.timestamp;
-  const timestamp = new Date(entry.timestamp).getTime();
-  return Number.isNaN(timestamp) ? undefined : timestamp;
-}
-
-/**
- * Return live sessions that should be visible in the session list. Pi delays
- * the first JSONL flush until an assistant message exists, so an accepted new
- * prompt must temporarily be described from its in-memory SessionManager.
- */
 export function getRpcSessionInfos(options: { includeTransient?: boolean } = {}): SessionInfo[] {
-  const sessions: SessionInfo[] = [];
-  for (const session of getRegistry().values()) {
-    if (typeof session.isAlive !== "function" || !session.isAlive()) continue;
-
-    const manager = session.inner?.sessionManager;
-    if (!manager) continue;
-    const header = manager.getHeader();
-    const entries = manager.getEntries() as unknown as Array<
-      { type: string; timestamp: string } | SessionMessageEntry
-    >;
-    const messages = entries.filter(
-      (entry): entry is SessionMessageEntry => entry.type === "message",
-    );
-    const firstUserMessage = messages.find((entry) => entry.message.role === "user");
-    const sessionFile = manager.getSessionFile() ?? session.sessionFile;
-    const persisted = Boolean(sessionFile && existsSync(sessionFile));
-    const workflowEnrichment = getKernel().workflowHooks.enrichRuntimeSessionInfo?.({
-      entries: entries as unknown as SessionEntry[],
-      sessionId: header?.id ?? session.sessionId,
-      sessionFile: sessionFile ?? "",
-      isRunning: session.isRunning(),
-    });
-
-    // An ensure_session call creates an idle, empty runtime while the composer
-    // loads commands. Do not leak it into history before a prompt is accepted.
-    if (!persisted && !options.includeTransient && (!session.isRunning() || !firstUserMessage))
-      continue;
-
-    const created = header?.timestamp ?? entries[0]?.timestamp ?? new Date().toISOString();
-    const headerTimestamp = new Date(created).getTime();
-    let lastActivityMs = Number.isNaN(headerTimestamp) ? Date.now() : headerTimestamp;
-    for (const message of messages) {
-      const activityMs = runtimeMessageActivityMs(message);
-      if (activityMs !== undefined) lastActivityMs = Math.max(lastActivityMs, activityMs);
-    }
-
-    sessions.push({
-      path: sessionFile ?? "",
-      id: header?.id ?? session.sessionId,
-      cwd: header?.cwd ?? session.cwd,
-      name: manager.getSessionName(),
-      created,
-      modified: new Date(lastActivityMs).toISOString(),
-      messageCount: messages.length,
-      firstMessage: firstUserMessage
-        ? attachmentMessagePreview(runtimeMessageText(firstUserMessage)) || "(no messages)"
-        : "(no messages)",
-      ...(session.projectId !== undefined ? { projectId: session.projectId } : {}),
-      ...(workflowEnrichment
-        ? {
-            ...(workflowEnrichment.parentSessionId
-              ? { parentSessionId: workflowEnrichment.parentSessionId }
-              : {}),
-            ...(workflowEnrichment.relation
-              ? { relation: workflowEnrichment.relation as SessionInfo["relation"] }
-              : {}),
-          }
-        : {}),
-      transient: !persisted,
-    });
-  }
-  return sessions;
+  return getPooledSessionInfos(options);
 }
 
 export function hasBusyRpcSessionForCwd(cwd: string): boolean {
-  const targetCwd = normalizeRpcCwd(cwd);
-  if (getStartingSessionCwds().has(targetCwd)) return true;
-  return Array.from(getRegistry().values()).some(
-    (session) => normalizeRpcCwd(session.cwd) === targetCwd && session.isRunning(),
-  );
+  return hasBusyPooledSessionForCwd(cwd);
 }
 
 export async function destroyRpcSessionsForCwd(cwd: string): Promise<number> {
-  const targetCwd = normalizeRpcCwd(cwd);
-  const sessions = Array.from(getRegistry().values()).filter(
-    (session) => normalizeRpcCwd(session.cwd) === targetCwd,
-  );
-  await Promise.all(sessions.map((session) => session.shutdown()));
-  return sessions.length;
+  return destroyPooledSessionsForCwd(cwd);
 }
 
 export function hasBusyRpcSessionForProject(projectId: string): boolean {
-  return Array.from(getRegistry().values()).some(
-    (session) => session.projectId === projectId && session.isRunning(),
-  );
+  return hasBusyPooledSessionForProject(projectId);
 }
 
 export async function destroyRpcSessionsForProject(projectId: string): Promise<number> {
-  const sessions = Array.from(getRegistry().values()).filter(
-    (session) => session.projectId === projectId,
-  );
-  await Promise.all(sessions.map((session) => session.shutdown()));
-  return sessions.length;
+  return destroyPooledSessionsForProject(projectId);
 }
 
 export function getRunningRpcSessionIds(): string[] {
-  const ids = new Set<string>();
-  for (const [sessionId, session] of getRegistry()) {
-    if (session.isRunning()) ids.add(session.sessionId || sessionId);
-  }
-  return [...ids];
+  return getRunningPooledSessionIds();
 }
 
 export function getCompletionNotificationSuppressedRpcSessionIds(): string[] {
-  const ids = new Set<string>();
-  for (const [sessionId, session] of getRegistry()) {
-    if (session.isRunning() && session.hasSuppressedCompletionNotifications()) {
-      ids.add(session.sessionId || sessionId);
-    }
-  }
-  return [...ids];
+  return getCompletionNotificationSuppressedPooledSessionIds();
 }
 
 /**
@@ -1663,43 +923,47 @@ export async function startRpcSession(
   const sessionCwd = sessionManager.getCwd();
   const agentDir = getAgentDir();
   const sessionEntries = sessionManager.getEntries() as unknown as SessionEntry[];
-  const effectivePolicy = await resolveEffectiveSessionPolicy({
-    cwd: sessionCwd,
-    agentDir,
-    entries: sessionEntries,
-    isNewSession: !sessionFile,
-    hasSessionFile: Boolean(sessionFile),
-    requestedToolNames,
-  });
-  const approvalController: ApprovalModeController = {
-    mode: effectivePolicy.approvalMode,
-  };
-  let approvalExplanationSource: Agent | undefined;
-  const explainApproval = async (request: Parameters<typeof generateApprovalExplanation>[1]) =>
-    approvalExplanationSource
-      ? generateApprovalExplanation(approvalExplanationSource, request)
-      : null;
-  if (effectivePolicy.shouldPersistSandbox) {
-    appendSessionSandbox(sessionManager, effectivePolicy.sandboxOverride, effectivePolicy.sandbox);
-  }
-  const {
-    subagentResources,
-    sideRelation,
-    selectedToolNames,
-    chatOnly,
-    projectRoot,
-    trustReloadOptions,
-    projectMembership,
-  } = effectivePolicy;
-  if (effectivePolicy.shouldPersistToolSelection && requestedToolNames !== undefined) {
-    appendSessionToolSelection(sessionManager, requestedToolNames);
-  }
-  let allowedToolNames: ReadonlySet<string> | null = null;
-  const setAllowedToolNames = (names: readonly string[] | null) => {
-    allowedToolNames = names === null ? null : new Set(names);
-  };
   const finishStartingSession = trackStartingSession(sessionCwd);
   const starting = (async () => {
+    const effectivePolicy = await resolveEffectiveSessionPolicy({
+      cwd: sessionCwd,
+      agentDir,
+      entries: sessionEntries,
+      isNewSession: !sessionFile,
+      hasSessionFile: Boolean(sessionFile),
+      requestedToolNames,
+    });
+    const approvalController: ApprovalModeController = {
+      mode: effectivePolicy.approvalMode,
+    };
+    const approvalExplanationSource: { current?: Agent } = {};
+    const explainApproval = async (request: Parameters<typeof generateApprovalExplanation>[1]) =>
+      approvalExplanationSource.current
+        ? generateApprovalExplanation(approvalExplanationSource.current, request)
+        : null;
+    if (effectivePolicy.shouldPersistSandbox) {
+      appendSessionSandbox(
+        sessionManager,
+        effectivePolicy.sandboxOverride,
+        effectivePolicy.sandbox,
+      );
+    }
+    const {
+      subagentResources,
+      sideRelation,
+      selectedToolNames,
+      chatOnly,
+      projectRoot,
+      trustReloadOptions,
+      projectMembership,
+    } = effectivePolicy;
+    if (effectivePolicy.shouldPersistToolSelection && requestedToolNames !== undefined) {
+      appendSessionToolSelection(sessionManager, requestedToolNames);
+    }
+    let allowedToolNames: ReadonlySet<string> | null = null;
+    const setAllowedToolNames = (names: readonly string[] | null) => {
+      allowedToolNames = names === null ? null : new Set(names);
+    };
     // Some extensions access the SDK's global theme even outside the terminal UI.
     if (!chatOnly) initTheme();
 
@@ -1750,7 +1014,7 @@ export async function startRpcSession(
     const branch = sessionManager.getBranch();
     const hasExistingMessages = branch.some((entry) => entry.type === "message");
     const savedModel = hasExistingMessages
-      ? getLatestModelChange(branch as unknown as SessionEntry[])
+      ? getKernel().sessionStore.getLatestModelChange(branch as unknown as SessionEntry[])
       : null;
     const restoredModel = savedModel
       ? services.modelRuntime.getModel(savedModel.provider, savedModel.modelId)
@@ -1781,7 +1045,7 @@ export async function startRpcSession(
         : {}),
     });
 
-    approvalExplanationSource = inner.agent as Agent;
+    approvalExplanationSource.current = inner.agent as Agent;
 
     // Goals are session metadata, not visible chat turns. Inject the active
     // objective into each model request so edits apply without polluting the
@@ -1886,6 +1150,20 @@ export function registerRpcManagerKernelHandlers(): void {
       live.setProjectMembership(projectId);
       return "adopted";
     },
+  });
+  kernel.registerSessionHost({
+    getSession: (sessionId) => getRpcSession(sessionId),
+    startSession: async (sessionId, sessionPath, cwd, options) => {
+      const started = await startRpcSession(
+        sessionId,
+        sessionPath,
+        cwd,
+        options as RpcSessionStartOptions | undefined,
+      );
+      return { session: started.session, sessionId: started.realSessionId };
+    },
+    registerSubagentSession: (inner, options) =>
+      registerSubagentRpcSession(inner as AgentSessionLike, options),
   });
   kernel.subscribeOnce("project.sandbox.changed", "rpc-manager", async (event) => {
     await destroyRpcSessionsForProject(event.projectId);

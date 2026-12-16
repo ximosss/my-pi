@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingLevel } from "../pi-sdk/types";
 
 export type ScheduleStatus = "active" | "paused";
 export type ScheduleKind = "daily" | "weekly";

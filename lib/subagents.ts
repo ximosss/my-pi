@@ -1,33 +1,41 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { ThinkingLevel } from "./pi-sdk/types";
+import { getAgentDir } from "./pi-sdk/env";
 import { dump as stringifyYaml } from "js-yaml";
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from "fs";
 import { basename, dirname, join, resolve } from "path";
 import { parseFrontmatter } from "./frontmatter";
+import { getKernel } from "./kernel";
 import { writePrivateFileAtomicSync } from "./atomic-file";
 import { isExistingPathWithinRoots } from "./path-security";
+import { SUBAGENT_META_TYPE } from "./policy/session-metadata";
+import { SUBAGENT_CONTROL_TOOL_NAMES } from "./tool-types";
 import type { SessionEntry, SubagentSessionStatus } from "./types";
 
-export const SUBAGENT_META_TYPE = "pi-web:subagent";
+export {
+  readSubagentSessionResources,
+  SUBAGENT_META_TYPE,
+  type SubagentSessionResources,
+} from "./policy/session-metadata";
+export { SUBAGENT_CONTROL_TOOL_NAMES } from "./tool-types";
 export const SUBAGENT_STATUS_TYPE = "pi-web:subagent-status";
 export const SUBAGENT_RESUME_TYPE = "pi-web:subagent-resume";
 export const SUBAGENT_RESULT_TYPE = "pi-web:subagent-result";
-export const SUBAGENT_CONTROL_TOOL_NAMES = [
-  "Agent",
-  "get_subagent_result",
-  "steer_subagent",
-] as const;
 
 export type SubagentStatus = SubagentSessionStatus;
 
-declare global {
-  var __piSubagentActiveStatuses: Map<string, SubagentStatus> | undefined;
+const SUBAGENT_ACTIVE_STATUSES_STATE_KEY = "subagent-active-statuses";
+
+function getActiveSubagentStatuses(): Map<string, SubagentStatus> {
+  return getKernel().getState<Map<string, SubagentStatus>>(
+    SUBAGENT_ACTIVE_STATUSES_STATE_KEY,
+    () => new Map(),
+  );
 }
 
 export function setActiveSubagentStatus(sessionId: string, status: SubagentStatus | null): void {
-  if (!globalThis.__piSubagentActiveStatuses) globalThis.__piSubagentActiveStatuses = new Map();
-  if (status === null) globalThis.__piSubagentActiveStatuses.delete(sessionId);
-  else globalThis.__piSubagentActiveStatuses.set(sessionId, status);
+  const statuses = getActiveSubagentStatuses();
+  if (status === null) statuses.delete(sessionId);
+  else statuses.set(sessionId, status);
 }
 
 export type SubagentScope = "builtin" | "global" | "workspace" | "project";
@@ -75,14 +83,6 @@ export interface SubagentMetadata {
 
 export interface SubagentResourceSnapshot {
   version: 1;
-  appendSystemPrompt: string[];
-  tools: string[];
-  loadSkills: boolean;
-  loadExtensions: boolean;
-  exactSystemPrompt?: string;
-}
-
-export interface SubagentSessionResources {
   appendSystemPrompt: string[];
   tools: string[];
   loadSkills: boolean;
@@ -569,42 +569,6 @@ function subagentMetadataData(entries: readonly SessionEntry[]): ValidSubagentMe
   return data as ValidSubagentMetadataData;
 }
 
-/** Restore the isolated prompt and tool scope used by a persisted subagent session. */
-export function readSubagentSessionResources(
-  entries: readonly SessionEntry[],
-): SubagentSessionResources | null {
-  const data = subagentMetadataData(entries);
-  if (!data) return null;
-  const snapshot = data.resourceSnapshot;
-  const loadSkills = isRecord(snapshot) && snapshot.loadSkills === true;
-  const loadExtensions = isRecord(snapshot) && snapshot.loadExtensions === true;
-  if (
-    isRecord(snapshot) &&
-    snapshot.version === 1 &&
-    Array.isArray(snapshot.appendSystemPrompt) &&
-    snapshot.appendSystemPrompt.every((item) => typeof item === "string") &&
-    Array.isArray(snapshot.tools) &&
-    snapshot.tools.every(
-      (item) =>
-        typeof item === "string" &&
-        item.length > 0 &&
-        !SUBAGENT_CONTROL_TOOLS.has(item) &&
-        (BUILTIN_TOOLS.has(item) || loadExtensions),
-    )
-  ) {
-    return {
-      appendSystemPrompt: [...snapshot.appendSystemPrompt],
-      tools: [...new Set(snapshot.tools)],
-      loadSkills,
-      loadExtensions,
-      ...(typeof snapshot.exactSystemPrompt === "string"
-        ? { exactSystemPrompt: snapshot.exactSystemPrompt }
-        : {}),
-    };
-  }
-  return null;
-}
-
 export function withSubagentExtensionTools(
   profileTools: readonly string[],
   extensionToolNames: Iterable<string>,
@@ -689,7 +653,9 @@ export function readSubagentRun(
     statusData?.version === 1 && (statusData.status === "queued" || statusData.status === "running")
       ? statusData.status
       : undefined;
-  const liveStatus = globalThis.__piSubagentActiveStatuses?.get(sessionId);
+  const liveStatus = getKernel()
+    .peekState<Map<string, SubagentStatus>>(SUBAGENT_ACTIVE_STATUSES_STATE_KEY)
+    ?.get(sessionId);
   const persistedStatus =
     result &&
     (result.status === "completed" || result.status === "failed" || result.status === "aborted")

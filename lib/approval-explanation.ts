@@ -1,6 +1,6 @@
-import { Agent } from "@earendil-works/pi-agent-core";
-import type { Agent as AgentType } from "@earendil-works/pi-agent-core";
-import { buildSessionTitleAgentOptions } from "./session-title";
+import { Agent } from "./pi-sdk/runtime";
+import type { Agent as AgentType } from "./pi-sdk/types";
+import { buildSessionTitleAgentOptions } from "./shadow-agent-options";
 
 const EXPLANATION_TIMEOUT_MS = 15_000;
 const MAX_INPUT_CHARS = 6_000;
@@ -44,22 +44,31 @@ Rules:
 function redactString(value: string): string {
   return value
     .replace(/\b(authorization\s*:\s*(?:bearer|basic)\s+)[^\s"']+/gi, "$1[REDACTED]")
-    .replace(/\b([A-Z][A-Z0-9_]*)\s*=\s*(?:"[^"]*"|'[^']*'|\S+)/g, (assignment, name: string) => (
-      /TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY/.test(name) ? `${name}=[REDACTED]` : assignment
-    ))
-    .replace(/([?&](?:access_token|api_key|token|key|secret|password)=)[^&\s"']+/gi, "$1[REDACTED]");
+    .replace(/\b([A-Z][A-Z0-9_]*)\s*=\s*(?:"[^"]*"|'[^']*'|\S+)/g, (assignment, name: string) =>
+      /TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY/.test(name)
+        ? `${name}=[REDACTED]`
+        : assignment,
+    )
+    .replace(
+      /([?&](?:access_token|api_key|token|key|secret|password)=)[^&\s"']+/gi,
+      "$1[REDACTED]",
+    );
 }
 
 function sanitizeValue(value: unknown, key = "", depth = 0): unknown {
   if (depth > 5) return "[TRUNCATED]";
-  if (/token|secret|password|passwd|api.?key|authorization|cookie|private.?key/i.test(key)) return "[REDACTED]";
+  if (/token|secret|password|passwd|api.?key|authorization|cookie|private.?key/i.test(key))
+    return "[REDACTED]";
   if (typeof value === "string") return redactString(value).slice(0, MAX_INPUT_CHARS);
   if (typeof value === "number" || typeof value === "boolean" || value === null) return value;
-  if (Array.isArray(value)) return value.slice(0, 20).map((item) => sanitizeValue(item, key, depth + 1));
+  if (Array.isArray(value))
+    return value.slice(0, 20).map((item) => sanitizeValue(item, key, depth + 1));
   if (typeof value === "object") {
-    return Object.fromEntries(Object.entries(value as Record<string, unknown>)
-      .slice(0, 40)
-      .map(([childKey, child]) => [childKey, sanitizeValue(child, childKey, depth + 1)]));
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .slice(0, 40)
+        .map(([childKey, child]) => [childKey, sanitizeValue(child, childKey, depth + 1)]),
+    );
   }
   return String(value);
 }
@@ -87,21 +96,43 @@ export function parseApprovalExplanation(raw: string): ApprovalExplanation {
   const riskNote = cleanText(parsed.riskNote);
   const reversible = parsed.reversible;
   const targets = Array.isArray(parsed.targets)
-    ? parsed.targets.slice(0, 5).map((target) => cleanText(target, 240)).filter((target): target is string => Boolean(target))
+    ? parsed.targets
+        .slice(0, 5)
+        .map((target) => cleanText(target, 240))
+        .filter((target): target is string => Boolean(target))
     : [];
-  if (!title || !summary || !impact || !reversibility || !riskNote || !["yes", "no", "partial", "unknown"].includes(String(reversible))) {
+  if (
+    !title ||
+    !summary ||
+    !impact ||
+    !reversibility ||
+    !riskNote ||
+    !["yes", "no", "partial", "unknown"].includes(String(reversible))
+  ) {
     throw new Error("The model returned an invalid approval explanation");
   }
-  return { title, summary, impact, targets, reversibility, riskNote, reversible: reversible as ApprovalExplanation["reversible"] };
+  return {
+    title,
+    summary,
+    impact,
+    targets,
+    reversibility,
+    riskNote,
+    reversible: reversible as ApprovalExplanation["reversible"],
+  };
 }
 
 function latestUserContext(source: AgentType): string | undefined {
   for (let index = source.state.messages.length - 1; index >= 0; index -= 1) {
     const message = source.state.messages[index];
     if (message.role !== "user") continue;
-    const text = typeof message.content === "string"
-      ? message.content
-      : message.content.filter((block) => block.type === "text").map((block) => block.text).join("\n");
+    const text =
+      typeof message.content === "string"
+        ? message.content
+        : message.content
+            .filter((block) => block.type === "text")
+            .map((block) => block.text)
+            .join("\n");
     if (text.trim()) return redactString(text).slice(0, 1_200);
   }
   return undefined;
@@ -114,7 +145,11 @@ function assistantText(agent: Agent): string {
     if (message.stopReason === "error" || message.stopReason === "aborted") {
       throw new Error(message.errorMessage || "Approval explanation failed");
     }
-    const text = message.content.filter((block) => block.type === "text").map((block) => block.text).join("\n").trim();
+    const text = message.content
+      .filter((block) => block.type === "text")
+      .map((block) => block.text)
+      .join("\n")
+      .trim();
     if (text) return text;
   }
   throw new Error("The model returned no approval explanation");

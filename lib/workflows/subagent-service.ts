@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
-import { getKernel } from "../kernel";
-import { getRpcSession, registerSubagentRpcSession, startRpcSession } from "../rpc-manager";
-import { invalidateSessionListCache, resolveSessionPath } from "../session-reader";
+import type { AgentSession } from "../pi-sdk/types";
+import { getKernel, type LiveSessionHostHandle } from "../kernel";
+import type { AgentSessionLike } from "../pi-types";
 import { readSideRelation } from "../session-side";
 import { createSubagentExtension, preferPiWebSubagentExtension } from "../subagent-extension";
 import { createSubagentController, type SubagentController } from "../subagent-runtime";
@@ -12,24 +12,57 @@ import type { SessionEntry } from "../types";
 /**
  * Layer-3 subagent workflow orchestrator.
  *
- * Depends strictly downward on Layer-2 session runtime (`lib/rpc-manager.ts`)
+ * Interacts with Layer-2 runtime and read-model session storage strictly
+ * through Layer-0 `MyPiKernel` ports (`sessionHost` and `sessionStore`),
  * and registers the built-in subagent extension contributor on `MyPiKernel`
- * so Layer-2 runtime never imports subagent workflow modules upward.
+ * so neither Layer-2 runtime nor Layer-4 tool discovery imports DP5 upward.
  */
 
+const NOOP_CATALOG_SUBAGENT_RUNTIME = {
+  start: async () => {
+    throw new Error("Subagent execution is unavailable during catalog discovery");
+  },
+  get: async () => null,
+  steer: async () => {
+    throw new Error("Subagent execution is unavailable during catalog discovery");
+  },
+  resume: async () => {
+    throw new Error("Subagent execution is unavailable during catalog discovery");
+  },
+  notifyParent: async () => {},
+};
+
 let controllerInstance: SubagentController | undefined;
+
+function toSubagentHostSession(handle: LiveSessionHostHandle) {
+  return {
+    inner: handle.inner as AgentSessionLike,
+    sessionFile: handle.sessionFile,
+    cwd: handle.cwd,
+    sandboxPolicy: handle.sandboxPolicy,
+    approvalMode: handle.approvalMode,
+    isAlive: () => handle.isAlive(),
+    isRunning: () => handle.isRunning(),
+    waitUntilReady: () => handle.waitUntilReady(),
+  };
+}
 
 function getSubagentController(): SubagentController {
   if (!controllerInstance) {
     controllerInstance = createSubagentController({
-      getSession: (sessionId) => getRpcSession(sessionId),
+      getSession: (sessionId) => {
+        const session = getKernel().sessionHost.getSession(sessionId);
+        return session ? toSubagentHostSession(session) : undefined;
+      },
       registerSession: (inner, options) => {
-        registerSubagentRpcSession(inner, options);
+        getKernel().sessionHost.registerSubagentSession(inner, options);
       },
       reopenSession: async (sessionId, sessionFile) =>
-        (await startRpcSession(sessionId, sessionFile, undefined)).session,
-      resolveSessionPath,
-      invalidateSessionList: invalidateSessionListCache,
+        toSubagentHostSession(
+          (await getKernel().sessionHost.startSession(sessionId, sessionFile, undefined)).session,
+        ),
+      resolveSessionPath: (sessionId) => getKernel().sessionStore.resolveSessionPath(sessionId),
+      invalidateSessionList: () => getKernel().sessionStore.invalidateSessionListCache(),
       isBuiltInSubagentsEnabled,
     });
   }
@@ -40,9 +73,9 @@ export function registerSubagentWorkflowContribution(): void {
   const controller = getSubagentController();
   getKernel().registerExtensionContributor({
     key: "built-in-subagents",
-    createExtensionFactory: ({ cwd }) =>
+    createExtensionFactory: ({ cwd, readOnlyCatalog }) =>
       createSubagentExtension(
-        controller.extensionRuntime,
+        readOnlyCatalog ? NOOP_CATALOG_SUBAGENT_RUNTIME : controller.extensionRuntime,
         () => listSubagentProfiles(cwd),
         isBuiltInSubagentsEnabled,
       ),
@@ -67,14 +100,18 @@ async function assertUserSubagentControl(
   parentSessionId: string,
   subagentSessionId: string,
 ): Promise<void> {
-  let parent = getRpcSession(parentSessionId);
+  const kernel = getKernel();
+  let parent = kernel.sessionHost.getSession(parentSessionId);
   if (!parent?.isAlive()) {
-    const sessionPath = await resolveSessionPath(parentSessionId);
+    const sessionPath = await kernel.sessionStore.resolveSessionPath(parentSessionId);
     if (!sessionPath) throw new Error(`Parent session not found: ${parentSessionId}`);
-    parent = (await startRpcSession(parentSessionId, sessionPath, undefined)).session;
+    parent = (await kernel.sessionHost.startSession(parentSessionId, sessionPath, undefined))
+      .session;
   }
   await parent.waitUntilReady();
-  const entries = parent.inner.sessionManager.getEntries() as unknown as SessionEntry[];
+  const entries = (
+    parent.inner as AgentSession
+  ).sessionManager.getEntries() as unknown as SessionEntry[];
   if (readSideRelation(entries)) {
     throw new Error("Subagents are unavailable in a side conversation");
   }
@@ -115,11 +152,15 @@ export async function startUserSubagent(
   parentSessionId: string,
   options: StartUserSubagentOptions,
 ): Promise<SubagentRunInfo> {
-  const sessionPath = await resolveSessionPath(parentSessionId);
+  const kernel = getKernel();
+  const sessionPath = await kernel.sessionStore.resolveSessionPath(parentSessionId);
   if (!sessionPath) throw new Error(`Parent session not found: ${parentSessionId}`);
-  const parent = (await startRpcSession(parentSessionId, sessionPath, undefined)).session;
+  const parent = (await kernel.sessionHost.startSession(parentSessionId, sessionPath, undefined))
+    .session;
   await parent.waitUntilReady();
-  const entries = parent.inner.sessionManager.getEntries() as unknown as SessionEntry[];
+  const entries = (
+    parent.inner as AgentSession
+  ).sessionManager.getEntries() as unknown as SessionEntry[];
   if (readSideRelation(entries)) {
     throw new Error("Subagents are unavailable in a side conversation");
   }

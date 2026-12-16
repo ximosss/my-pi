@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./pi-sdk/env";
 import lockfile from "proper-lockfile";
 
 const DEFAULT_TOOLS = ["read", "bash", "edit", "write"];
@@ -14,15 +14,14 @@ export function isPowerShellToolEnabled(
   defaultTools: readonly string[] | undefined,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
-  return platform === "win32"
-    && defaultTools?.includes("powershell") === true
-    && !defaultTools.includes("bash");
+  return (
+    platform === "win32" &&
+    defaultTools?.includes("powershell") === true &&
+    !defaultTools.includes("bash")
+  );
 }
 
-export function replaceShellTool(
-  toolNames: readonly string[],
-  usePowerShell: boolean,
-): string[] {
+export function replaceShellTool(toolNames: readonly string[], usePowerShell: boolean): string[] {
   const shell = usePowerShell ? "powershell" : "bash";
   const result: string[] = [];
   for (const name of toolNames) {
@@ -54,8 +53,8 @@ function parseSettings(path: string): Record<string, unknown> {
 function configuredTools(settings: Record<string, unknown>): string[] | undefined {
   if (settings.defaultTools === undefined) return undefined;
   if (
-    !Array.isArray(settings.defaultTools)
-    || settings.defaultTools.some((name) => typeof name !== "string")
+    !Array.isArray(settings.defaultTools) ||
+    settings.defaultTools.some((name) => typeof name !== "string")
   ) {
     throw new Error("Invalid settings.json: defaultTools must be an array of strings");
   }
@@ -80,7 +79,8 @@ export async function writePowerShellToolEnabled(
   settingsPath = getPowerShellSettingsPath(),
   platform: NodeJS.Platform = process.platform,
 ): Promise<boolean> {
-  if (platform !== "win32") throw new Error("PowerShell tool settings are only available on Windows");
+  if (platform !== "win32")
+    throw new Error("PowerShell tool settings are only available on Windows");
 
   mkdirSync(dirname(settingsPath), { recursive: true });
   try {

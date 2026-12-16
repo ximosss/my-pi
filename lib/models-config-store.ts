@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./pi-sdk/env";
 import { writePrivateFileAtomicSync } from "./atomic-file";
 import { invalidateModelsCache } from "./models-cache";
 
@@ -14,9 +14,8 @@ function normalizeModelCost(value: unknown): Record<string, unknown> | undefined
   if (!isRecord(value)) return undefined;
   const providedKeys = MODEL_COST_KEYS.filter((key) => value[key] !== undefined);
   if (providedKeys.length === 0) return undefined;
-  if (providedKeys.some((key) => (
-    typeof value[key] !== "number" || !Number.isFinite(value[key])
-  ))) return undefined;
+  if (providedKeys.some((key) => typeof value[key] !== "number" || !Number.isFinite(value[key])))
+    return undefined;
 
   return Object.fromEntries([
     ...Object.entries(value),
@@ -25,9 +24,7 @@ function normalizeModelCost(value: unknown): Record<string, unknown> | undefined
 }
 
 /** Complete partial cost groups with zero; omit a cost group only when it is empty. */
-export function normalizeModelsConfigCosts(
-  data: Record<string, unknown>,
-): Record<string, unknown> {
+export function normalizeModelsConfigCosts(data: Record<string, unknown>): Record<string, unknown> {
   const normalized = structuredClone(data);
   if (!isRecord(normalized.providers)) return normalized;
 
@@ -46,13 +43,15 @@ export function normalizeModelsConfigCosts(
 function sanitizeModelsConfig(data: Record<string, unknown>): Record<string, unknown> {
   if (!isRecord(data.providers)) return data;
 
-  const providers = Object.fromEntries(Object.entries(data.providers).map(([providerId, provider]) => {
-    if (!isRecord(provider) || !Array.isArray(provider.models)) return [providerId, provider];
-    const models = provider.models.filter((model) => (
-      !isRecord(model) || typeof model.id !== "string" || model.id.trim().length > 0
-    ));
-    return [providerId, { ...provider, models }];
-  }));
+  const providers = Object.fromEntries(
+    Object.entries(data.providers).map(([providerId, provider]) => {
+      if (!isRecord(provider) || !Array.isArray(provider.models)) return [providerId, provider];
+      const models = provider.models.filter(
+        (model) => !isRecord(model) || typeof model.id !== "string" || model.id.trim().length > 0,
+      );
+      return [providerId, { ...provider, models }];
+    }),
+  );
 
   return { ...data, providers };
 }
@@ -61,9 +60,7 @@ export function getModelsConfigPath(): string {
   return join(getAgentDir(), "models.json");
 }
 
-export function readModelsConfig(
-  modelsPath = getModelsConfigPath(),
-): Record<string, unknown> {
+export function readModelsConfig(modelsPath = getModelsConfigPath()): Record<string, unknown> {
   if (!existsSync(modelsPath)) return { providers: {} };
   try {
     return JSON.parse(readFileSync(modelsPath, "utf8")) as Record<string, unknown>;

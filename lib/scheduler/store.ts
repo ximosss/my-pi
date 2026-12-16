@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { ThinkingLevel } from "../pi-sdk/types";
+import { getAgentDir } from "../pi-sdk/env";
 import { writePrivateFileAtomicSync } from "../atomic-file";
 import { getProject, isProjectId } from "../projects";
 import { validateSessionToolSelection } from "../session-tool-selection";

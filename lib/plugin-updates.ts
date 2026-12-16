@@ -2,11 +2,8 @@ import { execFile } from "child_process";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { promisify } from "util";
-import {
-  DefaultPackageManager,
-  getAgentDir,
-  SettingsManager,
-} from "@earendil-works/pi-coding-agent";
+import { getAgentDir, SettingsManager } from "./pi-sdk/env";
+import { DefaultPackageManager } from "./pi-sdk/runtime";
 import { gt, maxSatisfying, rcompare, valid, validRange } from "semver";
 import type { PluginScope, PluginUpdateResult } from "@/lib/api-types";
 import { getProjectTrustStatus } from "./project-trust";
@@ -120,7 +117,9 @@ function readLatestVersion(stdout: string, range?: string): string {
   const parsed = JSON.parse(stdout.trim()) as unknown;
   if (typeof parsed === "string" && valid(parsed)) return parsed;
   if (Array.isArray(parsed)) {
-    const versions = parsed.filter((value): value is string => typeof value === "string" && valid(value) !== null);
+    const versions = parsed.filter(
+      (value): value is string => typeof value === "string" && valid(value) !== null,
+    );
     const latest = range ? maxSatisfying(versions, range) : versions.sort(rcompare)[0];
     if (latest) return latest;
   }
@@ -141,12 +140,10 @@ async function checkNpmPackage(
   const [command = "npm", ...commandArgs] = npmCommand ?? [];
   if (!command) return result(pkg, "error", "Invalid npmCommand.");
   const current = readInstalledVersion(pkg.installedPath);
-  const stdout = await runner(
-    command,
-    [...commandArgs, "view", npm.spec, "version", "--json"],
-    { cwd },
-  );
-  const range = npm.version ? validRange(npm.version) ?? undefined : undefined;
+  const stdout = await runner(command, [...commandArgs, "view", npm.spec, "version", "--json"], {
+    cwd,
+  });
+  const range = npm.version ? (validRange(npm.version) ?? undefined) : undefined;
   const latest = readLatestVersion(stdout, range);
   return result(pkg, gt(latest, current) ? "update-available" : "up-to-date");
 }
@@ -192,7 +189,11 @@ export async function checkPluginUpdates(
     const settingsManager = SettingsManager.create(cwd, agentDir, {
       projectTrusted: projectTrust.trusted,
     });
-    packages = new DefaultPackageManager({ cwd, agentDir, settingsManager }).listConfiguredPackages();
+    packages = new DefaultPackageManager({
+      cwd,
+      agentDir,
+      settingsManager,
+    }).listConfiguredPackages();
     npmCommand ??= settingsManager.getNpmCommand();
   }
 
@@ -202,19 +203,25 @@ export async function checkPluginUpdates(
   });
   const runner = options.runCommand ?? runCommand;
 
-  return Promise.all(selected.map(async (pkg) => {
-    if (!isPluginSourceCheckable(pkg.source)) {
-      return result(pkg, "unsupported", "Pinned or local packages cannot be checked automatically.");
-    }
-    if (isOffline()) {
-      return result(pkg, "error", "Update checks are disabled while PI_OFFLINE=1.");
-    }
-    try {
-      return parseNpmSource(pkg.source)
-        ? await checkNpmPackage(pkg, cwd, npmCommand, runner)
-        : await checkGitPackage(pkg, runner);
-    } catch (error) {
-      return result(pkg, "error", error instanceof Error ? error.message : String(error));
-    }
-  }));
+  return Promise.all(
+    selected.map(async (pkg) => {
+      if (!isPluginSourceCheckable(pkg.source)) {
+        return result(
+          pkg,
+          "unsupported",
+          "Pinned or local packages cannot be checked automatically.",
+        );
+      }
+      if (isOffline()) {
+        return result(pkg, "error", "Update checks are disabled while PI_OFFLINE=1.");
+      }
+      try {
+        return parseNpmSource(pkg.source)
+          ? await checkNpmPackage(pkg, cwd, npmCommand, runner)
+          : await checkGitPackage(pkg, runner);
+      } catch (error) {
+        return result(pkg, "error", error instanceof Error ? error.message : String(error));
+      }
+    }),
+  );
 }

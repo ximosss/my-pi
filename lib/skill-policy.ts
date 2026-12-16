@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { getAgentDir, type ResourceLoader } from "@earendil-works/pi-coding-agent";
-import { writePrivateFileAtomicSync } from "./atomic-file";
+import { realpathSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { getAgentDir } from "./pi-sdk/env";
+import type { ResourceLoader } from "./pi-sdk/types";
 import { toSlashPath } from "./paths";
+import { JsonRepository } from "./storage";
 import { resolveProject } from "./worktree";
 
 export type SkillProjectOverride = "inherit" | "enabled" | "disabled";
@@ -27,7 +28,11 @@ export function skillPolicyPath(agentDir = getAgentDir()): string {
 
 function canonical(filePath: string): string {
   let value = resolve(filePath);
-  try { value = realpathSync(value); } catch { /* Keep identities for missing resources. */ }
+  try {
+    value = realpathSync(value);
+  } catch {
+    /* Keep identities for missing resources. */
+  }
   value = toSlashPath(value);
   return process.platform === "win32" ? value.toLowerCase() : value;
 }
@@ -46,23 +51,38 @@ export function skillPolicyKey(skill: SkillResource, cwd: string, projectRoot = 
   return `file:${canonical(skill.filePath)}`;
 }
 
+const skillPolicyRepo = new JsonRepository<StoredPolicy>({
+  filePath: () => skillPolicyPath(),
+  defaultValue: () => ({ version: 1, global: {}, projects: {} }),
+  failClosed: true,
+  parse(parsed) {
+    const record = (v: unknown): v is Record<string, unknown> =>
+      !!v && typeof v === "object" && !Array.isArray(v);
+    if (
+      !record(parsed) ||
+      parsed.version !== 1 ||
+      !record(parsed.global) ||
+      !record(parsed.projects) ||
+      !Object.values(parsed.global).every((v) => typeof v === "boolean") ||
+      !Object.values(parsed.projects).every(
+        (v) => record(v) && Object.values(v).every((x) => typeof x === "boolean"),
+      )
+    ) {
+      throw new Error("Invalid skill policy configuration");
+    }
+    return parsed as unknown as StoredPolicy;
+  },
+});
+
 export function readSkillPolicy(filePath = skillPolicyPath()): StoredPolicy {
-  let parsed: unknown;
-  try { parsed = JSON.parse(readFileSync(filePath, "utf8")); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, global: {}, projects: {} };
-    throw error;
-  }
-  const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-  if (!record(parsed) || parsed.version !== 1 || !record(parsed.global) || !record(parsed.projects)
-    || !Object.values(parsed.global).every((v) => typeof v === "boolean")
-    || !Object.values(parsed.projects).every((v) => record(v) && Object.values(v).every((x) => typeof x === "boolean"))) {
-    throw new Error("Invalid skill policy configuration");
-  }
-  return parsed as unknown as StoredPolicy;
+  return skillPolicyRepo.read(filePath);
 }
 
-export function resolveSkillPolicy(policy: StoredPolicy, key: string, projectRoot: string): SkillPolicyState {
+export function resolveSkillPolicy(
+  policy: StoredPolicy,
+  key: string,
+  projectRoot: string,
+): SkillPolicyState {
   const globalEnabled = policy.global[key] ?? true;
   const override = policy.projects[canonical(projectRoot)]?.[key];
   return {
@@ -92,8 +112,7 @@ export function writeSkillPolicy(
     if (Object.keys(overrides).length) policy.projects[projectKey] = overrides;
     else delete policy.projects[projectKey];
   }
-  mkdirSync(dirname(filePath), { recursive: true });
-  writePrivateFileAtomicSync(filePath, `${JSON.stringify(policy, null, 2)}\n`);
+  skillPolicyRepo.write(policy, filePath);
 }
 
 export async function withSkillPolicy(
@@ -112,7 +131,11 @@ export async function withSkillPolicy(
       const base = loader.getSkills();
       return {
         ...base,
-        skills: base.skills.filter((skill) => resolveSkillPolicy(policy, skillPolicyKey(skill, cwd, projectRoot), projectRoot).effectiveEnabled),
+        skills: base.skills.filter(
+          (skill) =>
+            resolveSkillPolicy(policy, skillPolicyKey(skill, cwd, projectRoot), projectRoot)
+              .effectiveEnabled,
+        ),
       };
     },
     reload: async (options) => {

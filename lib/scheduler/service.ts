@@ -1,3 +1,4 @@
+import { createStateSlot } from "../kernel";
 import { claimScheduleOccurrence, listScheduledTasks, markInterruptedRuns } from "./store";
 import { launchScheduledTarget } from "./runner";
 
@@ -14,7 +15,10 @@ class SchedulerService {
       markInterruptedRuns();
       this.reschedule();
     } catch (error) {
-      console.error("[pi-web] scheduler failed to start:", error instanceof Error ? error.message : error);
+      console.error(
+        "[pi-web] scheduler failed to start:",
+        error instanceof Error ? error.message : error,
+      );
     }
   }
 
@@ -30,7 +34,10 @@ class SchedulerService {
       this.timer = setTimeout(() => void this.tick(), delay);
       this.timer.unref?.();
     } catch (error) {
-      console.error("[pi-web] scheduler failed to plan the next run:", error instanceof Error ? error.message : error);
+      console.error(
+        "[pi-web] scheduler failed to plan the next run:",
+        error instanceof Error ? error.message : error,
+      );
     }
   }
 
@@ -42,34 +49,44 @@ class SchedulerService {
     return true;
   }
 
+  stop(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.started = false;
+  }
+
   private async tick(): Promise<void> {
     this.timer = null;
     try {
       const now = Date.now();
-      const due = listScheduledTasks().filter((task) => (
-        task.status === "active" && task.nextRunAt && Date.parse(task.nextRunAt) <= now
-      ));
+      const due = listScheduledTasks().filter(
+        (task) => task.status === "active" && task.nextRunAt && Date.parse(task.nextRunAt) <= now,
+      );
       for (const task of due) {
         const claimed = claimScheduleOccurrence(task.id, task.nextRunAt!);
         if (!claimed) continue;
         for (const run of claimed.runs) void launchScheduledTarget(claimed.task, run);
       }
     } catch (error) {
-      console.error("[pi-web] scheduler tick failed:", error instanceof Error ? error.message : error);
+      console.error(
+        "[pi-web] scheduler tick failed:",
+        error instanceof Error ? error.message : error,
+      );
     } finally {
       this.reschedule();
     }
   }
 }
 
-declare global {
-  var __piSchedulerService: SchedulerService | undefined;
-}
+const schedulerServiceSlot = createStateSlot<SchedulerService>("scheduler-service");
 
 export function getSchedulerService(): SchedulerService {
-  globalThis.__piSchedulerService ??= new SchedulerService();
-  globalThis.__piSchedulerService.start();
-  return globalThis.__piSchedulerService;
+  const service = schedulerServiceSlot.get(
+    () => new SchedulerService(),
+    (svc) => svc.stop(),
+  );
+  service.start();
+  return service;
 }
 
 export function rescheduleTasks(): void {

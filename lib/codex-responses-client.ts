@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "./pi-sdk/types";
 import type { WebSearchAction } from "./types";
 
 const DEFAULT_CODEX_BASE_URL = "https://chatgpt.com/backend-api";

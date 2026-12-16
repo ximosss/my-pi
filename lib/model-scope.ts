@@ -1,10 +1,7 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import {
-  resolveModelScopeWithDiagnostics,
-  type ModelRuntime,
-  type ScopedModel,
-} from "@earendil-works/pi-coding-agent";
-import type { Api, Model } from "@earendil-works/pi-ai";
+import type { ThinkingLevel } from "./pi-sdk/types";
+import { resolveModelScopeWithDiagnostics } from "./pi-sdk/models";
+import type { ModelRuntime, ScopedModel } from "./pi-sdk/types";
+import type { Api, Model } from "./pi-sdk/types";
 
 const THINKING_LEVEL_SUFFIXES = new Set<ThinkingLevel>([
   "off",
@@ -64,8 +61,9 @@ function hasGlob(pattern: string): boolean {
 function isSuppressibleUnmatchedGlob(pattern: string): boolean {
   if (!hasGlob(pattern)) return false;
   const colonIndex = pattern.lastIndexOf(":");
-  return colonIndex < 0
-    || THINKING_LEVEL_SUFFIXES.has(pattern.slice(colonIndex + 1) as ThinkingLevel);
+  return (
+    colonIndex < 0 || THINKING_LEVEL_SUFFIXES.has(pattern.slice(colonIndex + 1) as ThinkingLevel)
+  );
 }
 
 function exactReferenceMatches(pattern: string, models: readonly Model<Api>[]): Model<Api>[] {
@@ -131,18 +129,22 @@ export async function resolveVisibleModels(
   const snapshotRuntime = {
     getAvailable: async () => available,
   } as ModelRuntime;
-  const { scopedModels, diagnostics } = await resolveModelScopeWithDiagnostics(cleaned, snapshotRuntime);
+  const { scopedModels, diagnostics } = await resolveModelScopeWithDiagnostics(
+    cleaned,
+    snapshotRuntime,
+  );
   // A leftover valid glob after a model was removed is not a chat-level problem
   // when other enabledModels entries still matched. Keep exact and malformed
   // pattern warnings, and keep all no-match warnings for a total miss, where
   // the UI falls back to every available model and the user needs to know the
   // scope did not apply.
   const warnings = diagnostics
-    .filter((diagnostic) => (
-      diagnostic.code !== "no-match"
-      || scopedModels.length === 0
-      || !isSuppressibleUnmatchedGlob(diagnostic.pattern)
-    ))
+    .filter(
+      (diagnostic) =>
+        diagnostic.code !== "no-match" ||
+        scopedModels.length === 0 ||
+        !isSuppressibleUnmatchedGlob(diagnostic.pattern),
+    )
     .map((diagnostic) => diagnostic.message);
   if (scopedModels.length === 0) {
     return {
@@ -194,16 +196,21 @@ export function selectInitialModelScope(
   }
 
   const requestedScoped = requested
-    ? scope.scopedModels.find((scoped) => scoped.model === requested
-      || matchesModel(scoped.model, { provider: requested.provider, modelId: requested.id }))
+    ? scope.scopedModels.find(
+        (scoped) =>
+          scoped.model === requested ||
+          matchesModel(scoped.model, { provider: requested.provider, modelId: requested.id }),
+      )
     : undefined;
-  const defaultScoped = !requested && defaultRef
-    ? scope.scopedModels.find((scoped) => matchesModel(scoped.model, defaultRef))
-    : undefined;
+  const defaultScoped =
+    !requested && defaultRef
+      ? scope.scopedModels.find((scoped) => matchesModel(scoped.model, defaultRef))
+      : undefined;
   const fallbackScoped = !requested ? (defaultScoped ?? scope.scopedModels[0]) : undefined;
-  const defaultVisible = !requested && !fallbackScoped && defaultRef
-    ? scope.visible.find((model) => matchesModel(model, defaultRef))
-    : undefined;
+  const defaultVisible =
+    !requested && !fallbackScoped && defaultRef
+      ? scope.visible.find((model) => matchesModel(model, defaultRef))
+      : undefined;
   const selectedModel = requested ?? fallbackScoped?.model ?? defaultVisible;
   const scopedSelection = requestedScoped ?? fallbackScoped;
   const thinkingLevel = options.thinkingLevel ?? scopedSelection?.thinkingLevel;

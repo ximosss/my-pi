@@ -1,4 +1,5 @@
-import { DefaultResourceLoader, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./pi-sdk/env";
+import { DefaultResourceLoader } from "./pi-sdk/runtime";
 import type { SkillInfo, SkillsResponse } from "@/lib/api-types";
 import { annotateSkillsWithInstallInfo } from "@/lib/skill-lock";
 import { getProjectTrustStatus, projectTrustReloadOptions } from "@/lib/project-trust";
@@ -16,10 +17,12 @@ export async function loadSkillsWithInstallInfo(cwd: string): Promise<SkillsResp
   return {
     projectRoot,
     // Management must keep disabled skills visible so they can be re-enabled.
-    skills: annotateSkillsWithInstallInfo(skills as SkillInfo[], { cwd, agentDir }).map((skill) => ({
-      ...skill,
-      policy: resolveSkillPolicy(policy, skillPolicyKey(skill, cwd, projectRoot), projectRoot),
-    })),
+    skills: annotateSkillsWithInstallInfo(skills as SkillInfo[], { cwd, agentDir }).map(
+      (skill) => ({
+        ...skill,
+        policy: resolveSkillPolicy(policy, skillPolicyKey(skill, cwd, projectRoot), projectRoot),
+      }),
+    ),
     diagnostics,
     projectResourcesLoaded: getProjectTrustStatus(cwd, agentDir).trusted,
   };

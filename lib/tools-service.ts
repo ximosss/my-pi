@@ -1,3 +1,4 @@
+import { getAgentDir, SettingsManager } from "./pi-sdk/env";
 import {
   createBashToolDefinition,
   createEditToolDefinition,
@@ -8,11 +9,9 @@ import {
   createReadToolDefinition,
   createWriteToolDefinition,
   DefaultResourceLoader,
-  getAgentDir,
   initTheme,
-  SettingsManager,
-  type ResourceDiagnostic,
-} from "@earendil-works/pi-coding-agent";
+} from "./pi-sdk/runtime";
+import type { InlineExtension, ResourceDiagnostic } from "./pi-sdk/types";
 import type { ToolCatalogEntry, ToolsResponse } from "./api-types";
 import {
   createCodexImageGenerationExtension,
@@ -22,29 +21,22 @@ import {
   createCodexWebSearchExtension,
   preferUserWebSearchExtension,
 } from "./codex-web-search-extension";
+import { getKernel } from "./kernel";
 import { isPowerShellToolEnabled } from "./powershell-settings";
 import { preferUserBashExtension } from "./project-command-env";
 import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust";
-import { createSubagentExtension, preferPiWebSubagentExtension } from "./subagent-extension";
-import { isBuiltInSubagentsEnabled } from "./subagent-settings";
-import { listSubagentProfiles } from "./subagents";
 import { readToolPolicy, resolveToolPolicy, toolPolicyPath } from "./tool-policy";
 import { estimateToolSchemaChars, getToolSourceGroup, type ToolSourceInfo } from "./tool-types";
 import { resolveProject } from "./worktree";
 
-const NOOP_SUBAGENT_RUNTIME = {
-  start: async () => {
-    throw new Error("Subagent execution is unavailable during catalog discovery");
-  },
-  get: async () => null,
-  steer: async () => {
-    throw new Error("Subagent execution is unavailable during catalog discovery");
-  },
-  resume: async () => {
-    throw new Error("Subagent execution is unavailable during catalog discovery");
-  },
-  notifyParent: async () => {},
-};
+function isInlineExtension(value: unknown): value is InlineExtension {
+  if (typeof value === "function") return true;
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { factory?: unknown }).factory === "function"
+  );
+}
 
 function builtInDefinitions(cwd: string, includePowerShell: boolean) {
   const defs = [
@@ -71,6 +63,12 @@ export async function loadToolsCatalog(
   const settingsManager = SettingsManager.create(cwd, agentDir);
   const includePowerShell =
     process.platform === "win32" || isPowerShellToolEnabled(settingsManager.getDefaultTools());
+  const contributors = getKernel().getExtensionContributors();
+  const contributedFactories: InlineExtension[] = [];
+  for (const contributor of contributors) {
+    const ext = contributor.createExtensionFactory?.({ cwd, readOnlyCatalog: true });
+    if (isInlineExtension(ext)) contributedFactories.push(ext);
+  }
   const loader = new DefaultResourceLoader({
     cwd,
     agentDir,
@@ -82,16 +80,19 @@ export async function loadToolsCatalog(
     extensionFactories: [
       createCodexWebSearchExtension(),
       createCodexImageGenerationExtension(),
-      createSubagentExtension(
-        NOOP_SUBAGENT_RUNTIME,
-        () => listSubagentProfiles(cwd),
-        isBuiltInSubagentsEnabled,
-      ),
+      ...contributedFactories,
     ],
-    extensionsOverride: (base) =>
-      preferUserImageGenerationExtension(
-        preferUserWebSearchExtension(preferUserBashExtension(preferPiWebSubagentExtension(base))),
-      ),
+    extensionsOverride: (base) => {
+      let current = base;
+      for (const contributor of contributors) {
+        if (contributor.overrideExtensions) {
+          current = contributor.overrideExtensions(current) as typeof base;
+        }
+      }
+      return preferUserImageGenerationExtension(
+        preferUserWebSearchExtension(preferUserBashExtension(current)),
+      );
+    },
   });
   await loader.reload(projectTrustReloadOptions(cwd, agentDir));
 

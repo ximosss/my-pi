@@ -1,8 +1,5 @@
-import { Theme } from "@earendil-works/pi-coding-agent";
-import {
-  KeybindingsManager as TuiKeybindingsManager,
-  TUI_KEYBINDINGS,
-} from "@earendil-works/pi-tui";
+import { Theme } from "../pi-sdk/runtime";
+import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "../pi-sdk/runtime";
 import { randomUUID } from "crypto";
 import {
   createHeadlessCustomUiTui,

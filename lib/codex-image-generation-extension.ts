@@ -1,8 +1,4 @@
-import type {
-  ExtensionAPI,
-  InlineExtension,
-  LoadExtensionsResult,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, InlineExtension, LoadExtensionsResult } from "./pi-sdk/types";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, extname, join, parse, resolve } from "node:path";

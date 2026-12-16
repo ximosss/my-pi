@@ -1,5 +1,5 @@
-import type { Agent } from "@earendil-works/pi-agent-core";
-import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { Agent } from "../pi-sdk/types";
+import type { SessionManager } from "../pi-sdk/types";
 import { getKernel } from "../kernel";
 import {
   appendInheritedSessionGoal,

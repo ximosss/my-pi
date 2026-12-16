@@ -1,4 +1,4 @@
-import type { ExtensionAPI, InlineExtension } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, InlineExtension } from "./pi-sdk/types";
 
 export const TOOL_CONTROL_EXTENSION_NAME = "my-pi-tool-control";
 const TOOL_CONTROL_EXTENSION_PATH = `<inline:${TOOL_CONTROL_EXTENSION_NAME}>`;

@@ -1,8 +1,4 @@
-import type {
-  createAgentSessionServices,
-  ExtensionFactory,
-  SettingsManager,
-} from "@earendil-works/pi-coding-agent";
+import type { createAgentSessionServices, InlineExtension, SettingsManager } from "../pi-sdk/types";
 import { createApprovalGuardExtension, type ApprovalExplanationProvider } from "../approval-guard";
 import { codexDocumentSkillOptions } from "../codex-documents";
 import {
@@ -33,6 +29,15 @@ export interface BuildSessionResourceLoaderInput {
   readonly explainApproval: ApprovalExplanationProvider;
   readonly getAllowedToolNames: () => ReadonlySet<string> | null;
   readonly contributors?: readonly SessionExtensionContribution[];
+}
+
+function isInlineExtension(value: unknown): value is InlineExtension {
+  if (typeof value === "function") return true;
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { factory?: unknown }).factory === "function"
+  );
 }
 
 /**
@@ -80,11 +85,11 @@ export function buildSessionResourceLoaderOptions(
     };
   }
 
-  const contributedFactories: ExtensionFactory[] = [];
+  const contributedFactories: InlineExtension[] = [];
   for (const contributor of contributors) {
-    const factory = contributor.createExtensionFactory?.({ cwd: policy.cwd });
-    if (typeof factory === "function") {
-      contributedFactories.push(factory as ExtensionFactory);
+    const extension = contributor.createExtensionFactory?.({ cwd: policy.cwd });
+    if (isInlineExtension(extension)) {
+      contributedFactories.push(extension);
     }
   }
 

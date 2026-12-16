@@ -1,13 +1,13 @@
-import { mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { writePrivateFileAtomicSync } from "./atomic-file";
+import { realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { getAgentDir } from "./pi-sdk/env";
 import { toSlashPath } from "./paths";
 import { resolveShellTools } from "./powershell-settings";
-import { SUBAGENT_CONTROL_TOOL_NAMES } from "./subagents";
+import { JsonRepository } from "./storage";
 import {
   CORE_CODING_TOOL_NAMES,
   EXTRA_BUILTIN_TOOL_NAMES,
+  SUBAGENT_CONTROL_TOOL_NAMES,
   type ToolPolicyState,
   type ToolProjectOverride,
 } from "./tool-types";
@@ -54,42 +54,43 @@ function emptyPolicy(): StoredToolPolicy {
   };
 }
 
+const toolPolicyRepo = new JsonRepository<StoredToolPolicy>({
+  filePath: () => toolPolicyPath(),
+  defaultValue: emptyPolicy,
+  failClosed: true,
+  parse(parsed) {
+    if (
+      !isRecord(parsed) ||
+      parsed.version !== 1 ||
+      (parsed.defaultPluginEnabled !== undefined &&
+        typeof parsed.defaultPluginEnabled !== "boolean") ||
+      !isRecord(parsed.global) ||
+      !isRecord(parsed.projects) ||
+      !Object.values(parsed.global).every((v) => typeof v === "boolean") ||
+      !Object.values(parsed.projects).every(
+        (projectEntry) =>
+          isRecord(projectEntry) &&
+          Object.values(projectEntry).every((v) => typeof v === "boolean"),
+      )
+    ) {
+      throw new Error("Invalid tool policy configuration");
+    }
+
+    return {
+      version: 1,
+      defaultPluginEnabled: parsed.defaultPluginEnabled === true,
+      global: parsed.global as Record<string, boolean>,
+      projects: parsed.projects as Record<string, Record<string, boolean>>,
+    };
+  },
+});
+
 export function readToolPolicy(filePath = toolPolicyPath()): StoredToolPolicy {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(filePath, "utf8"));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return emptyPolicy();
-    throw error;
-  }
-
-  if (
-    !isRecord(parsed) ||
-    parsed.version !== 1 ||
-    (parsed.defaultPluginEnabled !== undefined &&
-      typeof parsed.defaultPluginEnabled !== "boolean") ||
-    !isRecord(parsed.global) ||
-    !isRecord(parsed.projects) ||
-    !Object.values(parsed.global).every((v) => typeof v === "boolean") ||
-    !Object.values(parsed.projects).every(
-      (projectEntry) =>
-        isRecord(projectEntry) && Object.values(projectEntry).every((v) => typeof v === "boolean"),
-    )
-  ) {
-    throw new Error("Invalid tool policy configuration");
-  }
-
-  return {
-    version: 1,
-    defaultPluginEnabled: parsed.defaultPluginEnabled === true,
-    global: parsed.global as Record<string, boolean>,
-    projects: parsed.projects as Record<string, Record<string, boolean>>,
-  };
+  return toolPolicyRepo.read(filePath);
 }
 
 function saveToolPolicy(policy: StoredToolPolicy, filePath: string): void {
-  mkdirSync(dirname(filePath), { recursive: true });
-  writePrivateFileAtomicSync(filePath, `${JSON.stringify(policy, null, 2)}\n`);
+  toolPolicyRepo.write(policy, filePath);
 }
 
 export function getDefaultToolEnabled(toolName: string, policy: StoredToolPolicy): boolean {

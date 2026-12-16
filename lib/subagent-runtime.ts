@@ -1,13 +1,13 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingLevel } from "./pi-sdk/types";
+import { getAgentDir, SettingsManager } from "./pi-sdk/env";
+import { SessionManager } from "./pi-sdk/sessions";
 import {
   createAgentSessionFromServices,
   createAgentSessionServices,
-  getAgentDir,
   initTheme,
-  SessionManager,
-  SettingsManager,
-  type ModelRuntime,
-} from "@earendil-works/pi-coding-agent";
+  isPromptPreflightAccepted,
+} from "./pi-sdk/runtime";
+import type { ModelRuntime } from "./pi-sdk/types";
 import type { AgentSessionLike } from "./pi-types";
 import {
   subagentFinalText,
@@ -42,6 +42,7 @@ import { SubagentQueue } from "./subagent-queue";
 import { addWorktree, removeWorktree } from "./worktree";
 import { randomUUID } from "node:crypto";
 import { codexDocumentSkillOptions } from "./codex-documents";
+import { getKernel } from "./kernel";
 import { withSkillPolicy } from "./skill-policy";
 import { readSessionGoal } from "./session-goal";
 import { createApprovalGuardExtension } from "./approval-guard";
@@ -98,10 +99,8 @@ type StoredSubagentExecution = {
   cancelQueued?: () => boolean;
 };
 
-declare global {
-  var __piSubagentRuns: Map<string, StoredSubagentExecution> | undefined;
-  var __piSubagentQueue: SubagentQueue<SubagentRunInfo> | undefined;
-}
+const SUBAGENT_RUNS_STATE_KEY = "subagent-runs";
+const SUBAGENT_QUEUE_STATE_KEY = "subagent-queue";
 const SUBAGENT_CONTEXT_LIMIT = 50_000;
 const THINKING_LEVELS = new Set<ThinkingLevel>([
   "off",
@@ -114,13 +113,17 @@ const THINKING_LEVELS = new Set<ThinkingLevel>([
 ]);
 
 function getSubagentRuns(): Map<string, StoredSubagentExecution> {
-  if (!globalThis.__piSubagentRuns) globalThis.__piSubagentRuns = new Map();
-  return globalThis.__piSubagentRuns;
+  return getKernel().getState<Map<string, StoredSubagentExecution>>(
+    SUBAGENT_RUNS_STATE_KEY,
+    () => new Map(),
+  );
 }
 
 function getSubagentQueue(): SubagentQueue<SubagentRunInfo> {
-  if (!globalThis.__piSubagentQueue) globalThis.__piSubagentQueue = new SubagentQueue();
-  return globalThis.__piSubagentQueue;
+  return getKernel().getState<SubagentQueue<SubagentRunInfo>>(
+    SUBAGENT_QUEUE_STATE_KEY,
+    () => new SubagentQueue(),
+  );
 }
 
 function parseSubagentModel(runtime: ModelRuntime, value: string | undefined) {
@@ -446,8 +449,8 @@ export function createSubagentController(
             source: "rpc",
             ...(chatOnly
               ? {
-                  preflightResult: (success: boolean) => {
-                    if (success && inner.agent.state) {
+                  preflightResult: (disposition) => {
+                    if (isPromptPreflightAccepted(disposition) && inner.agent.state) {
                       inner.agent.state.messages = replaceLeadingSystemPrompt(
                         inner.agent.state.messages,
                         profile.systemPrompt,

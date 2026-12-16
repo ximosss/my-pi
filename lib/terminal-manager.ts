@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { realpathSync } from "fs";
 import { homedir } from "os";
-import { getKernel } from "./kernel";
+import { createStateSlot, getKernel } from "./kernel";
 import { isAbsolute, relative, resolve } from "path";
 import type { IPty } from "node-pty";
 import { samePath } from "./paths";
@@ -27,25 +27,34 @@ interface TerminalRecord {
   cleaned: boolean;
 }
 
-declare global {
-  var __piWebTerminals: Map<string, TerminalRecord> | undefined;
-}
+const terminalsSlot = createStateSlot<Map<string, TerminalRecord>>("web-terminals");
+const terminalsShutdownBoundSlot = createStateSlot<boolean>("web-terminals-shutdown-bound");
 
 // ponytail: bounded replay; use terminal serialization if full-screen snapshots become necessary.
 const MAX_BACKLOG = 128 * 1024;
 export const TERMINAL_RECONNECT_MS = 120_000;
 
 function registry(): Map<string, TerminalRecord> {
-  if (!globalThis.__piWebTerminals) {
-    globalThis.__piWebTerminals = new Map();
-    const shutdown = () => {
-      for (const id of globalThis.__piWebTerminals!.keys()) killTerminal(id, true);
-    };
-    process.once("exit", shutdown);
-    process.once("SIGINT", shutdown);
-    process.once("SIGTERM", shutdown);
-  }
-  return globalThis.__piWebTerminals;
+  return terminalsSlot.get(
+    () => {
+      const map = new Map<string, TerminalRecord>();
+      if (!terminalsShutdownBoundSlot.peek()) {
+        terminalsShutdownBoundSlot.set(true);
+        const shutdown = () => {
+          const current = terminalsSlot.peek();
+          if (!current) return;
+          for (const id of [...current.keys()]) killTerminal(id, true);
+        };
+        process.once("exit", shutdown);
+        process.once("SIGINT", shutdown);
+        process.once("SIGTERM", shutdown);
+      }
+      return map;
+    },
+    (map) => {
+      for (const id of [...map.keys()]) killTerminal(id, true);
+    },
+  );
 }
 
 function shellEnvironment(): Record<string, string> {

@@ -47,6 +47,12 @@ export const BUILTIN_CODING_TOOL_NAMES = [
   "ls",
 ] as const;
 
+export const SUBAGENT_CONTROL_TOOL_NAMES = [
+  "Agent",
+  "get_subagent_result",
+  "steer_subagent",
+] as const;
+
 const BUILTIN_CODING_TOOL_SET = new Set<string>(BUILTIN_CODING_TOOL_NAMES);
 
 const INLINE_SOURCE_LABELS: Record<string, string> = {
