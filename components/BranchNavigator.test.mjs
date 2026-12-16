@@ -248,6 +248,10 @@ test("inline trigger matches shared workbench action buttons and closes on selec
     new URL("../hooks/useAgentSession.ts", import.meta.url),
     "utf8",
   );
+  const scrollHookSource = await readFile(
+    new URL("../hooks/useChatScroll.ts", import.meta.url),
+    "utf8",
+  );
 
   assert.match(source, /className="chat-workbench-action"/);
   assert.doesNotMatch(source, /borderTop: open \? "2px solid var\(--accent\)"/);
@@ -259,7 +263,7 @@ test("inline trigger matches shared workbench action buttons and closes on selec
     /pendingBranchScrollRef\.current = true;[\s\S]*?await loadContext\(sid, leafId\)/,
   );
   assert.match(
-    sessionHookSource,
+    scrollHookSource,
     /if \(!pendingBranchScrollRef\.current\) return;[\s\S]*?scrollToBottom\("instant"\)/,
   );
 });

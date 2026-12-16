@@ -15,7 +15,8 @@ export type NoticeState = {
 export type NoticeAction =
   | { type: "add"; notice: NoticeItem }
   | { type: "mark_oldest_exiting" }
-  | { type: "remove"; id: string };
+  | { type: "remove"; id: string }
+  | { type: "clear" };
 
 export interface CompactCommandResult {
   tokensBefore?: number;
@@ -34,6 +35,7 @@ export interface QueuedMessages {
 }
 
 export const MAX_NOTICES = 5;
+export const MAX_PENDING_NOTICES = 50;
 
 export function createNoticeId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -74,12 +76,23 @@ function fillPendingNotices(visible: NoticeItem[], pending: NoticeItem[]): Notic
 export function noticeReducer(state: NoticeState, action: NoticeAction): NoticeState {
   switch (action.type) {
     case "add": {
+      if (
+        state.visible.some((notice) => notice.id === action.notice.id) ||
+        state.pending.some((notice) => notice.id === action.notice.id)
+      ) {
+        return state;
+      }
       if (state.visible.some((notice) => notice.exiting) || state.visible.length >= MAX_NOTICES) {
+        const nextPending = [...state.pending, action.notice];
+        const boundedPending =
+          nextPending.length > MAX_PENDING_NOTICES
+            ? nextPending.slice(nextPending.length - MAX_PENDING_NOTICES)
+            : nextPending;
         return {
           visible: state.visible.some((notice) => notice.exiting)
             ? state.visible
             : markOldestNoticeExiting(state.visible),
-          pending: [...state.pending, action.notice],
+          pending: boundedPending,
         };
       }
       return { ...state, visible: [...state.visible, action.notice] };
@@ -87,9 +100,20 @@ export function noticeReducer(state: NoticeState, action: NoticeAction): NoticeS
     case "mark_oldest_exiting":
       return { ...state, visible: markOldestNoticeExiting(state.visible) };
     case "remove": {
-      const visible = state.visible.filter((notice) => notice.id !== action.id);
-      return fillPendingNotices(visible, state.pending);
+      const hasVisible = state.visible.some((notice) => notice.id === action.id);
+      const hasPending = state.pending.some((notice) => notice.id === action.id);
+      if (!hasVisible && !hasPending) return state;
+      const visible = hasVisible
+        ? state.visible.filter((notice) => notice.id !== action.id)
+        : state.visible;
+      const pending = hasPending
+        ? state.pending.filter((notice) => notice.id !== action.id)
+        : state.pending;
+      return fillPendingNotices(visible, pending);
     }
+    case "clear":
+      if (state.visible.length === 0 && state.pending.length === 0) return state;
+      return { visible: [], pending: [] };
     default:
       return state;
   }

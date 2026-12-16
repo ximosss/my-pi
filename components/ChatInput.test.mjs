@@ -626,8 +626,8 @@ test("file mention menu applies the measured upward height cap", () => {
 });
 
 test("file mention menu remeasures when its layout container shifts the anchor", () => {
-  const source = readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8");
-  const start = source.indexOf("function subscribeUpwardMenuMaxHeight");
+  const source = readFileSync(new URL("./chat-input/helpers.ts", import.meta.url), "utf8");
+  const start = source.indexOf("export function subscribeUpwardMenuMaxHeight");
   assert.notEqual(start, -1);
   const block = source.slice(start, start + 1800);
   assert.match(block, /const layoutContainer = parent\?\.parentElement;/);

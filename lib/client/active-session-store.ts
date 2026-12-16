@@ -25,7 +25,7 @@ export interface ActiveSessionStoreState {
   setBranchData: (
     tree: SessionTreeNode[],
     activeLeafId: string | null,
-    handler: (leafId: string | null) => void,
+    handler: ((leafId: string | null) => void) | null,
   ) => void;
   invokeBranchLeafChange: (leafId: string | null) => void;
   setSystemPrompt: (prompt: string | null) => void;

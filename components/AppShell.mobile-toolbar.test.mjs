@@ -34,15 +34,20 @@ test("groups secondary commands behind an accessible session actions button", ()
   assert.match(source, /event\.key !== "Escape"[\s\S]*?sessionActionsRef\.current\?\.focus\(\)/);
 });
 
-test("keeps branch and agent controls directly available", () => {
+test("keeps branch and agent controls directly available", async () => {
+  const shellBranchSource = await readFile(
+    new URL("./ShellBranchNavigator.tsx", import.meta.url),
+    "utf8",
+  );
   assert.match(
     source,
     /const hasAgentControlCenter = Boolean\(\s*activeSessionFamily && selectedSession && selectedSession\.relation\?\.kind !== "side",\s*\)/,
   );
   assert.match(source, /\{hasAgentControlCenter && \([\s\S]*?toggleTopPanel\("agents"\)/);
+  assert.match(source, /<ShellBranchNavigator[\s\S]*?toggleTopPanel\("branches"\)/);
   assert.match(
-    source,
-    /\{sessionHasBranches && \([\s\S]*?<BranchNavigator[\s\S]*?toggleTopPanel\("branches"\)/,
+    shellBranchSource,
+    /if \(!sessionHasBranches\) return null;[\s\S]*?<BranchNavigator/,
   );
   assert.match(source, /\{runningSubagents > 0 &&/);
 });

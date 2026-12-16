@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("./useAgentSession.ts", import.meta.url), "utf8");
+const scrollHookSource = await readFile(new URL("./useChatScroll.ts", import.meta.url), "utf8");
 const chatWindowSource = await readFile(
   new URL("../components/ChatWindow.tsx", import.meta.url),
   "utf8",
@@ -49,14 +50,14 @@ test("keeps the session event stream open through the idle grace window", () => 
   assert.match(source, /const EVENT_STREAM_IDLE_GRACE_MS = 30_000/);
   assert.match(
     graceSource,
-    /setTimeout\(\s*\(\) => void checkServerIdle\(\),\s*EVENT_STREAM_IDLE_GRACE_MS,?\s*\)/,
+    /fsm\.scheduleGraceClose\(\(\) => void checkServerIdle\(\),\s*EVENT_STREAM_IDLE_GRACE_MS\)/,
   );
   assert.match(graceSource, /fetch\(`\/api\/agent\/\$\{encodeURIComponent\(sid\)\}`\)/);
   assert.match(graceSource, /closeEvents\(\)/);
   assert.match(finishSource, /scheduleEventStreamClose\(sid\)/);
   assert.doesNotMatch(finishSource, /closeEvents\(\)/);
   assert.doesNotMatch(agentEndSource, /closeEvents\(\)/);
-  assert.match(agentStartSource, /cancelEventStreamGrace\(\)/);
+  assert.match(agentStartSource, /transportEngineRef\.current\?\.fsm\.attachStreaming\(\)/);
   assert.match(agentSettledSource, /scheduleEventStreamClose\(sid\)/);
   assert.match(agentSettledSource, /onAgentEnd\?\.\(\)/);
   assert.match(promptDoneSource, /notifyPromptStage\(runId\)/);
@@ -104,12 +105,8 @@ test("opening System or Tools lazily starts a dormant session without sending a 
     source.indexOf("  const loadSlashCommands = useCallback"),
   );
   const loaderEffectSource = source.slice(
-    source.indexOf(
-      "  useEffect(() => {\n    if (!publishToShellStore) return;\n    useActiveSessionStore.getState().setSystemInfoLoader",
-    ),
-    source.indexOf(
-      "  useEffect(() => {\n    if (!publishToShellStore) return;\n    useActiveSessionStore.getState().setBranchData",
-    ),
+    source.indexOf("  const loadSystemInfoRef = useRef(loadSystemInfo);"),
+    source.indexOf("  const hasRenderedMessages = messages.length > 0;"),
   );
 
   assert.match(loadSystemInfoSource, /sessionIdRef\.current \?\? \(await ensureNewSession\(\)\)/);
@@ -121,12 +118,21 @@ test("opening System or Tools lazily starts a dormant session without sending a 
   assert.match(loadSystemInfoSource, /loadTools\(sid\)/);
   assert.doesNotMatch(loadSystemInfoSource, /type: "prompt"/);
   assert.match(loadSystemInfoSource, /setSystemPrompt\(state\.systemPrompt \?\? ""\)/);
-  assert.match(loaderEffectSource, /setSystemInfoLoader\(loadSystemInfo\)/);
-  assert.match(loaderEffectSource, /setSystemInfoLoader\(null\)/);
+  assert.match(
+    loaderEffectSource,
+    /store\.setSystemInfoLoader\(\(\) => loadSystemInfoRef\.current\(\)\)/,
+  );
+  assert.match(loaderEffectSource, /current\.setSystemInfoLoader\(null\)/);
+  // Reactive value sync effects must not tear down store fields on dependency updates;
+  // cleanup happens once on unmount/detachment (`[publishToShellStore]`).
+  assert.match(loaderEffectSource, /\}, \[publishToShellStore\]\);/);
   assert.match(appShellSource, /onClick=\{\(\) => handleSystemInfoToggle\("system"\)\}/);
   assert.match(appShellSource, /onClick=\{\(\) => handleSystemInfoToggle\("tools"\)\}/);
   assert.match(appShellSource, /useActiveSessionStore\.getState\(\)\.requestSystemInfoLoad\(\)/);
   assert.doesNotMatch(appShellSource, /systemPrompt !== null \|\| systemInfoLoading/);
+  // Session stats popover subscribes reactively to live contextUsage via an isolated leaf row.
+  assert.match(appShellSource, /<ShellContextUsageStatsRow/);
+  assert.doesNotMatch(appShellSource, /useActiveSessionStore\.getState\(\)\.contextUsage/);
   assert.match(activeStoreSource, /const loadId = state\.systemInfoLoadId \+ 1/);
   assert.match(activeStoreSource, /get\(\)\.systemInfoLoadId === loadId/);
   assert.match(
@@ -409,13 +415,18 @@ test("post-accept prompt errors do not duplicate the user submission", () => {
   assert.doesNotMatch(promptErrorSource, /restoreSubmission/);
 });
 
-test("delegates event stream readiness and hides an empty agent phase", () => {
+test("delegates event stream readiness and hides an empty agent phase", async () => {
+  const transportSource = await readFile(
+    new URL("../lib/client/session-transport-engine.ts", import.meta.url),
+    "utf8",
+  );
   const ensureSource = source.slice(
     source.indexOf("const ensureEventsConnected"),
     source.indexOf("const respondToExtensionUi"),
   );
 
-  assert.match(source, /new AgentEventConnection\(\{/);
+  assert.match(source, /new SessionTransportEngine\(\{/);
+  assert.match(transportSource, /new AgentEventConnection\(\{/);
   assert.match(source, /shouldMaintain: \(sid\)[\s\S]*?sessionIdRef\.current === sid/);
   assert.match(ensureSource, /eventConnectionRef\.current!\.ensureConnected\(sid\)/);
   assert.match(ensureSource, /eventConnectionRef\.current!\.maintain\(sid\)/);
@@ -637,26 +648,27 @@ test("keeps live following cancellable when the user scrolls away from the tail"
     source.indexOf('case "message_start"'),
     source.indexOf('case "message_end"'),
   );
-  const scrollHandlerSource = source.slice(
-    source.indexOf("const handleScrollPositionChange"),
-    source.indexOf("// Load session on mount"),
+  const scrollHandlerSource = scrollHookSource.slice(
+    scrollHookSource.indexOf("const handleScrollPositionChange"),
+    scrollHookSource.indexOf("const hasRenderedMessages"),
   );
-  const scrollToBottomSource = source.slice(
-    source.indexOf("const scrollToBottom"),
-    source.indexOf("const currentModel"),
+  const scrollToBottomSource = scrollHookSource.slice(
+    scrollHookSource.indexOf("const scrollToBottom"),
+    scrollHookSource.indexOf("const scrollToMessage"),
   );
 
-  assert.match(source, /const liveFollowFrameRef = useRef<number \| null>\(null\)/);
-  assert.match(source, /const previousScrollTopRef = useRef\(0\)/);
+  assert.match(source, /useChatScroll\(\{/);
+  assert.match(scrollHookSource, /const liveFollowFrameRef = useRef<number \| null>\(null\)/);
+  assert.match(scrollHookSource, /const previousScrollTopRef = useRef\(0\)/);
   assert.match(
-    source,
+    scrollHookSource,
     /const wasAttached = isNearBottomRef\.current;[\s\S]*?const isAttached = getLiveFollowAttached\([\s\S]*?wasAttached,[\s\S]*?previousScrollTopRef\.current,[\s\S]*?scrollTop,[\s\S]*?clientHeight,[\s\S]*?scrollHeight/,
   );
   assert.match(
     scrollHandlerSource,
     /const isAgentRunning = agentRunningRef\.current;[\s\S]*?isAgentRunning\s*\? CHAT_SCROLL_REATTACH_TOLERANCE\s*:\s*CHAT_SCROLL_TAIL_TOLERANCE/,
   );
-  assert.match(source, /previousScrollTopRef\.current = scrollTop/);
+  assert.match(scrollHookSource, /previousScrollTopRef\.current = scrollTop/);
   assert.match(
     scrollToBottomSource,
     /const container = scrollContainerRef\.current;\s*if \(!container\) return;/,
@@ -670,27 +682,27 @@ test("keeps live following cancellable when the user scrolls away from the tail"
   assert.doesNotMatch(streamUpdateSource, /scrollToBottom\(/);
   assert.doesNotMatch(scrollHandlerSource, /scrollToBottom\(/);
   assert.match(scrollHandlerSource, /const isShrinkClamp =/);
-  assert.match(scrollHandlerSource, /cancelAnimationFrame\(liveFollowFrameRef\.current\)/);
+  assert.match(scrollHookSource, /cancelAnimationFrame\(liveFollowFrameRef\.current\)/);
   assert.match(
-    source,
+    scrollHookSource,
     /previousScrollTopRef\.current = container\.scrollTop;\s*previousScrollHeightRef\.current = container\.scrollHeight;\s*container\.addEventListener\("scroll", handleScrollPositionChange/,
   );
   assert.doesNotMatch(
-    source,
+    scrollHookSource,
     /SCROLL_BOTTOM_THRESHOLD|completionScrollAllowedRef|ignoreProgrammaticScrollUntilRef/,
   );
 });
 
 test("restores an in-page session viewport without the default tail jump", () => {
   assert.match(
-    source,
-    /const initialScrollDoneRef = useRef\(Boolean\(opts\.deferInitialScroll\)\)/,
+    scrollHookSource,
+    /const initialScrollDoneRef = useRef\(Boolean\(deferInitialScroll\)\)/,
   );
   assert.match(
-    source,
-    /const scrollToMessage = useCallback\(\(element: HTMLElement, viewportOffset = 16\)/,
+    scrollHookSource,
+    /const scrollToMessage = useCallback\(\s*\(element: HTMLElement, viewportOffset = 16\)/,
   );
-  assert.match(source, /container\.scrollTop -\s+viewportOffset/);
+  assert.match(scrollHookSource, /container\.scrollTop -\s+viewportOffset/);
   assert.match(chatWindowSource, /deferInitialScroll: Boolean\(pendingScrollRestore\)/);
   assert.match(
     chatWindowSource,
@@ -712,23 +724,25 @@ test("keeps a newly sent user message at the top while its response starts", () 
     source.indexOf('case "message_start"'),
     source.indexOf('case "message_end"'),
   );
-  const userScrollSource = source.slice(
-    source.indexOf("const scrollUserMsgToTop"),
-    source.indexOf("const handleScrollPositionChange"),
+  const userScrollSource = scrollHookSource.slice(
+    scrollHookSource.indexOf("const scrollUserMsgToTop"),
+    scrollHookSource.indexOf("const handleScrollPositionChange"),
   );
-  const scrollEffectSource = source.slice(
-    source.indexOf("useLayoutEffect(() => {\n    if (messages.length > 0)"),
-    source.indexOf("// Load model list"),
+  const scrollEffectSource = scrollHookSource.slice(
+    scrollHookSource.indexOf("useLayoutEffect(() => {\n    if (messages.length > 0)"),
   );
 
   assert.doesNotMatch(streamUpdateSource, /scrollToBottom\(/);
-  assert.match(source, /const \[promptAnchorActive, setPromptAnchorActive\] = useState\(false\)/);
+  assert.match(
+    scrollHookSource,
+    /const \[promptAnchorActive, setPromptAnchorActive\] = useState\(false\)/,
+  );
   assert.match(source, /pendingScrollToUserRef\.current = true;\s*setPromptAnchorActive\(true\)/);
   assert.match(
     userScrollSource,
     /const targetTop = Math\.min\(Math\.max\(0, elAbsTop - 16\), maxScrollTop\)/,
   );
-  assert.match(userScrollSource, /cancelAnimationFrame\(liveFollowFrameRef\.current\)/);
+  assert.match(userScrollSource, /cancelLiveFollow\(\)/);
   assert.match(userScrollSource, /isNearBottomRef\.current = true/);
   assert.match(
     userScrollSource,
@@ -852,12 +866,21 @@ test("uses the prompt anchor as the only trailing message spacer", () => {
 });
 
 test("keeps the viewport anchored without forcing a bottom jump when streaming completes", () => {
-  const scrollEffectSource = source.slice(
-    source.indexOf("useLayoutEffect(() => {\n    if (messages.length > 0)"),
-    source.indexOf("// Load model list"),
+  const scrollEffectSource = scrollHookSource.slice(
+    scrollHookSource.indexOf("useLayoutEffect(() => {\n    if (messages.length > 0)"),
   );
 
   assert.doesNotMatch(scrollEffectSource, /!agentRunningRef\.current && isNearBottomRef\.current/);
   assert.doesNotMatch(scrollEffectSource, /scrollToBottom\("auto"\)/);
-  assert.match(source, /addEventListener\("scroll", handleScrollPositionChange/);
+  assert.match(scrollHookSource, /addEventListener\("scroll", handleScrollPositionChange/);
+});
+
+test("useAgentSession delegates run IDs and lifecycle transitions to SessionRunFsm", () => {
+  assert.doesNotMatch(source, /promptRunIdRef/);
+  assert.match(source, /transportEngineRef\.current\?\.fsm\.beginSubmission\(\)/);
+  assert.match(source, /transportEngineRef\.current\?\.fsm\.attachStreaming\(\)/);
+  assert.match(source, /fsm\?\.beginReconcile\(runId\)/);
+  assert.match(source, /fsm\?\.endReconcile\(runId, true\)/);
+  assert.match(source, /fsm\?\.settle\(runId\)/);
+  assert.match(source, /transportEngineRef\.current\?\.dispose\(\)/);
 });

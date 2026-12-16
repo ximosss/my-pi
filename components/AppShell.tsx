@@ -1,6 +1,14 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
+import {
+  useState,
+  useCallback,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  type ReactNode,
+} from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { SessionSidebar } from "./SessionSidebar";
@@ -11,7 +19,8 @@ import { TabBar, type Tab } from "./TabBar";
 import { openFileTab, saveFileViewerState } from "./file-tab-state";
 import { SettingsPanel } from "./SettingsPanel";
 import { ProjectTrustDialog } from "./ProjectTrustDialog";
-import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
+import { ShellBranchNavigator } from "./ShellBranchNavigator";
+import { ShellContextUsageBadge, ShellContextUsageStatsRow } from "./ShellContextUsageBadge";
 import { SystemPromptPanel } from "./SystemPromptPanel";
 import { ToolDefinitionsPanel } from "./ToolDefinitionsPanel";
 import { AgentSessionPanel, type SubagentPanelAction } from "./AgentSessionPanel";
@@ -289,14 +298,9 @@ export function AppShell() {
   const sessionActionsRef = useRef<HTMLButtonElement>(null);
   const sessionActionsMenuRef = useRef<HTMLDivElement>(null);
   // Active session inspector telemetry & actions subscribed via Zustand store.
-  const branchTree = useActiveSessionStore((s) => s.branchTree);
-  const branchActiveLeafId = useActiveSessionStore((s) => s.branchActiveLeafId);
-  const sessionHasBranches = hasSessionBranches(branchTree);
-
-  const handleBranchLeafChange = useCallback((leafId: string | null) => {
-    useActiveSessionStore.getState().invokeBranchLeafChange(leafId);
-  }, []);
-
+  // Branch tree and top-bar context usage badge subscribe inside isolated leaf
+  // components (`ShellBranchNavigator`, `ShellContextUsageBadge`) so high-frequency
+  // streaming updates do not re-render the entire AppShell.
   const systemPrompt = useActiveSessionStore((s) => s.systemPrompt);
   const systemTools = useActiveSessionStore((s) => s.systemTools);
   const systemInfoLoading = useActiveSessionStore((s) => s.systemInfoLoading);
@@ -305,9 +309,8 @@ export function AppShell() {
     await useActiveSessionStore.getState().updateTopPanelTools(toolNames);
   }, []);
 
-  // Session stats & context usage subscribed via Zustand store.
+  // Session stats subscribed via Zustand store.
   const sessionStats = useActiveSessionStore((s) => s.sessionStats);
-  const contextUsage = useActiveSessionStore((s) => s.contextUsage);
   const [autoNameStatus, setAutoNameStatus] = useState<AutoNameStatus>({ kind: "idle" });
   const autoNameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeSessionIdRef = useRef<string | null>(selectedSession?.id ?? null);
@@ -326,6 +329,7 @@ export function AppShell() {
     return () => {
       if (sessionCopyTimerRef.current) clearTimeout(sessionCopyTimerRef.current);
       if (autoNameTimerRef.current) clearTimeout(autoNameTimerRef.current);
+      useActiveSessionStore.getState().resetAll();
     };
   }, []);
 
@@ -339,11 +343,9 @@ export function AppShell() {
     width: number;
   } | null>(null);
 
-  useEffect(() => {
-    if (!sessionHasBranches) {
-      setActiveTopPanel((panel) => (panel === "branches" ? null : panel));
-    }
-  }, [sessionHasBranches]);
+  const closeBranchesPanelIfEmpty = useCallback(() => {
+    setActiveTopPanel((panel) => (panel === "branches" ? null : panel));
+  }, []);
 
   useEffect(() => {
     if (!hasAgentControlCenter) {
@@ -748,6 +750,7 @@ export function AppShell() {
           // the restored session's messages.
           setSelectedSession(s);
           setSessionKey((k) => k + 1);
+          useActiveSessionStore.getState().resetNavigationPanels();
           if (new URLSearchParams(window.location.search).get("session") !== s.id) {
             router.replace(`?session=${encodeURIComponent(s.id)}`, { scroll: false });
           }
@@ -1202,6 +1205,7 @@ export function AppShell() {
       activeNewSessionDraftKeyRef.current = null;
       setRefreshKey((k) => k + 1);
       setSessionKey((k) => k + 1);
+      useActiveSessionStore.getState().resetNavigationPanels();
       setPendingNewWorkspace(false);
       setNewSessionCwd(null);
       setNewSessionProjectId(null);
@@ -1534,6 +1538,7 @@ export function AppShell() {
       setProjectTrustDialogOpen(false);
       setModelsRefreshKey((key) => key + 1);
       setSessionKey((key) => key + 1);
+      useActiveSessionStore.getState().resetNavigationPanels();
     } catch (error) {
       setProjectTrustError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -1915,19 +1920,13 @@ export function AppShell() {
                       )}
                     </button>
                   )}
-                  {sessionHasBranches && (
-                    <BranchNavigator
-                      tree={branchTree}
-                      activeLeafId={branchActiveLeafId}
-                      onLeafChange={handleBranchLeafChange}
-                      inline
-                      compact
-                      containerRef={topBarRef}
-                      open={activeTopPanel === "branches"}
-                      onToggle={() => toggleTopPanel("branches")}
-                      hasSession={showChat}
-                    />
-                  )}
+                  <ShellBranchNavigator
+                    showChat={showChat}
+                    open={activeTopPanel === "branches"}
+                    containerRef={topBarRef}
+                    onToggle={() => toggleTopPanel("branches")}
+                    onCloseIfEmpty={closeBranchesPanelIfEmpty}
+                  />
                   {showChat && (
                     <button
                       className="chat-workbench-action"
@@ -1950,13 +1949,7 @@ export function AppShell() {
                       >
                         <path d="M4 19h16M7 15v-3m5 3V8m5 7V5" />
                       </svg>
-                      {contextUsage?.percent != null && (
-                        <span className="chat-workbench-context">
-                          {contextUsage.percent > 0 && contextUsage.percent < 1
-                            ? "<1%"
-                            : `${contextUsage.percent.toFixed(0)}%`}
-                        </span>
-                      )}
+                      <ShellContextUsageBadge />
                     </button>
                   )}
                   {showChat && (
@@ -2216,28 +2209,13 @@ export function AppShell() {
                               sessionStats.tokens.total.toLocaleString(locale),
                             ],
                           ];
-                          const ctx = contextUsage ?? sessionStats.contextUsage;
-                          const formatCompact = (n: number) =>
-                            n >= 1_000_000
-                              ? `${(n / 1_000_000).toFixed(1)}M`
-                              : n >= 1000
-                                ? `${(n / 1000).toFixed(0)}k`
-                                : String(n);
-                          const extraTokenRows = [
-                            ...(sessionStats.cost > 0
+                          const costRows =
+                            sessionStats.cost > 0
                               ? [[translate("session.cost"), `$${sessionStats.cost.toFixed(4)}`]]
-                              : []),
-                            ...(ctx?.contextWindow
-                              ? [
-                                  [
-                                    translate("session.context"),
-                                    `${ctx.percent !== null ? `${ctx.percent.toFixed(1)}%` : "?"} / ${formatCompact(ctx.contextWindow)}`,
-                                  ],
-                                ]
-                              : []),
-                            // Cache hit rate = cache reads / (input + cache writes + cache reads) — the denominator covers all input-class tokens.
-                            ...(sessionStats.tokens.cacheRead + sessionStats.tokens.cacheWrite >
-                              0 &&
+                              : [];
+                          // Cache hit rate = cache reads / (input + cache writes + cache reads) — the denominator covers all input-class tokens.
+                          const cacheHitRows =
+                            sessionStats.tokens.cacheRead + sessionStats.tokens.cacheWrite > 0 &&
                             sessionStats.tokens.cacheRead +
                               sessionStats.tokens.cacheWrite +
                               sessionStats.tokens.input >
@@ -2248,13 +2226,13 @@ export function AppShell() {
                                     `${((sessionStats.tokens.cacheRead / (sessionStats.tokens.cacheRead + sessionStats.tokens.cacheWrite + sessionStats.tokens.input)) * 100).toFixed(1)}%`,
                                   ],
                                 ]
-                              : []),
-                          ];
+                              : [];
                           const section = (
                             title: string,
                             sectionRows: string[][],
                             valueAlign: "left" | "right" = "left",
                             compact = false,
+                            trailing?: ReactNode,
                           ) => (
                             <div style={{ minWidth: 0 }}>
                               <div
@@ -2296,6 +2274,7 @@ export function AppShell() {
                                     </div>
                                   </div>
                                 ))}
+                                {trailing}
                               </div>
                             </div>
                           );
@@ -2507,9 +2486,35 @@ export function AppShell() {
                               {section(translate("session.messages"), messageRows)}
                               {section(
                                 translate("session.tokens"),
-                                [...tokenRows, ...extraTokenRows],
+                                [...tokenRows, ...costRows],
                                 "right",
                                 true,
+                                <>
+                                  <ShellContextUsageStatsRow
+                                    label={translate("session.context")}
+                                    fallback={sessionStats.contextUsage}
+                                  />
+                                  {cacheHitRows.map(([label, value]) => (
+                                    <div key={`tokens:${label}`} style={{ display: "contents" }}>
+                                      <div
+                                        style={{ color: "var(--text-dim)", whiteSpace: "nowrap" }}
+                                      >
+                                        {label}
+                                      </div>
+                                      <div
+                                        style={{
+                                          color: "var(--text-muted)",
+                                          minWidth: 0,
+                                          overflowWrap: "normal",
+                                          textAlign: "right",
+                                          whiteSpace: "nowrap",
+                                        }}
+                                      >
+                                        {value}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </>,
                               )}
                             </div>
                           );
@@ -2975,7 +2980,10 @@ export function AppShell() {
             setSettingsSection(null);
             setModelsRefreshKey((key) => key + 1);
           }}
-          onSessionReloaded={() => setSessionKey((key) => key + 1)}
+          onSessionReloaded={() => {
+            useActiveSessionStore.getState().resetNavigationPanels();
+            setSessionKey((key) => key + 1);
+          }}
           onOpenSession={(sessionId) => void handleOpenSession(sessionId)}
         />
       )}

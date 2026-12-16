@@ -17,7 +17,7 @@ import type {
   SlashCommandInfo,
 } from "@/hooks/useAgentSession";
 import type { SkillsResponse } from "@/lib/api-types";
-import type { TextContent, UserMessage } from "@/lib/types";
+import type { UserMessage } from "@/lib/types";
 import {
   clearDraft,
   getDraft,
@@ -27,11 +27,7 @@ import {
   setDraft,
   type ChatDraftImage,
 } from "@/lib/draft-store";
-import {
-  MAX_ATTACHED_IMAGE_BYTES,
-  MAX_ATTACHED_IMAGES,
-  isBase64ImageWithinLimits,
-} from "@/lib/image-attachments";
+import { MAX_ATTACHED_IMAGE_BYTES, MAX_ATTACHED_IMAGES } from "@/lib/image-attachments";
 import {
   buildEntriesFromFiles,
   buildAtInsertText,
@@ -59,7 +55,6 @@ import type { ApprovalMode } from "@/lib/session-approval";
 import { DEFAULT_SESSION_APPROVAL_MODE } from "@/lib/session-defaults";
 import { useChatFileUpload, type EnsureUploadSessionResult } from "@/hooks/useChatFileUpload";
 import { ChatAttachmentCards } from "./ChatAttachmentCards";
-import { ImagePreview } from "./ImagePreview";
 import {
   buildAttachmentMessage,
   parseAttachmentMessage,
@@ -69,8 +64,67 @@ import {
   MAX_CHAT_ATTACHMENT_TOTAL_BYTES,
   type ChatFileAttachment,
 } from "@/lib/chat-attachments";
+import {
+  BUILTIN_SLASH_COMMANDS,
+  COMPOSITION_END_ENTER_GRACE_MS,
+  SLASH_SOURCE_GROUP_LABEL_KEYS,
+  SLASH_SOURCE_ORDER,
+  TEXT_COLLATOR,
+  THINKING_LEVELS,
+  THINKING_LEVEL_DESC_KEYS,
+  buildSlashCommandLayout,
+  canClearBuiltinCommandInput,
+  canRestoreUserMessage,
+  canRunBuiltinSlashCommandWhileStreaming,
+  compressImageFile,
+  cycleListIndex,
+  draftImagesToAttachedImages,
+  formatTokenCount,
+  getSlashDescription,
+  getUserMessageDraftImages,
+  getUserMessageText,
+  imageToDraftImage,
+  isBuiltinSlashCommandAvailable,
+  isBuiltinSlashCommandVisible,
+  isDormantSkillCommand,
+  isExactSlashCommand,
+  modelSupportsImageInput,
+  replaceLinksWithMarkdown,
+  revokeImagePreview,
+  shouldUseCompactComposerLayout,
+  slashMatchRank,
+  subscribeUpwardMenuMaxHeight,
+  type SlashCommandPaletteItem,
+} from "./chat-input/helpers";
+import {
+  ComposerStatusBanners,
+  ImagePreviewStrip,
+  ModelErrorBanner,
+  ModelNoticeBanner,
+  ModelScopeWarningBanner,
+  QueuedMessagesPanel,
+} from "./chat-input/ComposerBanners";
 
 export { filterModelOptions } from "./ModelSelector";
+export {
+  buildSlashCommandLayout,
+  canClearBuiltinCommandInput,
+  canRestoreUserMessage,
+  canRunBuiltinSlashCommandWhileStreaming,
+  compressImageFile,
+  cycleListIndex,
+  getUpwardMenuMaxHeight,
+  getUserMessageDraftImages,
+  getUserMessageText,
+  isBuiltinSlashCommandAvailable,
+  isBuiltinSlashCommandVisible,
+  isExactSlashCommand,
+  modelSupportsImageInput,
+  replaceLinksWithMarkdown,
+  shouldCompressImageFile,
+  shouldUseCompactComposerLayout,
+} from "./chat-input/helpers";
+export { ModelErrorBanner, ModelScopeWarningBanner } from "./chat-input/ComposerBanners";
 
 export interface AttachedImage {
   data: string; // base64, no prefix
@@ -152,544 +206,6 @@ export interface ChatInputHandle {
   addFiles: (files: File[]) => void;
   rekeyDraft: (previousKey: string, nextKey: string) => void;
   restoreSubmission: (text: string, images?: ChatDraftImage[], targetDraftKey?: string) => void;
-}
-
-const COMPOSITION_END_ENTER_GRACE_MS = 100;
-const COMPACT_COMPOSER_MAX_WIDTH = 860;
-const TEXT_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-
-export function shouldUseCompactComposerLayout(width: number | null, isMobile: boolean): boolean {
-  return isMobile || (width !== null && width < COMPACT_COMPOSER_MAX_WIDTH);
-}
-const ANCHORED_MENU_GAP = 8;
-
-export function getUpwardMenuMaxHeight(
-  menuBottom: number,
-  visibleTop: number,
-  gap = ANCHORED_MENU_GAP,
-): number {
-  return Math.max(0, Math.floor(menuBottom - visibleTop - gap));
-}
-
-export function cycleListIndex(index: number, length: number, delta: number): number {
-  if (length <= 0) return 0;
-  return (((index + delta) % length) + length) % length;
-}
-
-export function replaceLinksWithMarkdown(
-  text: string,
-  links: Iterable<{ label: string; href: string; occurrence: number }>,
-): string | null {
-  let result = "";
-  let searchFrom = 0;
-  let replaced = false;
-
-  for (const { label, href, occurrence } of links) {
-    if (!label || !href) continue;
-    let index = 0;
-    for (let match = 0; match <= occurrence; match++) {
-      index = text.indexOf(label, match ? index + label.length : 0);
-      if (index < 0) break;
-    }
-    if (index < searchFrom) continue;
-    const escapedLabel = label.replace(/([\\[\]])/g, "\\$1");
-    const escapedHref = href.replace(/([\\()])/g, "\\$1");
-    result += `${text.slice(searchFrom, index)}[${escapedLabel}](${escapedHref})`;
-    searchFrom = index + label.length;
-    replaced = true;
-  }
-
-  return replaced ? result + text.slice(searchFrom) : null;
-}
-
-function getVisibleTopBoundary(element: HTMLElement): number {
-  let visibleTop = window.visualViewport?.offsetTop ?? 0;
-
-  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    const overflowY = window.getComputedStyle(parent).overflowY;
-    if (
-      overflowY === "auto" ||
-      overflowY === "scroll" ||
-      overflowY === "hidden" ||
-      overflowY === "clip"
-    ) {
-      visibleTop = Math.max(visibleTop, parent.getBoundingClientRect().top + parent.clientTop);
-    }
-  }
-
-  return visibleTop;
-}
-
-function subscribeUpwardMenuMaxHeight(
-  menu: HTMLElement,
-  onChange: (height: number) => void,
-): () => void {
-  let frameId: number | null = null;
-  const update = () => {
-    frameId = null;
-    onChange(
-      getUpwardMenuMaxHeight(menu.getBoundingClientRect().bottom, getVisibleTopBoundary(menu)),
-    );
-  };
-  const scheduleUpdate = () => {
-    if (frameId !== null) cancelAnimationFrame(frameId);
-    frameId = requestAnimationFrame(update);
-  };
-
-  update();
-  const parent = menu.parentElement;
-  const layoutContainer = parent?.parentElement;
-  const anchorObserver =
-    typeof ResizeObserver === "undefined" || !parent ? null : new ResizeObserver(scheduleUpdate);
-  if (parent) anchorObserver?.observe(parent);
-  if (layoutContainer) anchorObserver?.observe(layoutContainer);
-  const viewport = window.visualViewport;
-  viewport?.addEventListener("resize", scheduleUpdate);
-  viewport?.addEventListener("scroll", scheduleUpdate);
-  window.addEventListener("resize", scheduleUpdate);
-  window.addEventListener("scroll", scheduleUpdate, true);
-
-  return () => {
-    anchorObserver?.disconnect();
-    viewport?.removeEventListener("resize", scheduleUpdate);
-    viewport?.removeEventListener("scroll", scheduleUpdate);
-    window.removeEventListener("resize", scheduleUpdate);
-    window.removeEventListener("scroll", scheduleUpdate, true);
-    if (frameId !== null) cancelAnimationFrame(frameId);
-  };
-}
-
-const THINKING_LEVELS = [
-  "auto",
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const;
-const THINKING_LEVEL_DESC_KEYS: Record<(typeof THINKING_LEVELS)[number], string> = {
-  auto: "chat.thinkingUseDefault",
-  off: "chat.thinkingOff",
-  minimal: "chat.thinkingMinimal",
-  low: "chat.thinkingLow",
-  medium: "chat.thinkingMedium",
-  high: "chat.thinkingHigh",
-  xhigh: "chat.thinkingXhigh",
-  max: "chat.thinkingMax",
-};
-
-function formatTokenCount(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
-  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}k`;
-  return tokens.toLocaleString();
-}
-
-type BuiltinSlashCommand = {
-  name: string;
-  description: string;
-  source: "builtin";
-  availableWhileStreaming?: boolean;
-  requiresActiveSession?: boolean;
-};
-
-type SlashCommandPaletteItem = SlashCommandInfo | BuiltinSlashCommand;
-
-type SlashCommandSource = SlashCommandPaletteItem["source"];
-
-const BUILTIN_SLASH_COMMANDS: BuiltinSlashCommand[] = [
-  { name: "compact", description: "chat.commandCompact", source: "builtin" },
-  { name: "reload", description: "chat.commandReload", source: "builtin" },
-  { name: "name", description: "chat.commandName", source: "builtin" },
-  {
-    name: "session",
-    description: "chat.commandSession",
-    source: "builtin",
-    availableWhileStreaming: true,
-  },
-  {
-    name: "copy",
-    description: "chat.commandCopy",
-    source: "builtin",
-    availableWhileStreaming: true,
-  },
-  { name: "clone", description: "chat.commandClone", source: "builtin" },
-  { name: "goal", description: "chat.commandGoal", source: "builtin", requiresActiveSession: true },
-  {
-    name: "subagent",
-    description: "chat.commandSubagent",
-    source: "builtin",
-    requiresActiveSession: true,
-  },
-  {
-    name: "handoff",
-    description: "chat.commandHandoff",
-    source: "builtin",
-    requiresActiveSession: true,
-  },
-  { name: "side", description: "chat.commandSide", source: "builtin", requiresActiveSession: true },
-  { name: "btw", description: "chat.commandBtw", source: "builtin", requiresActiveSession: true },
-];
-
-const HIDDEN_BUILTIN_SLASH_COMMANDS = new Set(["copy", "session", "name", "btw"]);
-
-export function isBuiltinSlashCommandVisible(name: string): boolean {
-  return !HIDDEN_BUILTIN_SLASH_COMMANDS.has(name);
-}
-
-function getBuiltinSlashCommand(message: string): BuiltinSlashCommand | undefined {
-  const match = message.trim().match(/^\/([^\s]+)(?:\s|$)/);
-  if (!match) return undefined;
-  return BUILTIN_SLASH_COMMANDS.find((command) => command.name === match[1]);
-}
-
-export function canRunBuiltinSlashCommandWhileStreaming(message: string): boolean {
-  return getBuiltinSlashCommand(message)?.availableWhileStreaming === true;
-}
-
-export function isBuiltinSlashCommandAvailable(
-  name: string,
-  isStreaming: boolean,
-  hasActiveSession: boolean,
-): boolean {
-  const command = BUILTIN_SLASH_COMMANDS.find((candidate) => candidate.name === name);
-  return Boolean(
-    command &&
-    (!isStreaming || command.availableWhileStreaming) &&
-    (!command.requiresActiveSession || hasActiveSession),
-  );
-}
-
-export function isExactSlashCommand(message: string, command: SlashCommandPaletteItem): boolean {
-  return command.source === "builtin" && message.trim() === `/${command.name}`;
-}
-
-export function canClearBuiltinCommandInput(
-  message: string,
-  imageCount: number,
-  submittedMessage: string,
-): boolean {
-  return imageCount === 0 && message.trim() === submittedMessage;
-}
-
-const SLASH_SOURCES: SlashCommandSource[] = ["builtin", "extension", "prompt", "skill"];
-
-const SLASH_SOURCE_GROUP_LABEL_KEYS: Record<SlashCommandSource, string> = {
-  builtin: "chat.builtIn",
-  extension: "chat.extensions",
-  prompt: "chat.prompts",
-  skill: "chat.skills",
-};
-
-const SLASH_SOURCE_ORDER: Record<SlashCommandSource, number> = {
-  builtin: 0,
-  extension: 1,
-  prompt: 2,
-  skill: 3,
-};
-
-function slashMatchRank(
-  command: SlashCommandPaletteItem,
-  query: string,
-  t: (key: string) => string,
-): number {
-  const name = command.name.toLowerCase();
-  const description = getSlashDescription(command, t).toLowerCase();
-  if (name === query) return 0;
-  if (name.startsWith(query)) return 1;
-  if (name.includes(query)) return 2;
-  if (description.includes(query)) return 3;
-  return 4;
-}
-
-function getSlashDescription(command: SlashCommandPaletteItem, t: (key: string) => string): string {
-  return command.source === "builtin" ? t(command.description) : (command.description ?? "");
-}
-
-// Skill slash commands are named "skill:<skillName>"; look the skill up in the
-// dormancy map fetched from /api/skills. Unknown skills are treated as active.
-function isDormantSkillCommand(
-  command: SlashCommandPaletteItem,
-  dormancy: Record<string, boolean>,
-): boolean {
-  if (command.source !== "skill" || !command.name.startsWith("skill:")) return false;
-  return dormancy[command.name.slice("skill:".length)] === true;
-}
-
-export function buildSlashCommandLayout(
-  commands: SlashCommandPaletteItem[],
-  dormancy: Record<string, boolean>,
-) {
-  let index = 0;
-  const groups = SLASH_SOURCES.map((source) => {
-    const sourceCommands = commands.filter((command) => command.source === source);
-    const orderedCommands =
-      source === "skill"
-        ? [
-            ...sourceCommands.filter((command) => !isDormantSkillCommand(command, dormancy)),
-            ...sourceCommands.filter((command) => isDormantSkillCommand(command, dormancy)),
-          ]
-        : sourceCommands;
-    return {
-      source,
-      items: orderedCommands.map((command) => ({ command, index: index++ })),
-    };
-  }).filter((group) => group.items.length > 0);
-
-  return {
-    commands: groups.flatMap((group) => group.items.map(({ command }) => command)),
-    groups,
-  };
-}
-
-const CLIENT_IMAGE_COMPRESSION_THRESHOLD_BYTES = 1024 * 1024;
-const CLIENT_MAX_IMAGE_SIDE = 1024;
-const CLIENT_JPEG_QUALITY = 0.85;
-
-export function shouldCompressImageFile(file: Pick<File, "size" | "type">): boolean {
-  return file.size > CLIENT_IMAGE_COMPRESSION_THRESHOLD_BYTES && file.type !== "image/gif";
-}
-
-function readImageFile(file: Blob, mimeType: string): Promise<{ data: string; mimeType: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const data = typeof reader.result === "string" ? reader.result.split(",")[1] : undefined;
-      if (!data) {
-        reject(new Error("Failed to read image"));
-        return;
-      }
-      resolve({ data, mimeType });
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
-export async function compressImageFile(file: File): Promise<{ data: string; mimeType: string }> {
-  const original = () => readImageFile(file, file.type);
-  if (!shouldCompressImageFile(file) || typeof createImageBitmap !== "function") return original();
-
-  const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) return original();
-
-  try {
-    const scale = Math.min(1, CLIENT_MAX_IMAGE_SIDE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return original();
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const data = canvas.toDataURL("image/jpeg", CLIENT_JPEG_QUALITY).split(",")[1];
-    return data && data.length < Math.ceil(file.size / 3) * 4
-      ? { data, mimeType: "image/jpeg" }
-      : original();
-  } catch {
-    return original();
-  } finally {
-    bitmap.close();
-  }
-}
-
-function imageToDraftImage(image: AttachedImage): ChatDraftImage {
-  return { data: image.data, mimeType: image.mimeType };
-}
-
-function draftImageToAttachedImage(image: ChatDraftImage): AttachedImage {
-  return {
-    ...image,
-    previewUrl: `data:${image.mimeType};base64,${image.data}`,
-  };
-}
-
-function draftImagesToAttachedImages(images: ChatDraftImage[] | undefined): AttachedImage[] {
-  return (images ?? [])
-    .filter(isBase64ImageWithinLimits)
-    .slice(0, MAX_ATTACHED_IMAGES)
-    .map(draftImageToAttachedImage);
-}
-
-export function canRestoreUserMessage(
-  value: string,
-  attachedImageCount: number,
-  pendingImageCount: number,
-): boolean {
-  return !value.trim() && attachedImageCount === 0 && pendingImageCount === 0;
-}
-
-export function getUserMessageText(message: UserMessage): string {
-  if (typeof message.content === "string") return message.content;
-  return message.content
-    .filter((block): block is TextContent => block.type === "text")
-    .map((block) => block.text)
-    .join("\n");
-}
-
-export function getUserMessageDraftImages(message: UserMessage): ChatDraftImage[] {
-  if (typeof message.content === "string") return [];
-  return message.content.flatMap((block) => {
-    if (block.type !== "image") return [];
-
-    // Support both the current nested image format and older flat pi-ai entries.
-    const flat = block as unknown as { data?: unknown; mimeType?: unknown };
-    const data = block.source?.type === "base64" ? block.source.data : flat.data;
-    const mimeType = block.source?.type === "base64" ? block.source.media_type : flat.mimeType;
-    if (typeof data !== "string" || typeof mimeType !== "string") return [];
-
-    const image = { data, mimeType };
-    return isBase64ImageWithinLimits(image) ? [image] : [];
-  });
-}
-
-function revokeImagePreview(image: AttachedImage): void {
-  if (image.previewUrl.startsWith("blob:")) {
-    URL.revokeObjectURL(image.previewUrl);
-  }
-}
-
-function QueuedMessageRow({ kind, text }: { kind: "steer" | "follow-up"; text: string }) {
-  return (
-    <div
-      title={text}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        padding: "3px 10px",
-        fontSize: 12,
-        color: "var(--text-muted)",
-        minWidth: 0,
-      }}
-    >
-      <span
-        style={{
-          flexShrink: 0,
-          fontSize: 10,
-          fontFamily: "var(--font-mono)",
-          padding: "1px 7px",
-          borderRadius: 999,
-          border: `1px solid ${kind === "steer" ? "color-mix(in srgb, var(--accent) 45%, transparent)" : "var(--border)"}`,
-          color: kind === "steer" ? "var(--accent)" : "var(--text-dim)",
-        }}
-      >
-        {kind}
-      </span>
-      <span
-        style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-      >
-        {text}
-      </span>
-    </div>
-  );
-}
-
-function ModelNoticeBanner({
-  tone,
-  title,
-  body,
-  onClose,
-}: {
-  tone: "error" | "warning";
-  title: string;
-  body: string;
-  onClose?: () => void;
-}) {
-  const color = tone === "error" ? "239,68,68" : "234,179,8";
-  return (
-    <div
-      role="alert"
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 8,
-        maxHeight: 120,
-        marginBottom: 8,
-        padding: "7px 10px",
-        overflowY: "auto",
-        border: `1px solid rgba(${color},0.3)`,
-        borderRadius: 6,
-        background: `rgba(${color},0.07)`,
-        color: `rgb(${color})`,
-        fontSize: 11,
-        lineHeight: 1.45,
-      }}
-    >
-      <svg
-        width="13"
-        height="13"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        style={{ flexShrink: 0, marginTop: 1 }}
-        aria-hidden="true"
-      >
-        <path d="M10.3 2.9 1.8 17a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 2.9a2 2 0 0 0-3.4 0Z" />
-        <line x1="12" y1="9" x2="12" y2="13" />
-        <line x1="12" y1="17" x2="12.01" y2="17" />
-      </svg>
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ fontWeight: 600 }}>{title}</div>
-        <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{body}</div>
-      </div>
-      {onClose && (
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Dismiss"
-          style={{
-            flexShrink: 0,
-            background: "none",
-            border: "none",
-            padding: "0 2px",
-            cursor: "pointer",
-            color: "inherit",
-            opacity: 0.7,
-            fontSize: 13,
-            lineHeight: 1,
-          }}
-        >
-          ×
-        </button>
-      )}
-    </div>
-  );
-}
-
-export function ModelErrorBanner({ error }: { error?: string | null }) {
-  const { t } = useI18n();
-  if (!error) return null;
-  return <ModelNoticeBanner tone="error" title={t("chat.modelError")} body={error} />;
-}
-
-/** True when the selected model is known to accept image input (#584). Unknown modality info never blocks the user. */
-export function modelSupportsImageInput(
-  model: { provider: string; modelId: string } | null | undefined,
-  modelList: { id: string; name: string; provider: string; input?: string[] }[] | undefined,
-): boolean {
-  if (!model) return true;
-  const entry = modelList?.find((m) => m.provider === model.provider && m.id === model.modelId);
-  if (!entry || !entry.input) return true;
-  return entry.input.includes("image");
-}
-
-/** Surfaces `enabledModels` patterns that matched nothing, so a typo is visible (#307). */
-export function ModelScopeWarningBanner({ warnings }: { warnings?: string[] }) {
-  const { t } = useI18n();
-  if (!warnings || warnings.length === 0) return null;
-  return (
-    <ModelNoticeBanner
-      tone="warning"
-      title={warnings.length > 1 ? t("chat.modelScopeWarnings") : t("chat.modelScopeWarning")}
-      body={warnings.join("\n")}
-    />
-  );
 }
 
 export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput(
@@ -2119,179 +1635,12 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput(
             );
           })()}
         {/* Queued steering / follow-up messages (delivered by pi on upcoming turns) */}
-        {(queuedMessages?.steering.length ?? 0) + (queuedMessages?.followUp.length ?? 0) > 0 && (
-          <div
-            style={{
-              marginBottom: 8,
-              border: "1px solid var(--border)",
-              borderRadius: 6,
-              background: "var(--bg-panel)",
-              padding: "5px 0",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-                padding: "2px 8px 4px 10px",
-              }}
-            >
-              <span
-                style={{
-                  fontSize: 10,
-                  fontFamily: "var(--font-mono)",
-                  color: "var(--text-dim)",
-                  textTransform: "uppercase",
-                  letterSpacing: 0.4,
-                }}
-              >
-                {t("chat.queued", {
-                  count:
-                    (queuedMessages?.steering.length ?? 0) + (queuedMessages?.followUp.length ?? 0),
-                })}
-              </span>
-              {onRecallQueue && (
-                <button
-                  onClick={onRecallQueue}
-                  title={t("chat.recallTitle")}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "4px 12px",
-                    fontSize: 12,
-                    color: "var(--text)",
-                    background: "transparent",
-                    border: "1px solid var(--border)",
-                    borderRadius: 7,
-                    cursor: "pointer",
-                    transition: "background 0.12s, border-color 0.12s",
-                    whiteSpace: "nowrap",
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = "var(--bg-hover)";
-                    e.currentTarget.style.borderColor =
-                      "color-mix(in srgb, var(--accent) 45%, var(--border))";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = "transparent";
-                    e.currentTarget.style.borderColor = "var(--border)";
-                  }}
-                >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <polyline points="9 14 4 9 9 4" />
-                    <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
-                  </svg>
-                  {t("chat.recall")}
-                </button>
-              )}
-            </div>
-            {queuedMessages?.steering.map((text, i) => (
-              <QueuedMessageRow key={`steer-${i}`} kind="steer" text={text} />
-            ))}
-            {queuedMessages?.followUp.map((text, i) => (
-              <QueuedMessageRow key={`followup-${i}`} kind="follow-up" text={text} />
-            ))}
-          </div>
-        )}
-        {/* Retry banner */}
-        {retryInfo && (
-          <div
-            style={{
-              marginBottom: 8,
-              padding: "5px 10px",
-              background: "rgba(234,179,8,0.08)",
-              border: "1px solid rgba(234,179,8,0.25)",
-              borderRadius: 6,
-              fontSize: 12,
-              color: "rgba(180,130,0,0.9)",
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            <svg
-              width="11"
-              height="11"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              style={{ flexShrink: 0 }}
-            >
-              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-              <path d="M3 3v5h5" />
-            </svg>
-            {t("chat.retrying", { attempt: retryInfo.attempt, max: retryInfo.maxAttempts })}
-            {retryInfo.errorMessage && (
-              <span style={{ opacity: 0.7, marginLeft: 4 }}>— {retryInfo.errorMessage}</span>
-            )}
-          </div>
-        )}
-        {compactResultText && (
-          <div
-            style={{
-              marginBottom: 8,
-              padding: "5px 10px",
-              background: "rgba(16,185,129,0.08)",
-              border: "1px solid rgba(16,185,129,0.24)",
-              borderRadius: 6,
-              fontSize: 12,
-              color: "rgba(5,150,105,0.95)",
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            <svg
-              width="11"
-              height="11"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              style={{ flexShrink: 0 }}
-            >
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-            {compactResultText}
-          </div>
-        )}
-        {compactError && (
-          <div
-            role="alert"
-            style={{
-              marginBottom: 8,
-              padding: "7px 10px",
-              background: "rgba(239,68,68,0.07)",
-              border: "1px solid rgba(239,68,68,0.3)",
-              borderRadius: 6,
-              color: "#ef4444",
-              fontFamily: "var(--font-mono)",
-              fontSize: 12,
-              lineHeight: 1.5,
-              whiteSpace: "pre-wrap",
-              overflowWrap: "anywhere",
-            }}
-          >
-            {compactError}
-          </div>
-        )}
+        <QueuedMessagesPanel queuedMessages={queuedMessages} onRecallQueue={onRecallQueue} />
+        <ComposerStatusBanners
+          retryInfo={retryInfo}
+          compactResultText={compactResultText}
+          compactError={compactError}
+        />
         {fileUpload.error && (
           <ModelNoticeBanner
             tone="error"
@@ -2329,64 +1678,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput(
           </div>
         )}
         <ChatAttachmentCards files={attachedFiles} onRemove={removeFile} sessionId={sessionId} />
-        {/* Image previews */}
-        {attachedImages.length > 0 && (
-          <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
-            {attachedImages.map((img, i) => (
-              <div key={i} style={{ position: "relative", flexShrink: 0 }}>
-                <ImagePreview src={img.previewUrl}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={img.previewUrl}
-                    alt=""
-                    style={{
-                      width: 56,
-                      height: 56,
-                      objectFit: "cover",
-                      borderRadius: 6,
-                      border: "1px solid var(--border)",
-                      display: "block",
-                    }}
-                  />
-                </ImagePreview>
-                <button
-                  type="button"
-                  aria-label={t("chat.removeAttachment", { name: `${i + 1}` })}
-                  onClick={() => removeImage(i)}
-                  style={{
-                    position: "absolute",
-                    top: -4,
-                    right: -4,
-                    width: 16,
-                    height: 16,
-                    borderRadius: "50%",
-                    background: "var(--bg-panel)",
-                    border: "1px solid var(--border)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                    padding: 0,
-                    color: "var(--text-muted)",
-                  }}
-                >
-                  <svg
-                    width="8"
-                    height="8"
-                    viewBox="0 0 8 8"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                  >
-                    <line x1="1" y1="1" x2="7" y2="7" />
-                    <line x1="7" y1="1" x2="1" y2="7" />
-                  </svg>
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        <ImagePreviewStrip images={attachedImages} onRemove={removeImage} />
 
         {/* Main input */}
         <div style={{ position: "relative", minWidth: 0 }}>

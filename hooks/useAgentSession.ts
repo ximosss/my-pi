@@ -41,26 +41,19 @@ import {
   reconcileDeliveredUserMessage,
   userMessageKey,
 } from "@/lib/prompt-recovery";
-import { AgentEventConnection } from "@/lib/agent-event-connection";
+import type { AgentEventConnection } from "@/lib/agent-event-connection";
 import { getToolExecutionProgress } from "@/lib/tool-execution-progress";
 import { visibleSideConversationContext } from "@/lib/side-display";
-import {
-  CHAT_SCROLL_REATTACH_TOLERANCE,
-  CHAT_SCROLL_TAIL_TOLERANCE,
-  getLiveFollowAttached,
-  isScrollAtTail,
-  VISIBLE_PAGE_SIZE,
-} from "@/lib/chat-lazy-load";
+import { VISIBLE_PAGE_SIZE } from "@/lib/chat-lazy-load";
 import {
   INITIAL_STREAMING_STATE,
   streamReducer,
   type ClientAssistantMessageEvent,
 } from "@/lib/streaming-message";
 import {
-  createNoticeId,
   normalizeQueuedMessages,
-  noticeReducer,
   readCompactResult,
+  SessionTransportEngine,
   useActiveSessionStore,
   type CompactCommandResult,
   type CompactResultInfo,
@@ -68,6 +61,8 @@ import {
   type NoticeType,
   type QueuedMessages,
 } from "@/lib/client";
+import { useChatScroll } from "./useChatScroll";
+import { useNoticeQueue } from "./useNoticeQueue";
 
 export type { CompactResultInfo, NoticeItem, NoticeType, QueuedMessages };
 
@@ -194,8 +189,6 @@ const EVENT_STREAM_RECONNECT_DELAY_MS = 1_000;
 const SESSION_LEASE_RENEW_INTERVAL_MS = 30_000;
 // Retry temporary model-list failures without requiring a page refresh.
 const MODELS_RETRY_DELAYS_MS = [2_000, 5_000, 10_000];
-const NOTICE_VISIBLE_MS = 5000;
-const NOTICE_EXIT_ANIMATION_MS = 180;
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -346,11 +339,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [compactError, setCompactError] = useState<string | null>(null);
   const [compactResult, setCompactResult] = useState<CompactResultInfo | null>(null);
   const [agentPhase, setAgentPhase] = useState<AgentPhase>(null);
-  const [promptAnchorActive, setPromptAnchorActive] = useState(false);
-  const promptAnchorIdRef = useRef(0);
   const [slashCommands, setSlashCommands] = useState<SlashCommandInfo[]>([]);
   const [slashCommandsLoading, setSlashCommandsLoading] = useState(false);
-  const [noticeState, dispatchNotice] = useReducer(noticeReducer, { visible: [], pending: [] });
   const [sessionStatsOverride, setSessionStatsOverride] = useState<SessionStatsInfo | null>(null);
   const [extensionDialog, setExtensionDialog] = useState<ExtensionUiDialogRequest | null>(null);
   const [extensionCustomUi, setExtensionCustomUi] = useState<ExtensionUiCustomRequest | null>(null);
@@ -361,30 +351,18 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     followUp: [],
   });
 
+  const transportEngineRef = useRef<SessionTransportEngine | null>(null);
   const eventConnectionRef = useRef<AgentEventConnection | null>(null);
-  const eventStreamGraceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const eventStreamGraceGenerationRef = useRef(0);
-  const eventStreamGraceActiveRef = useRef(false);
   const sessionIdRef = useRef<string | null>(session?.id ?? null);
   const sessionPropIdRef = useRef<string | null>(session?.id ?? null);
   const agentRunningRef = useRef(false);
   const sdkAgentActiveRef = useRef(false);
   const rpcPromptPendingRef = useRef(false);
-  const notifiedPromptRunIdRef = useRef(-1);
   const bashRunningRef = useRef(false);
   const bashRecoveryIdRef = useRef(0);
   const handleAgentEventRef = useRef<((event: AgentEvent) => void) | null>(null);
-  const initialScrollDoneRef = useRef(Boolean(opts.deferInitialScroll));
-  const lastUserMsgRef = useRef<HTMLDivElement | null>(null);
-  const pendingScrollToUserRef = useRef(false);
-  const pendingBranchScrollRef = useRef(false);
-  const isNearBottomRef = useRef(true);
-  const previousScrollTopRef = useRef(0);
-  const previousScrollHeightRef = useRef(0);
-  const liveFollowFrameRef = useRef<number | null>(null);
   const executeBashRef =
     useRef<(command: string, excludeFromContext: boolean) => Promise<void> | undefined>(undefined);
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const ensuringNewSessionRef = useRef<Promise<string | null> | null>(null);
   const newSessionPromotedRef = useRef(false);
   const newSessionModelOverrideRef = useRef<SelectedModel | null>(null);
@@ -392,7 +370,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     isNew ? DEFAULT_SESSION_THINKING_LEVEL : null,
   );
   const thinkingLevelUserSelectedRef = useRef(false);
-  const promptRunIdRef = useRef(0);
   const optimisticUserMessageKeyRef = useRef<string | null>(null);
   const modelSwitchPendingRef = useRef(false);
   const draftKeyAliasesRef = useRef(new Map<string, string>());
@@ -400,19 +377,43 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const loadedMessageCountRef = useRef(0);
   const deferInitialScrollRef = useRef(Boolean(opts.deferInitialScroll));
 
+  const { notices, addNotice, setNoticePaused } = useNoticeQueue();
+  const {
+    promptAnchorActive,
+    setPromptAnchorActive,
+    promptAnchorIdRef,
+    initialScrollDoneRef,
+    lastUserMsgRef,
+    pendingScrollToUserRef,
+    pendingBranchScrollRef,
+    isNearBottomRef,
+    previousScrollTopRef,
+    scrollContainerRef,
+    scrollToBottom,
+    scrollToMessage,
+    scrollUserMsgToTop,
+    cancelLiveFollow,
+  } = useChatScroll({
+    deferInitialScroll: opts.deferInitialScroll,
+    agentRunningRef,
+    messages,
+    loading,
+  });
+
   sessionPropIdRef.current = session?.id ?? null;
   loadedMessageCountRef.current = messages.length;
   deferInitialScrollRef.current = Boolean(opts.deferInitialScroll);
 
-  if (!eventConnectionRef.current) {
-    eventConnectionRef.current = new AgentEventConnection({
+  if (!transportEngineRef.current) {
+    transportEngineRef.current = new SessionTransportEngine({
+      idleGraceMs: EVENT_STREAM_IDLE_GRACE_MS,
       createSource: (sid) => new EventSource(`/api/agent/${encodeURIComponent(sid)}/events`),
       onEvent: (event) => handleAgentEventRef.current?.(event as AgentEvent),
       shouldMaintain: (sid) =>
         sessionHookMountedRef.current &&
         sessionIdRef.current === sid &&
         (agentRunningRef.current ||
-          eventStreamGraceActiveRef.current ||
+          Boolean(transportEngineRef.current?.fsm.isGracePending) ||
           sessionPropIdRef.current === sid),
       readinessTimeoutMs: EVENT_STREAM_READY_TIMEOUT_MS,
       reconnectDelayMs: EVENT_STREAM_RECONNECT_DELAY_MS,
@@ -420,6 +421,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         console.error("Failed to maintain the agent event stream:", error);
       },
     });
+    eventConnectionRef.current = transportEngineRef.current.connection;
   }
 
   const existingSessionId = session?.id;
@@ -471,18 +473,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       window.removeEventListener("pi-web:sandbox-changed", loadSandbox);
     };
   }, [existingSessionId, isNew, newSessionPending, opts.newSessionSandbox, resolvedNewSessionCwd]);
-
-  const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-    // Scroll the chat container itself instead of scrolling a sentinel element
-    // into view: that propagates to every scrollable ancestor, and on mobile
-    // the keyboard-shifted document layer visibly jumps the whole app while
-    // streaming content follows the tail.
-    container.scrollTo({ top: container.scrollHeight, behavior });
-    previousScrollTopRef.current = container.scrollTop;
-    previousScrollHeightRef.current = container.scrollHeight;
-  }, []);
 
   const currentModel =
     currentModelOverride ?? liveModel ?? data?.context.model ?? pendingModel ?? null;
@@ -880,12 +870,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [ensureNewSession]);
 
   const cancelEventStreamGrace = useCallback(() => {
-    eventStreamGraceGenerationRef.current += 1;
-    eventStreamGraceActiveRef.current = false;
-    if (eventStreamGraceTimerRef.current) {
-      clearTimeout(eventStreamGraceTimerRef.current);
-      eventStreamGraceTimerRef.current = null;
-    }
+    transportEngineRef.current?.cancelGraceClose();
   }, []);
 
   const closeEvents = useCallback(() => {
@@ -899,6 +884,16 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const maintainEventsConnected = useCallback((sid: string) => {
     eventConnectionRef.current!.maintain(sid);
+  }, []);
+
+  // Track mount state before the warm SSE effect so React StrictMode and
+  // React 19 <Activity> remounts restore `sessionHookMountedRef` before
+  // `maintainEventsConnected` checks `shouldMaintain`.
+  useEffect(() => {
+    sessionHookMountedRef.current = true;
+    return () => {
+      sessionHookMountedRef.current = false;
+    };
   }, []);
 
   // Keep the selected session warm even while its agent is idle. The SSE lease
@@ -994,19 +989,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     [],
   );
 
-  const addNotice = useCallback((notice: { id?: string; message: string; type?: NoticeType }) => {
-    const message = notice.message.trim();
-    if (!message) return;
-    dispatchNotice({
-      type: "add",
-      notice: {
-        id: notice.id ?? createNoticeId(),
-        message,
-        type: notice.type ?? "info",
-      },
-    });
-  }, []);
-
   const handleExtensionUiRequest = useCallback(
     (request: ExtensionUiRequest) => {
       if (isBlockingExtensionUiRequest(request)) onAttentionNeeded?.(request);
@@ -1079,8 +1061,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const notifyPromptStage = useCallback(
     (runId: number) => {
-      if (notifiedPromptRunIdRef.current === runId) return false;
-      notifiedPromptRunIdRef.current = runId;
+      const first = transportEngineRef.current?.markPromptNotified(runId) ?? false;
+      if (!first) return false;
       onAgentEnd?.();
       return true;
     },
@@ -1093,28 +1075,26 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         cancelEventStreamGrace();
         return;
       }
-      cancelEventStreamGrace();
-      eventStreamGraceActiveRef.current = true;
-      const generation = eventStreamGraceGenerationRef.current;
+      const fsm = transportEngineRef.current?.fsm;
+      if (!fsm) return;
 
+      let generation = 0;
       const checkServerIdle = async () => {
-        if (
-          generation !== eventStreamGraceGenerationRef.current ||
-          sessionIdRef.current !== sid ||
-          !eventStreamGraceActiveRef.current
-        )
+        if (!fsm.isCurrentGrace(generation)) return;
+        if (sessionIdRef.current !== sid) {
+          fsm.completeGraceClose(generation);
           return;
+        }
 
         try {
           const res = await fetch(`/api/agent/${encodeURIComponent(sid)}`);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = (await res.json()) as { running?: boolean; state?: AgentStateResponse };
-          if (
-            generation !== eventStreamGraceGenerationRef.current ||
-            sessionIdRef.current !== sid ||
-            !eventStreamGraceActiveRef.current
-          )
+          if (!fsm.isCurrentGrace(generation)) return;
+          if (sessionIdRef.current !== sid) {
+            fsm.completeGraceClose(generation);
             return;
+          }
 
           const state = data.state;
           syncLiveModel(state);
@@ -1122,8 +1102,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             data.running && state && (state.isStreaming || state.isPromptRunning),
           );
           if (promptActive) {
-            eventStreamGraceActiveRef.current = false;
-            eventStreamGraceTimerRef.current = null;
+            fsm.attachStreaming();
             sdkAgentActiveRef.current = Boolean(state?.isStreaming);
             rpcPromptPendingRef.current = Boolean(state?.isPromptRunning);
             agentRunningRef.current = true;
@@ -1136,53 +1115,48 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
           if (data.running && state?.isCompacting) {
             setIsCompacting(true);
-            eventStreamGraceTimerRef.current = setTimeout(
+            fsm.rescheduleGraceCheck(
+              generation,
               () => void checkServerIdle(),
               PROMPT_SETTLE_POLL_MS,
             );
             return;
           }
 
-          eventStreamGraceActiveRef.current = false;
-          eventStreamGraceTimerRef.current = null;
-          closeEvents();
+          if (fsm.completeGraceClose(generation)) {
+            closeEvents();
+          }
         } catch {
           // Keep the stream alive while state cannot be verified.
-          if (
-            generation !== eventStreamGraceGenerationRef.current ||
-            sessionIdRef.current !== sid ||
-            !eventStreamGraceActiveRef.current
-          )
-            return;
-          eventStreamGraceTimerRef.current = setTimeout(
-            () => void checkServerIdle(),
-            PROMPT_SETTLE_POLL_MS,
-          );
+          if (!fsm.isCurrentGrace(generation) || sessionIdRef.current !== sid) return;
+          fsm.rescheduleGraceCheck(generation, () => void checkServerIdle(), PROMPT_SETTLE_POLL_MS);
         }
       };
 
-      eventStreamGraceTimerRef.current = setTimeout(
-        () => void checkServerIdle(),
-        EVENT_STREAM_IDLE_GRACE_MS,
-      );
+      generation = fsm.scheduleGraceClose(() => void checkServerIdle(), EVENT_STREAM_IDLE_GRACE_MS);
     },
     [cancelEventStreamGrace, closeEvents, syncLiveModel],
   );
 
   const finishPromptWithoutStream = useCallback(
-    async (sid: string | null = sessionIdRef.current, runId = promptRunIdRef.current) => {
+    async (
+      sid: string | null = sessionIdRef.current,
+      runId = transportEngineRef.current?.fsm.currentRunId ?? 0,
+    ) => {
+      const fsm = transportEngineRef.current?.fsm;
       // Bail out before loadSession too: a stale finish for a previous run
       // must not overwrite the messages of the run currently streaming.
-      if (promptRunIdRef.current !== runId) return;
+      if (fsm && !fsm.isCurrentRun(runId)) return;
       try {
         if (sid) await loadSession(sid);
       } finally {
-        if (promptRunIdRef.current !== runId) return;
+        if (fsm && !fsm.isCurrentRun(runId)) return;
         const promptWasPending = rpcPromptPendingRef.current;
         const agentWasActive = sdkAgentActiveRef.current;
         rpcPromptPendingRef.current = false;
         sdkAgentActiveRef.current = false;
         optimisticUserMessageKeyRef.current = null;
+        fsm?.settle(runId);
         const wasRunning = settleUiStage();
         if (promptWasPending) {
           notifyPromptStage(runId);
@@ -1201,7 +1175,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       const startedAt = Date.now();
 
       while (agentRunningRef.current && Date.now() - startedAt < PROMPT_SETTLE_MAX_MS) {
-        if (runId !== undefined && promptRunIdRef.current !== runId) return;
+        const fsm = transportEngineRef.current?.fsm;
+        if (runId !== undefined && fsm && !fsm.isCurrentRun(runId)) return;
         try {
           const res = await fetch(`/api/agent/${encodeURIComponent(sid)}`);
           if (res.ok) {
@@ -1263,15 +1238,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const reconcileAgentState = useCallback(
     async (sid: string) => {
       if (!agentRunningRef.current || sessionIdRef.current !== sid) return;
-      const runId = promptRunIdRef.current;
+      const fsm = transportEngineRef.current?.fsm;
+      const runId = fsm?.currentRunId ?? 0;
+      fsm?.beginReconcile(runId);
       try {
         const res = await fetch(`/api/agent/${encodeURIComponent(sid)}`);
-        if (!res.ok) return;
+        if (!res.ok) {
+          fsm?.endReconcile(runId, agentRunningRef.current);
+          return;
+        }
         const data = (await res.json()) as { running?: boolean; state?: AgentStateResponse };
         // A slow response can straddle a run boundary (previous run finished
         // and the user already started the next one while this request was in
         // flight) — everything in it is stale, drop it.
-        if (sessionIdRef.current !== sid || promptRunIdRef.current !== runId) return;
+        if (sessionIdRef.current !== sid || (fsm && !fsm.isCurrentRun(runId))) return;
         const state = data.state;
         syncLiveModel(state);
         // Mirror compaction state unconditionally: a missed compaction_end
@@ -1284,6 +1264,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           state &&
           (state.isStreaming || state.isPromptRunning || state.isCompacting);
         if (busy) {
+          fsm?.endReconcile(runId, true);
           sdkAgentActiveRef.current = Boolean(state.isStreaming);
           rpcPromptPendingRef.current = Boolean(state.isPromptRunning);
           return;
@@ -1299,6 +1280,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
         await finishPromptWithoutStream(sid, runId);
       } catch {
+        fsm?.endReconcile(runId, agentRunningRef.current);
         // Network still down — the next poll / visibility / online tick retries.
       }
     },
@@ -1339,7 +1321,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         case "connected": {
           dispatch({ type: "end" });
           if (event.isStreaming === true) {
-            cancelEventStreamGrace();
+            transportEngineRef.current?.fsm.attachStreaming();
             sdkAgentActiveRef.current = true;
             agentRunningRef.current = true;
             setAgentRunning(true);
@@ -1349,7 +1331,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           break;
         }
         case "agent_start":
-          cancelEventStreamGrace();
+          transportEngineRef.current?.fsm.attachStreaming();
           sdkAgentActiveRef.current = true;
           agentRunningRef.current = true;
           setAgentRunning(true);
@@ -1390,6 +1372,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           sdkAgentActiveRef.current = false;
           if (!agentWasActive || rpcPromptPendingRef.current) break;
 
+          const fsm = transportEngineRef.current?.fsm;
+          if (fsm) fsm.settle(fsm.currentRunId);
           const sid = sessionIdRef.current;
           const wasRunning = settleUiStage();
           setIsCompacting(false);
@@ -1402,7 +1386,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
         case "prompt_done":
           {
-            const runId = promptRunIdRef.current;
+            const fsm = transportEngineRef.current?.fsm;
+            const runId = fsm?.currentRunId ?? 0;
             const promptWasPending = rpcPromptPendingRef.current;
             rpcPromptPendingRef.current = false;
             optimisticUserMessageKeyRef.current = null;
@@ -1415,6 +1400,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             // command's prompt_done. Keep that active stage visible and let its
             // agent_settled event perform the next completion transition.
             if (!sdkAgentActiveRef.current) {
+              fsm?.settle(runId);
               settleUiStage();
               if (sid) scheduleEventStreamClose(sid);
             }
@@ -1617,12 +1603,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     },
     [
       addNotice,
-      cancelEventStreamGrace,
       handleExtensionUiRequest,
       loadSession,
       notifyPromptStage,
       onAgentEnd,
       scheduleEventStreamClose,
+      setPromptAnchorActive,
       settleUiStage,
       syncLiveModel,
     ],
@@ -1651,8 +1637,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         return;
       }
 
-      const promptRunId = promptRunIdRef.current + 1;
-      cancelEventStreamGrace();
+      const promptRunId = transportEngineRef.current?.fsm.beginSubmission() ?? 1;
       rpcPromptPendingRef.current = true;
 
       const imageBlocks = images?.map((img) => ({
@@ -1668,7 +1653,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       };
       setMessages((prev) => [...prev, userMsg]);
       optimisticUserMessageKeyRef.current = userMessageKey(userMsg);
-      promptRunIdRef.current = promptRunId;
       agentRunningRef.current = true;
       setAgentRunning(true);
       setAgentPhase(isSlashCommandPrompt ? { kind: "running_command" } : { kind: "waiting_model" });
@@ -1755,6 +1739,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           return;
         }
         agentRunningRef.current = false;
+        transportEngineRef.current?.fsm.settle(promptRunId);
         closeEvents();
         setAgentRunning(false);
         setAgentPhase(null);
@@ -1771,11 +1756,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       promoteNewSession,
       waitForPromptSettlement,
       addNotice,
-      cancelEventStreamGrace,
       closeEvents,
       composerDraftKey,
+      pendingScrollToUserRef,
+      promptAnchorIdRef,
       reconcileAgentState,
       restoreSubmission,
+      setPromptAnchorActive,
     ],
   );
 
@@ -1897,7 +1884,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         sendAgentCommand(sid, { type: "navigate_tree", targetId: leafId }).catch(() => {});
       }
     },
-    [loadContext],
+    [loadContext, pendingBranchScrollRef, setPromptAnchorActive],
   );
 
   const handleModelChange = useCallback(
@@ -2389,7 +2376,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         });
       }
     },
-    [addNotice, composerDraftKey, restoreSubmission],
+    [addNotice, composerDraftKey, restoreSubmission, setPromptAnchorActive],
   );
 
   const handleSteer = useCallback(
@@ -2539,9 +2526,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const nextActive = new Set(toolNames);
         setSessionTools((current) => {
           if (!current) return current;
-          const updated = current.map((tool) => ({ ...tool, active: nextActive.has(tool.name) }));
-          if (publishToShellStore) useActiveSessionStore.getState().setSystemTools(updated);
-          return updated;
+          return current.map((tool) => ({ ...tool, active: nextActive.has(tool.name) }));
         });
       }
       try {
@@ -2567,86 +2552,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (sessionHookMountedRef.current) setToolsChanging(false);
       }
     },
-    [ensureNewSession, loadTools, publishToShellStore, syncLiveModel],
+    [ensureNewSession, loadTools, syncLiveModel],
   );
-
-  const scrollToMessage = useCallback((element: HTMLElement, viewportOffset = 16) => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-    if (liveFollowFrameRef.current !== null) {
-      cancelAnimationFrame(liveFollowFrameRef.current);
-      liveFollowFrameRef.current = null;
-    }
-    initialScrollDoneRef.current = true;
-    pendingScrollToUserRef.current = false;
-    isNearBottomRef.current = false;
-    setPromptAnchorActive(false);
-    container.scrollTo({
-      top:
-        element.getBoundingClientRect().top -
-        container.getBoundingClientRect().top +
-        container.scrollTop -
-        viewportOffset,
-      behavior: "instant",
-    });
-    previousScrollTopRef.current = container.scrollTop;
-    previousScrollHeightRef.current = container.scrollHeight;
-  }, []);
-
-  const scrollUserMsgToTop = useCallback(() => {
-    const container = scrollContainerRef.current;
-    const el = lastUserMsgRef.current;
-    if (!container || !el) return;
-    const elAbsTop =
-      el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
-    const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
-    const targetTop = Math.min(Math.max(0, elAbsTop - 16), maxScrollTop);
-
-    if (liveFollowFrameRef.current !== null) {
-      cancelAnimationFrame(liveFollowFrameRef.current);
-      liveFollowFrameRef.current = null;
-    }
-    isNearBottomRef.current = true;
-    container.scrollTo({ top: targetTop, behavior: "auto" });
-    previousScrollTopRef.current = container.scrollTop;
-    previousScrollHeightRef.current = container.scrollHeight;
-  }, []);
-
-  const handleScrollPositionChange = useCallback(() => {
-    const container = scrollContainerRef.current;
-    if (container) {
-      const { scrollTop, clientHeight, scrollHeight } = container;
-      // When process details or tool outputs collapse, the browser clamps
-      // scrollTop upward before the prompt anchor spacer grows back. Ignore
-      // that involuntary shrink-clamp so recovery sees the user's real pre-
-      // collapse position instead of mistaking the clamp for manual upward scroll.
-      const isShrinkClamp =
-        scrollHeight < previousScrollHeightRef.current &&
-        scrollTop < previousScrollTopRef.current &&
-        isScrollAtTail(scrollTop, clientHeight, scrollHeight);
-      if (isShrinkClamp) {
-        previousScrollHeightRef.current = scrollHeight;
-        return;
-      }
-      const isAgentRunning = agentRunningRef.current;
-      const wasAttached = isNearBottomRef.current;
-      const isAttached = getLiveFollowAttached(
-        wasAttached,
-        previousScrollTopRef.current,
-        scrollTop,
-        clientHeight,
-        scrollHeight,
-        isAgentRunning ? CHAT_SCROLL_REATTACH_TOLERANCE : CHAT_SCROLL_TAIL_TOLERANCE,
-      );
-      isNearBottomRef.current = isAttached;
-      previousScrollTopRef.current = scrollTop;
-      previousScrollHeightRef.current = scrollHeight;
-      if (!isAttached && liveFollowFrameRef.current !== null) {
-        cancelAnimationFrame(liveFollowFrameRef.current);
-        liveFollowFrameRef.current = null;
-      }
-    }
-  }, []);
 
   // Load session on mount
   useEffect(() => {
@@ -2657,6 +2564,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (agentState?.running) {
           loadTools(session.id);
           if (agentState.state?.isStreaming || agentState.state?.isPromptRunning) {
+            transportEngineRef.current?.fsm.attachStreaming();
             sdkAgentActiveRef.current = Boolean(agentState.state.isStreaming);
             rpcPromptPendingRef.current = Boolean(agentState.state.isPromptRunning);
             agentRunningRef.current = true;
@@ -2708,16 +2616,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           }
         });
       }
-      if (liveFollowFrameRef.current !== null) {
-        cancelAnimationFrame(liveFollowFrameRef.current);
-        liveFollowFrameRef.current = null;
-      }
+      cancelLiveFollow();
       bashRecoveryIdRef.current += 1;
-      cancelEventStreamGrace();
-      closeEvents();
+      transportEngineRef.current?.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const loadSystemInfoRef = useRef(loadSystemInfo);
+  loadSystemInfoRef.current = loadSystemInfo;
+  const handleToolsChangeRef = useRef(handleToolsChange);
+  handleToolsChangeRef.current = handleToolsChange;
 
   useEffect(() => {
     if (!publishToShellStore) return;
@@ -2726,15 +2635,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   useEffect(() => {
     if (!publishToShellStore) return;
-    useActiveSessionStore.getState().setSystemInfoLoader(loadSystemInfo);
-    return () => useActiveSessionStore.getState().setSystemInfoLoader(null);
-  }, [loadSystemInfo, publishToShellStore]);
-
-  useEffect(() => {
-    if (!publishToShellStore) return;
-    useActiveSessionStore.getState().setSystemToolsUpdater(handleToolsChange);
-    return () => useActiveSessionStore.getState().setSystemToolsUpdater(null);
-  }, [handleToolsChange, publishToShellStore]);
+    useActiveSessionStore.getState().setSystemTools(sessionTools);
+  }, [sessionTools, publishToShellStore]);
 
   useEffect(() => {
     if (!publishToShellStore) return;
@@ -2743,37 +2645,22 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       .setBranchData(data?.tree ?? [], activeLeafId, handleLeafChange);
   }, [data?.tree, activeLeafId, handleLeafChange, publishToShellStore]);
 
-  const hasRenderedMessages = messages.length > 0;
+  // Register stable action callbacks and clean up shell store only on unmount
+  // or detachment so mid-flight callback refreshes never cancel systemInfoLoading.
   useEffect(() => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-    previousScrollTopRef.current = container.scrollTop;
-    previousScrollHeightRef.current = container.scrollHeight;
-    container.addEventListener("scroll", handleScrollPositionChange, { passive: true });
+    if (!publishToShellStore) return;
+    const store = useActiveSessionStore.getState();
+    store.setSystemInfoLoader(() => loadSystemInfoRef.current());
+    store.setSystemToolsUpdater((names) => handleToolsChangeRef.current(names));
     return () => {
-      container.removeEventListener("scroll", handleScrollPositionChange);
+      const current = useActiveSessionStore.getState();
+      current.setSystemPrompt(null);
+      current.setSystemTools(null);
+      current.setSystemInfoLoader(null);
+      current.setSystemToolsUpdater(null);
+      current.setBranchData([], null, null);
     };
-  }, [hasRenderedMessages, loading, handleScrollPositionChange]);
-
-  useLayoutEffect(() => {
-    if (!pendingBranchScrollRef.current) return;
-    pendingBranchScrollRef.current = false;
-    isNearBottomRef.current = true;
-    scrollToBottom("instant");
-  }, [messages, scrollToBottom]);
-
-  useLayoutEffect(() => {
-    if (messages.length > 0) {
-      if (pendingScrollToUserRef.current) {
-        pendingScrollToUserRef.current = false;
-        initialScrollDoneRef.current = true;
-        scrollUserMsgToTop();
-      } else if (!initialScrollDoneRef.current) {
-        initialScrollDoneRef.current = true;
-        scrollToBottom("instant");
-      }
-    }
-  }, [messages.length, scrollToBottom, scrollUserMsgToTop]);
+  }, [publishToShellStore]);
 
   // Load the model list with bounded retries; loadModels exposes each failure.
   useEffect(() => {
@@ -2800,50 +2687,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const t = setTimeout(() => setCompactResult(null), 6000);
     return () => clearTimeout(t);
   }, [compactResult]);
-
-  // Pause notice expiry while hovered or focused.
-  // The remainingMs/startedAt/oldestId refs implement a true pause-and-resume instead of resetting the 5s timer.
-  const [pausedNoticeId, setPausedNoticeId] = useState<string | null>(null);
-  const noticeRemainingMsRef = useRef(NOTICE_VISIBLE_MS);
-  const noticeTimerStartedAtRef = useRef<number | null>(null);
-  const noticeOldestIdRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (noticeState.visible.length === 0) {
-      noticeOldestIdRef.current = null;
-      return;
-    }
-    const exiting = noticeState.visible.find((notice) => notice.exiting);
-    if (exiting) {
-      const t = setTimeout(() => {
-        dispatchNotice({ type: "remove", id: exiting.id });
-      }, NOTICE_EXIT_ANIMATION_MS);
-      return () => clearTimeout(t);
-    }
-    const oldest = noticeState.visible[0];
-    if (!oldest) return;
-    // Oldest visible notice changed; restart the countdown
-    if (noticeOldestIdRef.current !== oldest.id) {
-      noticeOldestIdRef.current = oldest.id;
-      noticeRemainingMsRef.current = NOTICE_VISIBLE_MS;
-    }
-    if (noticeState.visible.some((notice) => notice.id === pausedNoticeId)) return;
-    noticeTimerStartedAtRef.current = Date.now();
-    const t = setTimeout(() => {
-      dispatchNotice({ type: "mark_oldest_exiting" });
-    }, noticeRemainingMsRef.current);
-    return () => {
-      clearTimeout(t);
-      // Accrue the elapsed time so the countdown resumes from the remaining time
-      if (noticeTimerStartedAtRef.current !== null) {
-        noticeRemainingMsRef.current = Math.max(
-          0,
-          noticeRemainingMsRef.current - (Date.now() - noticeTimerStartedAtRef.current),
-        );
-        noticeTimerStartedAtRef.current = null;
-      }
-    };
-  }, [noticeState.visible, pausedNoticeId]);
 
   useEffect(() => {
     setSessionStatsOverride(null);
@@ -2894,7 +2737,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     queuedMessages,
     goal: data?.goal ?? null,
     updateSessionGoal,
-    notices: noticeState.visible,
+    notices,
     extensionDialog,
     extensionCustomUi,
     extensionStatuses,
@@ -2930,7 +2773,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     handleRecallQueue,
     handleBuiltinSlashCommand,
     addNotice,
-    setNoticePaused: setPausedNoticeId,
+    setNoticePaused,
     handleToolsChange,
     loadSessionTools,
     handleThinkingLevelChange,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingLevel } from "@/lib/pi-sdk/types";
 import type { ScheduleRun, ScheduledTask, ScheduledTaskInput } from "@/lib/scheduler/types";
 import type { ToolCatalogEntry, ToolsResponse } from "@/lib/api-types";
 import { useI18n } from "@/hooks/useI18n";

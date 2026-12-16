@@ -23,3 +23,7 @@ export {
   type SessionRunSnapshot,
   type SessionRunState,
 } from "./session-run-fsm";
+export {
+  SessionTransportEngine,
+  type SessionTransportEngineOptions,
+} from "./session-transport-engine";

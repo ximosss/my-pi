@@ -199,25 +199,29 @@ test("project collapse state is stored as collapsed ids and survives project ref
 test("top-level New creates only local unassigned Recents chats", () => {
   const projects = [
     {
-      primaryRoot: "/home/ximo/remote-project",
+      primaryRoot: "/home/example/remote-project",
       additionalRoots: [],
       remote: true,
     },
     {
-      primaryRoot: "/Users/nximo/Local/project",
+      primaryRoot: "/Users/example/Local/project",
       additionalRoots: [],
     },
   ];
   assert.equal(
     isRemoteProjectSelection(
       projects,
-      "/home/ximo/remote-project-worktrees/fix",
-      "/home/ximo/remote-project",
+      "/home/example/remote-project-worktrees/fix",
+      "/home/example/remote-project",
     ),
     true,
   );
   assert.equal(
-    isRemoteProjectSelection(projects, "/Users/nximo/Local/project", "/Users/nximo/Local/project"),
+    isRemoteProjectSelection(
+      projects,
+      "/Users/example/Local/project",
+      "/Users/example/Local/project",
+    ),
     false,
   );
   const handler = source.slice(
