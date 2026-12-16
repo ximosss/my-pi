@@ -1,12 +1,9 @@
-import { getProject, isPathInProject, listProjects, type MyPiProject } from "../projects";
-import { readSessionProjectMembership } from "../session-project";
+import { getKernel, type ProjectRegistryEntry } from "../kernel";
 import { readSessionSandbox, type SessionSandboxData } from "../session-sandbox";
 import type { SessionEntry } from "../types";
-import { resolveProject } from "../worktree";
 import { isPathWithinRoots } from "../path-security";
 import { relative, resolve, sep } from "node:path";
 import type { SandboxOverride, SandboxPolicy } from "./types";
-import { chatWorkspaceRootForPath } from "../chat-workspace";
 
 function unassignedSandboxPolicy(cwd: string): SandboxPolicy {
   return {
@@ -24,7 +21,7 @@ export interface ResolvedSessionSandbox {
 }
 
 export function applySandboxOverride(
-  project: MyPiProject,
+  project: ProjectRegistryEntry,
   override: SandboxOverride,
   worktreeRoot?: string,
 ): SandboxPolicy {
@@ -38,11 +35,12 @@ export function applySandboxOverride(
 
 /** Resolve current Project defaults, falling back to the persisted effective snapshot. */
 export async function resolveProjectSandboxForCwd(cwd: string): Promise<SandboxPolicy> {
+  const projectRegistry = getKernel().projectRegistry;
   // An unsent independent chat has no sessionId yet. Do not borrow settings
   // from a broadly registered ancestor Project (for example the home folder).
-  const chatRoot = chatWorkspaceRootForPath(cwd);
+  const chatRoot = projectRegistry.chatWorkspaceRootForPath(cwd);
   if (chatRoot) return unassignedSandboxPolicy(chatRoot);
-  const projects = listProjects();
+  const projects = projectRegistry.listProjects();
   for (const project of projects) {
     if (isPathWithinRoots(cwd, new Set([project.primaryRoot, ...project.additionalRoots]))) {
       return applySandboxOverride(project, "inherit");
@@ -57,8 +55,9 @@ export async function resolveProjectSandboxForCwd(cwd: string): Promise<SandboxP
   // Legacy/off projects may use arbitrary linked-worktree locations. Discovery
   // can retain the historical host Git behavior because no sandbox is enabled.
   for (const project of projects) {
-    if (project.sandbox.mode !== "off" || !(await isPathInProject(cwd, project))) continue;
-    const projectInfo = await resolveProject(cwd);
+    if (project.sandbox.mode !== "off" || !(await projectRegistry.isPathInProject(cwd, project)))
+      continue;
+    const projectInfo = await projectRegistry.resolveProject(cwd);
     return applySandboxOverride(project, "inherit", projectInfo.isWorktree ? cwd : undefined);
   }
   return unassignedSandboxPolicy(cwd);
@@ -70,9 +69,12 @@ async function resolveSessionSandboxWithOverride(
   requestedOverride?: SandboxOverride,
   isNewSession = false,
 ): Promise<ResolvedSessionSandbox> {
+  const projectRegistry = getKernel().projectRegistry;
   const persisted: SessionSandboxData | undefined = readSessionSandbox(entries);
-  const membership = readSessionProjectMembership(entries);
-  const project = membership.projectId ? getProject(membership.projectId) : undefined;
+  const membership = projectRegistry.readSessionProjectMembership(entries);
+  const project = membership.projectId
+    ? projectRegistry.getProject(membership.projectId)
+    : undefined;
 
   if (project) {
     const override = requestedOverride ?? persisted?.override ?? "inherit";
@@ -83,9 +85,12 @@ async function resolveSessionSandboxWithOverride(
       const relativePath = relative(managedRoot, resolve(cwd));
       worktreeRoot = resolve(managedRoot, relativePath.split(sep)[0]);
     } else if (effectiveMode === "off") {
-      const projectInfo = await resolveProject(cwd);
+      const projectInfo = await projectRegistry.resolveProject(cwd);
       worktreeRoot = projectInfo.isWorktree ? cwd : undefined;
-    } else if (persisted?.effective.worktreeRoot && isPathWithinRoots(cwd, new Set([persisted.effective.worktreeRoot]))) {
+    } else if (
+      persisted?.effective.worktreeRoot &&
+      isPathWithinRoots(cwd, new Set([persisted.effective.worktreeRoot]))
+    ) {
       worktreeRoot = persisted.effective.worktreeRoot;
     }
     return {
@@ -99,7 +104,8 @@ async function resolveSessionSandboxWithOverride(
     return {
       override: requestedOverride,
       policy: {
-        mode: requestedOverride === "inherit" ? unassignedSandboxPolicy(cwd).mode : requestedOverride,
+        mode:
+          requestedOverride === "inherit" ? unassignedSandboxPolicy(cwd).mode : requestedOverride,
         projectRoot: cwd,
         network: false,
       },

@@ -3,22 +3,24 @@ import { resolveSessionSandbox, type ResolvedSessionSandbox } from "../sandbox/e
 import type { SandboxOverride, SandboxPolicy } from "../sandbox/types";
 import { readSessionApprovalMode, type ApprovalMode } from "../session-approval";
 import { readSessionProjectMembership, type SessionProjectMembership } from "../session-project";
-import { readSideRelation, type SideRelationData } from "../session-side";
 import { readSessionToolSelection } from "../session-tool-selection";
-import {
-  readSubagentSessionResources,
-  SUBAGENT_CONTROL_TOOL_NAMES,
-  type SubagentSessionResources,
-} from "../subagents";
+import { SUBAGENT_CONTROL_TOOL_NAMES } from "../tool-types";
 import type { SessionEntry } from "../types";
 import { resolveProject } from "../worktree";
+import {
+  readSideRelation,
+  readSubagentSessionResources,
+  type SideRelationData,
+  type SubagentSessionResources,
+} from "./session-metadata";
 
 /**
- * Layer-1 pure session policy resolver.
+ * Layer-1 session policy resolver.
  *
- * Computes the complete, immutable policy snapshot for a session from its
- * workspace, persisted transcript entries, and agent configuration without
- * instantiating any SDK AgentSession or touching runtime registries.
+ * `computeEffectiveSessionPolicy()` is a 100% pure, synchronous, IO-free core
+ * that derives an immutable `EffectiveSessionPolicy` from already-loaded facts.
+ * `resolveEffectiveSessionPolicy()` is the thin async loader wrapper that reads
+ * workspace sandbox/trust/project metadata and delegates to the pure core.
  */
 
 export type SessionKind = "main" | "side" | "subagent";
@@ -35,6 +37,16 @@ export interface ResolveEffectiveSessionPolicyInput {
   readonly entries: readonly SessionEntry[];
   readonly isNewSession: boolean;
   readonly hasSessionFile: boolean;
+  readonly requestedToolNames?: readonly string[];
+}
+
+export interface PureEffectiveSessionPolicyInput {
+  readonly cwd: string;
+  readonly projectRoot: string;
+  readonly entries: readonly SessionEntry[];
+  readonly hasSessionFile: boolean;
+  readonly resolvedSandbox: ResolvedSessionSandbox;
+  readonly trustReloadOptions: ReturnType<typeof projectTrustReloadOptions>;
   readonly requestedToolNames?: readonly string[];
 }
 
@@ -60,14 +72,22 @@ export interface EffectiveSessionPolicy {
   readonly suppressCompletionNotifications: boolean;
 }
 
-export async function resolveEffectiveSessionPolicy(
-  input: ResolveEffectiveSessionPolicyInput,
-): Promise<EffectiveSessionPolicy> {
-  const { cwd, agentDir, entries, isNewSession, hasSessionFile, requestedToolNames } = input;
+/**
+ * Pure, synchronous, IO-free policy derivation from pre-loaded workspace facts.
+ */
+export function computeEffectiveSessionPolicy(
+  input: PureEffectiveSessionPolicyInput,
+): EffectiveSessionPolicy {
+  const {
+    cwd,
+    projectRoot,
+    entries,
+    hasSessionFile,
+    resolvedSandbox,
+    trustReloadOptions,
+    requestedToolNames,
+  } = input;
 
-  const resolvedSandbox: ResolvedSessionSandbox = await resolveSessionSandbox(cwd, entries, {
-    isNewSession,
-  });
   const approvalMode = readSessionApprovalMode(entries);
   const subagentResources = hasSessionFile ? readSubagentSessionResources(entries) : null;
   const sideRelation = hasSessionFile ? readSideRelation(entries) : null;
@@ -90,13 +110,6 @@ export async function resolveEffectiveSessionPolicy(
   const loadExtensions = subagentResources ? Boolean(subagentResources.loadExtensions) : true;
   const loadSkills = subagentResources ? Boolean(subagentResources.loadSkills) : true;
 
-  const trustReloadOptions = subagentResources
-    ? subagentLoadsResources
-      ? projectTrustReloadOptions(cwd, agentDir)
-      : undefined
-    : projectTrustReloadOptions(cwd, agentDir);
-
-  const { projectRoot } = await resolveProject(cwd);
   const projectMembership = readSessionProjectMembership(entries);
   const excludedTools = subagentResources || sideRelation ? [...SUBAGENT_CONTROL_TOOL_NAMES] : [];
 
@@ -118,7 +131,37 @@ export async function resolveEffectiveSessionPolicy(
     loadExtensions,
     loadSkills,
     excludedTools,
-    trustReloadOptions,
+    trustReloadOptions:
+      subagentResources && !subagentLoadsResources ? undefined : trustReloadOptions,
     suppressCompletionNotifications: Boolean(subagentResources || sideRelation),
   };
+}
+
+export async function resolveEffectiveSessionPolicy(
+  input: ResolveEffectiveSessionPolicyInput,
+): Promise<EffectiveSessionPolicy> {
+  const { cwd, agentDir, entries, isNewSession, hasSessionFile, requestedToolNames } = input;
+
+  const resolvedSandbox: ResolvedSessionSandbox = await resolveSessionSandbox(cwd, entries, {
+    isNewSession,
+  });
+  const subagentResources = hasSessionFile ? readSubagentSessionResources(entries) : null;
+  const subagentLoadsResources = Boolean(
+    subagentResources?.loadExtensions || subagentResources?.loadSkills,
+  );
+  const trustReloadOptions =
+    subagentResources && !subagentLoadsResources
+      ? undefined
+      : projectTrustReloadOptions(cwd, agentDir);
+  const { projectRoot } = await resolveProject(cwd);
+
+  return computeEffectiveSessionPolicy({
+    cwd,
+    projectRoot,
+    entries,
+    hasSessionFile,
+    resolvedSandbox,
+    trustReloadOptions,
+    requestedToolNames,
+  });
 }

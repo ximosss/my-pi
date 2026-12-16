@@ -1,4 +1,9 @@
 export {
+  PolicyTransitionError,
+  runPolicyTransition,
+  type PolicyTransitionPlan,
+} from "./coordinator";
+export {
   KernelEventBus,
   type DomainEvent,
   type DomainEventError,
@@ -7,14 +12,27 @@ export {
   type DomainEventType,
 } from "./event-bus";
 export {
+  createStateSlot,
   getKernel,
   resetKernelForTest,
+  type ApprovalModeControllerSnapshot,
+  type ApprovalModeSnapshot,
+  type KernelStateSlot,
   type LiveSessionAdoptionResult,
+  type LiveSessionHostHandle,
   type LiveSessionPolicySnapshot,
   type MyPiKernel,
+  type ProjectRegistryEntry,
+  type ProjectRegistryPort,
+  type ProjectSandboxConfigSnapshot,
+  type RegisterSubagentSessionOptions,
   type RuntimeGuardPort,
   type RuntimeSessionSnapshotPort,
   type SandboxPolicySnapshot,
+  type SessionContextUsageSnapshot,
   type SessionExtensionContribution,
+  type SessionHostPort,
+  type SessionStoreListItem,
+  type SessionStorePort,
   type SessionWorkflowHooks,
 } from "./runtime";

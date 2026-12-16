@@ -1,11 +1,6 @@
-import {
-  createBashToolDefinition,
-  createLocalBashOperations,
-  getAgentDir,
-  type BashOperations,
-  type InlineExtension,
-  type LoadExtensionsResult,
-} from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./pi-sdk/env";
+import { createBashToolDefinition, createLocalBashOperations } from "./pi-sdk/runtime";
+import type { BashOperations, InlineExtension, LoadExtensionsResult } from "./pi-sdk/types";
 import { join } from "node:path";
 import { createSandboxedBashOperations } from "./sandbox/shell";
 import type { SandboxPolicy } from "./sandbox/types";
@@ -29,9 +24,9 @@ type ProjectCommandBashOperationsOptions = {
 
 function isHostRuntimeVariable(name: string, platform: NodeJS.Platform): boolean {
   const comparableName = platform === "win32" ? name.toUpperCase() : name;
-  return comparableName === "PORT"
-    || comparableName === "NODE_ENV"
-    || comparableName.startsWith("NEXT_");
+  return (
+    comparableName === "PORT" || comparableName === "NODE_ENV" || comparableName.startsWith("NEXT_")
+  );
 }
 
 export function sanitizeProjectCommandEnvironment(
@@ -50,9 +45,10 @@ function withAgentBinDirectory(
   agentBinDir: string,
   platform: NodeJS.Platform,
 ): NodeJS.ProcessEnv {
-  const pathKey = platform === "win32"
-    ? Object.keys(environment).find((name) => name.toUpperCase() === "PATH") ?? "PATH"
-    : "PATH";
+  const pathKey =
+    platform === "win32"
+      ? (Object.keys(environment).find((name) => name.toUpperCase() === "PATH") ?? "PATH")
+      : "PATH";
   const pathDelimiter = platform === "win32" ? ";" : ":";
   const currentPath = environment[pathKey] ?? "";
   const pathEntries = currentPath.split(pathDelimiter).filter(Boolean);
@@ -70,11 +66,14 @@ export function createProjectCommandBashOperations(
     baseEnvironment = process.env,
     platform = process.platform,
   } = options;
-  const localOperations = options.localOperations ?? (
-    options.sandboxPolicy && options.sandboxPolicy.mode !== "off"
-      ? createSandboxedBashOperations({ policy: options.sandboxPolicy, shellPath: options.shellPath })
-      : createLocalBashOperations({ shellPath: options.shellPath })
-  );
+  const localOperations =
+    options.localOperations ??
+    (options.sandboxPolicy && options.sandboxPolicy.mode !== "off"
+      ? createSandboxedBashOperations({
+          policy: options.sandboxPolicy,
+          shellPath: options.shellPath,
+        })
+      : createLocalBashOperations({ shellPath: options.shellPath }));
 
   return {
     exec(command, cwd, executionOptions) {
@@ -119,7 +118,9 @@ export function createProjectCommandBashExtension(options: {
 }
 
 export function preferUserBashExtension(base: LoadExtensionsResult): LoadExtensionsResult {
-  const hostExtensionIndex = base.extensions.findIndex((extension) => extension.path === HOST_EXTENSION_PATH);
+  const hostExtensionIndex = base.extensions.findIndex(
+    (extension) => extension.path === HOST_EXTENSION_PATH,
+  );
   if (hostExtensionIndex < 0) return base;
 
   const userBashOwner = base.extensions
@@ -130,9 +131,12 @@ export function preferUserBashExtension(base: LoadExtensionsResult): LoadExtensi
   return {
     ...base,
     extensions: base.extensions.filter((_, index) => index !== hostExtensionIndex),
-    errors: base.errors.filter((error) => !(
-      error.path === HOST_EXTENSION_PATH
-      && error.error === `Tool "bash" conflicts with ${userBashOwner.path}`
-    )),
+    errors: base.errors.filter(
+      (error) =>
+        !(
+          error.path === HOST_EXTENSION_PATH &&
+          error.error === `Tool "bash" conflicts with ${userBashOwner.path}`
+        ),
+    ),
   };
 }

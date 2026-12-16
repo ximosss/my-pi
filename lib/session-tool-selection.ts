@@ -1,4 +1,5 @@
-import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "./pi-sdk/types";
+import { TranscriptMetaCodec } from "./storage";
 import type { SessionEntry } from "./types";
 
 export const TOOL_SELECTION_TYPE = "my-pi:tool-selection";
@@ -32,18 +33,22 @@ function parseToolSelectionData(
   return { valid: true, tools: [...new Set(tools as string[])] };
 }
 
+const toolSelectionCodec = new TranscriptMetaCodec<string[] | null>({
+  customType: TOOL_SELECTION_TYPE,
+  version: 1,
+  parse: (data) => {
+    const parsed = parseToolSelectionData(data);
+    return parsed.valid ? parsed.tools : undefined;
+  },
+  serialize: (tools) => ({ version: 1, tools }) satisfies SessionToolSelectionData,
+});
+
 /**
  * Return the newest valid persisted tool list.
  * Returns undefined when no explicit selection exists or the session was reset to policy defaults.
  */
 export function readSessionToolSelection(entries: readonly SessionEntry[]): string[] | undefined {
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index];
-    if (entry.type !== "custom" || entry.customType !== TOOL_SELECTION_TYPE) continue;
-    const parsed = parseToolSelectionData(entry.data);
-    if (parsed.valid) return parsed.tools ?? undefined;
-  }
-  return undefined;
+  return toolSelectionCodec.read(entries) ?? undefined;
 }
 
 export function validateSessionToolSelection(tools: unknown): string[] {
@@ -59,8 +64,5 @@ export function appendSessionToolSelection(
   tools: readonly string[] | null,
 ): void {
   const normalized = tools === null ? null : validateSessionToolSelection(tools);
-  sessionManager.appendCustomEntry(TOOL_SELECTION_TYPE, {
-    version: 1,
-    tools: normalized,
-  } satisfies SessionToolSelectionData);
+  toolSelectionCodec.append(sessionManager, normalized);
 }

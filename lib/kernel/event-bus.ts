@@ -116,6 +116,10 @@ export class KernelEventBus {
       try {
         await entry.listener(event);
       } catch (error) {
+        console.error(
+          `[my-pi:kernel] listener${entry.key ? ` (${entry.key})` : ""} failed for ${event.type}:`,
+          error instanceof Error ? error.message : error,
+        );
         errors.push({
           eventType: event.type,
           ...(entry.key ? { listenerKey: entry.key } : {}),
@@ -137,10 +141,17 @@ export class KernelEventBus {
         const maybePromise = entry.listener(event);
         if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === "function") {
           void (maybePromise as Promise<unknown>).catch((error) => {
-            console.error(`[my-pi:kernel] async listener failed for ${event.type}:`, error);
+            console.error(
+              `[my-pi:kernel] async listener${entry.key ? ` (${entry.key})` : ""} failed for ${event.type}:`,
+              error instanceof Error ? error.message : error,
+            );
           });
         }
       } catch (error) {
+        console.error(
+          `[my-pi:kernel] sync listener${entry.key ? ` (${entry.key})` : ""} failed for ${event.type}:`,
+          error instanceof Error ? error.message : error,
+        );
         errors.push({
           eventType: event.type,
           ...(entry.key ? { listenerKey: entry.key } : {}),

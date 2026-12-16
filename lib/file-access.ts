@@ -7,10 +7,8 @@ import {
   normalizeSlashes,
   setCachedAllowedFileRoots,
 } from "./allowed-roots";
+import { getKernel } from "./kernel";
 import { isExistingPathWithinRoots, isPathWithinRoots } from "./path-security";
-import { listAllSessions } from "./session-reader";
-import { listProjects } from "./projects";
-import { isChatWorkspace } from "./chat-workspace";
 export { allowFileRoot, normalizeSlashes } from "./allowed-roots";
 export { isWindowsAbsolutePath } from "./paths";
 
@@ -21,7 +19,8 @@ export async function getAllowedFileRoots(): Promise<Set<string>> {
   const cached = getCachedAllowedFileRoots();
   if (cached && cached.expiresAt > now) return cached.roots;
 
-  const sessions = await listAllSessions();
+  const kernel = getKernel();
+  const sessions = await kernel.sessionStore.listAllSessions();
   const roots = new Set<string>();
   for (const s of sessions) {
     if (s.cwd) roots.add(normalizeSlashes(s.cwd));
@@ -31,7 +30,7 @@ export async function getAllowedFileRoots(): Promise<Set<string>> {
   }
 
   try {
-    for (const project of listProjects()) {
+    for (const project of kernel.projectRegistry.listProjects()) {
       roots.add(normalizeSlashes(project.primaryRoot));
       for (const root of project.additionalRoots) roots.add(normalizeSlashes(root));
     }
@@ -55,7 +54,10 @@ export async function getAllowedFileRoots(): Promise<Set<string>> {
   try {
     const chatRoot = path.join(homedir(), "pi-chats");
     for (const entry of readdirSync(chatRoot, { withFileTypes: true })) {
-      if (entry.isDirectory() && isChatWorkspace(path.join(chatRoot, entry.name))) {
+      if (
+        entry.isDirectory() &&
+        kernel.projectRegistry.isChatWorkspace(path.join(chatRoot, entry.name))
+      ) {
         roots.add(normalizeSlashes(path.join(chatRoot, entry.name)));
       }
     }

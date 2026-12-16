@@ -1,10 +1,9 @@
-import {
-  Agent,
-  type AgentMessage,
-  type AgentOptions,
-  type AgentTool,
-} from "@earendil-works/pi-agent-core";
-import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import { Agent } from "./pi-sdk/runtime";
+import type { AgentMessage } from "./pi-sdk/types";
+import type { AgentSession } from "./pi-sdk/types";
+import { buildSessionTitleAgentOptions } from "./shadow-agent-options";
+
+export { buildSessionTitleAgentOptions } from "./shadow-agent-options";
 
 const TITLE_TIMEOUT_MS = 90_000;
 const MAX_TITLE_LENGTH = 80;
@@ -29,46 +28,6 @@ export interface GeneratedSessionTitle {
   };
 }
 
-function createShadowTools(tools: AgentTool[]): AgentTool[] {
-  return tools.map((tool) => ({
-    ...tool,
-    execute: async () => {
-      throw new Error("Tools cannot be executed while generating a session title");
-    },
-  }));
-}
-
-/**
- * Build a temporary Agent configuration whose provider-facing prefix matches
- * the source Agent. Tool implementations are replaced without changing their
- * names, descriptions, or schemas, so a naming run cannot mutate the project.
- */
-export function buildSessionTitleAgentOptions(source: Agent): AgentOptions {
-  const state = source.state;
-  return {
-    initialState: {
-      systemPrompt: state.systemPrompt,
-      model: state.model,
-      thinkingLevel: state.thinkingLevel,
-      tools: createShadowTools(state.tools),
-      messages: state.messages,
-    },
-    convertToLlm: source.convertToLlm,
-    transformContext: source.transformContext,
-    streamFn: source.streamFunction,
-    getApiKey: source.getApiKey,
-    onPayload: source.onPayload,
-    onResponse: source.onResponse,
-    steeringMode: source.steeringMode,
-    followUpMode: source.followUpMode,
-    sessionId: source.sessionId,
-    thinkingBudgets: source.thinkingBudgets,
-    transport: source.transport,
-    maxRetryDelayMs: source.maxRetryDelayMs,
-    toolExecution: source.toolExecution,
-  };
-}
-
 /**
  * A running source session usually ends in the user message currently being
  * answered. Fold the title request into a copy of that message so the title
@@ -78,14 +37,12 @@ export function appendTitleRequestToTrailingUser(messages: AgentMessage[]): Agen
   const lastMessage = messages.at(-1);
   if (!lastMessage || lastMessage.role !== "user") return messages;
 
-  const content = typeof lastMessage.content === "string"
-    ? `${lastMessage.content}\n\n${TITLE_PROMPT}`
-    : [...lastMessage.content, { type: "text" as const, text: TITLE_PROMPT }];
+  const content =
+    typeof lastMessage.content === "string"
+      ? `${lastMessage.content}\n\n${TITLE_PROMPT}`
+      : [...lastMessage.content, { type: "text" as const, text: TITLE_PROMPT }];
 
-  return [
-    ...messages.slice(0, -1),
-    { ...lastMessage, content },
-  ];
+  return [...messages.slice(0, -1), { ...lastMessage, content }];
 }
 
 function stripWrappingQuotes(value: string): string {
@@ -98,7 +55,11 @@ function stripWrappingQuotes(value: string): string {
     ["\u300e", "\u300f"],
   ];
   for (const [start, end] of pairs) {
-    if (value.startsWith(start) && value.endsWith(end) && value.length > start.length + end.length) {
+    if (
+      value.startsWith(start) &&
+      value.endsWith(end) &&
+      value.length > start.length + end.length
+    ) {
       return value.slice(start.length, -end.length).trim();
     }
   }
@@ -151,15 +112,17 @@ function getAssistantResult(agent: Agent, historyLength: number): GeneratedSessi
     if (!text) continue;
     return {
       title: parseGeneratedSessionTitle(text),
-      ...(message.usage ? {
-        usage: {
-          input: message.usage.input,
-          output: message.usage.output,
-          cacheRead: message.usage.cacheRead,
-          cacheWrite: message.usage.cacheWrite,
-          total: message.usage.totalTokens,
-        },
-      } : {}),
+      ...(message.usage
+        ? {
+            usage: {
+              input: message.usage.input,
+              output: message.usage.output,
+              cacheRead: message.usage.cacheRead,
+              cacheWrite: message.usage.cacheWrite,
+              total: message.usage.totalTokens,
+            },
+          }
+        : {}),
     };
   }
   throw new Error("The model did not return a session title");
@@ -214,9 +177,11 @@ export async function generateSessionTitle(source: AgentSession): Promise<Genera
 
   const sanitizedMessages = sanitizeTitleMessages(sourceAgent.state.messages);
   const historyLength = sanitizedMessages.length;
-  if (!sanitizedMessages.some(
-    (message) => message.role === "user" || message.role === "compactionSummary",
-  )) {
+  if (
+    !sanitizedMessages.some(
+      (message) => message.role === "user" || message.role === "compactionSummary",
+    )
+  ) {
     throw new Error("The session has no user messages to name");
   }
 

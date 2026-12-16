@@ -1,4 +1,5 @@
-import { SessionManager, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./pi-sdk/env";
+import { SessionManager } from "./pi-sdk/sessions";
 import { closeSync, type Dirent, fstatSync, openSync, readSync } from "fs";
 import { readdir } from "fs/promises";
 import {
@@ -759,3 +760,18 @@ function entryToUiMessage(
       return null;
   }
 }
+
+export function registerSessionStoreKernelPort(): void {
+  getKernel().registerSessionStore({
+    resolveSessionPath,
+    readSessionHeader,
+    getSessionEntries,
+    listAllSessions,
+    cacheSessionPath,
+    invalidateSessionListCache,
+    getSessionListVersion,
+    getLatestModelChange: (entries) => getLatestModelChange(entries as SessionEntry[]),
+  });
+}
+
+registerSessionStoreKernelPort();

@@ -1,6 +1,7 @@
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { AgentMessage } from "./pi-sdk/types";
+import type { SessionManager } from "./pi-sdk/types";
 import { randomUUID } from "crypto";
+import { TranscriptMetaCodec } from "./storage";
 import type { SessionEntry } from "./types";
 
 export const SESSION_GOAL_TYPE = "my-pi:goal";
@@ -50,32 +51,37 @@ function parseGoalEvent(value: unknown): SessionGoalEventData | null {
     };
   }
   if (
-    value.action !== "set"
-    && value.action !== "pause"
-    && value.action !== "resume"
-    && value.action !== "complete"
-  ) return null;
-  if (value.status !== "active" && value.status !== "paused" && value.status !== "completed") return null;
+    value.action !== "set" &&
+    value.action !== "pause" &&
+    value.action !== "resume" &&
+    value.action !== "complete"
+  )
+    return null;
+  if (value.status !== "active" && value.status !== "paused" && value.status !== "completed")
+    return null;
   const status = value.status;
-  const actionMatchesStatus = value.action === "set"
-    ? status === "active" || status === "paused"
-    : value.action === "pause"
-      ? status === "paused"
-      : value.action === "resume"
-        ? status === "active"
-        : status === "completed";
-  const completionMatchesStatus = status === "completed"
-    ? typeof value.completedAt === "string"
-    : value.completedAt === undefined;
+  const actionMatchesStatus =
+    value.action === "set"
+      ? status === "active" || status === "paused"
+      : value.action === "pause"
+        ? status === "paused"
+        : value.action === "resume"
+          ? status === "active"
+          : status === "completed";
+  const completionMatchesStatus =
+    status === "completed"
+      ? typeof value.completedAt === "string"
+      : value.completedAt === undefined;
   if (
-    typeof value.goalId !== "string"
-    || !value.goalId
-    || typeof value.objective !== "string"
-    || !value.objective.trim()
-    || !actionMatchesStatus
-    || !completionMatchesStatus
-    || typeof value.createdAt !== "string"
-  ) return null;
+    typeof value.goalId !== "string" ||
+    !value.goalId ||
+    typeof value.objective !== "string" ||
+    !value.objective.trim() ||
+    !actionMatchesStatus ||
+    !completionMatchesStatus ||
+    typeof value.createdAt !== "string"
+  )
+    return null;
   return {
     version: 1,
     action: value.action,
@@ -85,29 +91,34 @@ function parseGoalEvent(value: unknown): SessionGoalEventData | null {
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
     ...(typeof value.completedAt === "string" ? { completedAt: value.completedAt } : {}),
-    ...(typeof value.inheritedFromSessionId === "string" ? { inheritedFromSessionId: value.inheritedFromSessionId } : {}),
+    ...(typeof value.inheritedFromSessionId === "string"
+      ? { inheritedFromSessionId: value.inheritedFromSessionId }
+      : {}),
   };
 }
 
+const sessionGoalCodec = new TranscriptMetaCodec<SessionGoalEventData>({
+  customType: SESSION_GOAL_TYPE,
+  version: 1,
+  parse: (data) => parseGoalEvent(data) ?? undefined,
+  serialize: (event) => event as unknown as Record<string, unknown>,
+});
+
 export function readSessionGoal(entries: readonly SessionEntry[]): SessionGoal | null {
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index];
-    if (entry.type !== "custom" || entry.customType !== SESSION_GOAL_TYPE) continue;
-    const event = parseGoalEvent(entry.data);
-    if (!event) continue;
-    if (event.action === "clear") return null;
-    return {
-      version: 1,
-      goalId: event.goalId,
-      objective: event.objective,
-      status: event.status,
-      createdAt: event.createdAt,
-      updatedAt: event.updatedAt,
-      ...(event.completedAt ? { completedAt: event.completedAt } : {}),
-      ...(event.inheritedFromSessionId ? { inheritedFromSessionId: event.inheritedFromSessionId } : {}),
-    };
-  }
-  return null;
+  const event = sessionGoalCodec.read(entries);
+  if (!event || event.action === "clear") return null;
+  return {
+    version: 1,
+    goalId: event.goalId,
+    objective: event.objective,
+    status: event.status,
+    createdAt: event.createdAt,
+    updatedAt: event.updatedAt,
+    ...(event.completedAt ? { completedAt: event.completedAt } : {}),
+    ...(event.inheritedFromSessionId
+      ? { inheritedFromSessionId: event.inheritedFromSessionId }
+      : {}),
+  };
 }
 
 export function appendSessionGoal(
@@ -115,10 +126,14 @@ export function appendSessionGoal(
   action: Exclude<SessionGoalAction, "clear">,
   goal: SessionGoal,
 ): void {
-  manager.appendCustomEntry(SESSION_GOAL_TYPE, { ...goal, action } satisfies SessionGoalEvent);
+  sessionGoalCodec.append(manager, { ...goal, action } satisfies SessionGoalEvent);
 }
 
-export function clearSessionGoal(manager: GoalManager, goalId?: string, updatedAt = new Date().toISOString()): void {
+export function clearSessionGoal(
+  manager: GoalManager,
+  goalId?: string,
+  updatedAt = new Date().toISOString(),
+): void {
   manager.appendCustomEntry(SESSION_GOAL_TYPE, {
     version: 1,
     action: "clear",
@@ -138,7 +153,11 @@ export function createSessionGoal(objective: string, now = new Date().toISOStrin
   };
 }
 
-export function inheritSessionGoal(goal: SessionGoal, sourceSessionId: string, now = new Date().toISOString()): SessionGoal {
+export function inheritSessionGoal(
+  goal: SessionGoal,
+  sourceSessionId: string,
+  now = new Date().toISOString(),
+): SessionGoal {
   return {
     ...goal,
     goalId: randomUUID(),
@@ -162,7 +181,10 @@ export function appendInheritedSessionGoal(
 }
 
 /** Add the active objective to model context without creating a visible chat turn. */
-export function injectSessionGoalContext(messages: AgentMessage[], goal: SessionGoal | null): AgentMessage[] {
+export function injectSessionGoalContext(
+  messages: AgentMessage[],
+  goal: SessionGoal | null,
+): AgentMessage[] {
   if (!goal || goal.status !== "active") return messages;
   const context: AgentMessage = {
     role: "custom",
@@ -175,8 +197,6 @@ export function injectSessionGoalContext(messages: AgentMessage[], goal: Session
   // Keep the latest direct user prompt last, but never insert between an
   // assistant tool call and its tool result. Custom messages become provider
   // user messages, so appending after a tool result preserves that required pair.
-  const insertAt = messages.at(-1)?.role === "user"
-    ? messages.length - 1
-    : messages.length;
+  const insertAt = messages.at(-1)?.role === "user" ? messages.length - 1 : messages.length;
   return [...messages.slice(0, insertAt), context, ...messages.slice(insertAt)];
 }

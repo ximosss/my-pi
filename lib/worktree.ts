@@ -338,3 +338,14 @@ function extractGitError(error: unknown): string {
   if (typeof stderr === "string" && stderr.trim()) return stderr.trim();
   return error instanceof Error ? error.message : String(error);
 }
+
+export function registerWorktreeKernelPort(): void {
+  getKernel().registerProjectRegistry({
+    resolveProject: async (cwd) => {
+      const info = await resolveProject(cwd);
+      return { projectRoot: info.projectRoot, isWorktree: info.isWorktree };
+    },
+  });
+}
+
+registerWorktreeKernelPort();

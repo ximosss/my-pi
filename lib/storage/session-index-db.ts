@@ -3,13 +3,14 @@ import { createRequire } from "node:module";
 import { dirname } from "node:path";
 
 /**
- * Layer-1 rebuildable SQLite WAL read-model projection (`node:sqlite`).
+ * Layer-0/1 rebuildable SQLite WAL read-model projection (`node:sqlite`).
  *
  * Stores incremental session scan fingerprints and display metadata alongside
  * Pi's authoritative `.jsonl` transcript files. The database is strictly a
- * derived projection: any schema mismatch or corruption is automatically
- * cleared and rebuilt from `.jsonl` files on the next scan without surfacing
- * errors to callers.
+ * derived projection: any schema mismatch or genuine file corruption is
+ * automatically cleared and rebuilt from `.jsonl` files on the next scan
+ * without surfacing errors to callers. Transient lock/busy/readonly errors
+ * never unlink live WAL/SHM files.
  */
 
 const SCHEMA_VERSION = 1;
@@ -46,17 +47,40 @@ interface SqliteDatabaseLike {
 type DatabaseSyncConstructor = new (path: string) => SqliteDatabaseLike;
 
 let cachedDatabaseSyncCtor: DatabaseSyncConstructor | null | undefined;
+let warnedSqliteUnavailable = false;
 
 function loadDatabaseSyncCtor(): DatabaseSyncConstructor | null {
   if (cachedDatabaseSyncCtor !== undefined) return cachedDatabaseSyncCtor;
   try {
-    const req = createRequire(import.meta.url);
-    const mod = req("node:sqlite") as { DatabaseSync?: DatabaseSyncConstructor };
-    cachedDatabaseSyncCtor = typeof mod.DatabaseSync === "function" ? mod.DatabaseSync : null;
+    const getBuiltinModule = (process as unknown as { getBuiltinModule?: (id: string) => unknown })
+      .getBuiltinModule;
+    const mod = (
+      typeof getBuiltinModule === "function"
+        ? getBuiltinModule("node:sqlite")
+        : createRequire(import.meta.url)("node:sqlite")
+    ) as { DatabaseSync?: DatabaseSyncConstructor } | undefined;
+    cachedDatabaseSyncCtor = typeof mod?.DatabaseSync === "function" ? mod.DatabaseSync : null;
   } catch {
     cachedDatabaseSyncCtor = null;
   }
+  if (!cachedDatabaseSyncCtor && !warnedSqliteUnavailable) {
+    warnedSqliteUnavailable = true;
+    console.warn("[my-pi] node:sqlite unavailable; falling back to in-memory session index");
+  }
   return cachedDatabaseSyncCtor;
+}
+
+function isCorruptionError(error: unknown): boolean {
+  const code = (error as { errcode?: number; code?: string } | null)?.code ?? "";
+  const errstr = (error as { errstr?: string } | null)?.errstr ?? "";
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  const combined = `${code} ${errstr} ${message}`;
+  if (/SQLITE_BUSY|SQLITE_LOCKED|SQLITE_READONLY|ENOSPC|EACCES|EPERM|EROFS/i.test(combined)) {
+    return false;
+  }
+  return /SQLITE_CORRUPT|SQLITE_NOTADB|database disk image is malformed|file is not a database|corrupt/i.test(
+    combined,
+  );
 }
 
 function removeDbFiles(dbPath: string): void {
@@ -83,10 +107,11 @@ function tightenPermissions(dbPath: string): void {
 }
 
 function initializeSchema(db: SqliteDatabaseLike): void {
+  // Always configure busy_timeout BEFORE acquiring any write lock for WAL mode.
   db.exec(`
+    PRAGMA busy_timeout = 3000;
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
-    PRAGMA busy_timeout = 3000;
     CREATE TABLE IF NOT EXISTS meta (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
@@ -177,25 +202,50 @@ function rowToRecord(row: Record<string, unknown>): SessionIndexRecord | null {
 export class SessionIndexDb {
   private db: SqliteDatabaseLike | null = null;
   private closed = false;
+  private needsReseed = false;
 
   constructor(public readonly dbPath: string) {}
 
-  private ensureOpen(): SqliteDatabaseLike | null {
+  consumeNeedsReseed(): boolean {
+    const value = this.needsReseed;
+    this.needsReseed = false;
+    return value;
+  }
+
+  private ensureOpen(createIfMissing = true): SqliteDatabaseLike | null {
     if (this.closed) return null;
     if (this.db) return this.db;
     const DatabaseSync = loadDatabaseSyncCtor();
     if (!DatabaseSync) return null;
+    if (!createIfMissing && !existsSync(this.dbPath)) return null;
 
-    mkdirSync(dirname(this.dbPath), { recursive: true });
+    try {
+      mkdirSync(dirname(this.dbPath), { recursive: true, mode: 0o700 });
+    } catch {
+      return null;
+    }
+
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      let db: SqliteDatabaseLike | null = null;
       try {
-        const db = new DatabaseSync(this.dbPath);
+        db = new DatabaseSync(this.dbPath);
         initializeSchema(db);
         tightenPermissions(this.dbPath);
         this.db = db;
         return db;
-      } catch {
-        // Corrupt or unreadable SQLite file => drop and rebuild cleanly.
+      } catch (error) {
+        if (db) {
+          try {
+            db.close();
+          } catch {
+            // Ignore close errors during recovery.
+          }
+        }
+        if (!isCorruptionError(error)) {
+          return null;
+        }
+        // Genuine corrupt SQLite file => close handle, remove, and rebuild cleanly.
+        this.needsReseed = true;
         removeDbFiles(this.dbPath);
       }
     }
@@ -204,7 +254,7 @@ export class SessionIndexDb {
 
   loadAll(): Map<string, SessionIndexRecord> {
     const records = new Map<string, SessionIndexRecord>();
-    const db = this.ensureOpen();
+    const db = this.ensureOpen(true);
     if (!db) return records;
     try {
       const rows = db.prepare("SELECT * FROM session_index").all();
@@ -212,30 +262,36 @@ export class SessionIndexDb {
         const parsed = rowToRecord(row);
         if (parsed) records.set(parsed.path, parsed);
       }
-    } catch {
-      this.resetCorrupt();
+    } catch (error) {
+      if (isCorruptionError(error)) this.resetCorrupt();
     }
     return records;
   }
 
+  /**
+   * O(log N) lookup by sessionId. Returns `null` when absent OR when multiple
+   * files share the same sessionId so callers fall back consistently to full
+   * duplicate resolution. Never creates an empty DB file on read-only lookup.
+   */
   findPathById(sessionId: string): string | null {
-    const db = this.ensureOpen();
+    const db = this.ensureOpen(false);
     if (!db) return null;
     try {
-      const row = db
-        .prepare("SELECT path FROM session_index WHERE id = ? ORDER BY modified_ms DESC LIMIT 1")
-        .get(sessionId);
-      return typeof row?.path === "string" ? row.path : null;
-    } catch {
-      this.resetCorrupt();
+      const rows = db
+        .prepare("SELECT path FROM session_index WHERE id = ? ORDER BY modified_ms DESC LIMIT 2")
+        .all(sessionId);
+      if (rows.length !== 1) return null;
+      return typeof rows[0]?.path === "string" ? rows[0].path : null;
+    } catch (error) {
+      if (isCorruptionError(error)) this.resetCorrupt();
       return null;
     }
   }
 
-  sync(upserts: readonly SessionIndexRecord[], deletes: readonly string[]): void {
-    if (upserts.length === 0 && deletes.length === 0) return;
-    const db = this.ensureOpen();
-    if (!db) return;
+  sync(upserts: readonly SessionIndexRecord[], deletes: readonly string[]): boolean {
+    if (upserts.length === 0 && deletes.length === 0) return true;
+    const db = this.ensureOpen(true);
+    if (!db) return false;
     try {
       const upsertStmt = db.prepare(`
         INSERT OR REPLACE INTO session_index (
@@ -272,6 +328,7 @@ export class SessionIndexDb {
         }
         db.exec("COMMIT");
         tightenPermissions(this.dbPath);
+        return true;
       } catch (error) {
         try {
           db.exec("ROLLBACK");
@@ -280,14 +337,16 @@ export class SessionIndexDb {
         }
         throw error;
       }
-    } catch {
-      this.resetCorrupt();
+    } catch (error) {
+      if (isCorruptionError(error)) this.resetCorrupt();
+      return false;
     }
   }
 
   private resetCorrupt(): void {
     this.close();
     this.closed = false;
+    this.needsReseed = true;
     removeDbFiles(this.dbPath);
   }
 

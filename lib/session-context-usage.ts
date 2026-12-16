@@ -1,5 +1,6 @@
 import { join } from "path";
-import { getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./pi-sdk/env";
+import { ModelRuntime } from "./pi-sdk/models";
 import { getKernel } from "./kernel";
 import { getModelsCacheGeneration } from "./models-cache";
 import type { AgentMessage, AgentUsage, AssistantMessage, SessionEntry } from "./types";
@@ -320,3 +321,12 @@ export async function resolveSessionContextUsage(
   const contextWindow = await resolveModelContextWindow(model.provider, model.modelId);
   return computeSessionContextUsage(entries, leafId, contextWindow);
 }
+
+export function registerSessionContextUsageKernelPort(): void {
+  getKernel().registerSessionStore({
+    computeSessionContextUsage: (entries, leafId, contextWindow) =>
+      computeSessionContextUsage(entries as readonly SessionEntry[], leafId, contextWindow),
+  });
+}
+
+registerSessionContextUsageKernelPort();

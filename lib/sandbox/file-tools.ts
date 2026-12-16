@@ -1,15 +1,17 @@
 import { constants } from "node:fs";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { detectSupportedImageMimeTypeFromFile } from "../pi-sdk/env";
 import {
   createEditToolDefinition,
   createReadToolDefinition,
   createWriteToolDefinition,
-  detectSupportedImageMimeTypeFromFile,
-  type CreateAgentSessionFromServicesOptions,
-  type EditOperations,
-  type ReadOperations,
-  type WriteOperations,
-} from "@earendil-works/pi-coding-agent";
+} from "../pi-sdk/runtime";
+import type {
+  CreateAgentSessionFromServicesOptions,
+  EditOperations,
+  ReadOperations,
+  WriteOperations,
+} from "../pi-sdk/types";
 import { assertCanReadPath, assertCanWritePath } from "./path-policy";
 import type { SandboxPolicy } from "./types";
 

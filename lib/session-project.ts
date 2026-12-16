@@ -1,3 +1,5 @@
+import { getKernel } from "./kernel";
+import { TranscriptMetaCodec } from "./storage";
 import type { SessionEntry } from "./types";
 import { isProjectId } from "./projects";
 
@@ -12,20 +14,23 @@ type SessionManagerWithCustomEntries = {
   appendCustomEntry(customType: string, data?: unknown): unknown;
 };
 
+const projectMembershipCodec = new TranscriptMetaCodec<string | null>({
+  customType: PROJECT_MEMBERSHIP_TYPE,
+  version: 1,
+  parse: (data) =>
+    data.projectId === null || isProjectId(data.projectId)
+      ? (data.projectId as string | null)
+      : undefined,
+  serialize: (projectId) => ({ version: 1, projectId }),
+});
+
 export function readSessionProjectMembership(
   entries: readonly Pick<SessionEntry, "type">[] | readonly Record<string, unknown>[],
 ): SessionProjectMembership {
-  let result: SessionProjectMembership = { projectId: null, explicit: false };
-  for (const entry of entries) {
-    const raw = entry as Record<string, unknown>;
-    if (raw.type !== "custom" || raw.customType !== PROJECT_MEMBERSHIP_TYPE) continue;
-    const data = raw.data;
-    if (!data || typeof data !== "object" || Array.isArray(data)) continue;
-    const value = data as Record<string, unknown>;
-    if (value.version !== 1 || (value.projectId !== null && !isProjectId(value.projectId))) continue;
-    result = { projectId: value.projectId as string | null, explicit: true };
-  }
-  return result;
+  const projectId = projectMembershipCodec.read(entries);
+  return projectId === undefined
+    ? { projectId: null, explicit: false }
+    : { projectId, explicit: true };
 }
 
 export function appendSessionProjectMembership(
@@ -33,5 +38,14 @@ export function appendSessionProjectMembership(
   projectId: string | null,
 ): void {
   if (projectId !== null && !isProjectId(projectId)) throw new Error("Invalid project id");
-  manager.appendCustomEntry(PROJECT_MEMBERSHIP_TYPE, { version: 1, projectId });
+  projectMembershipCodec.append(manager, projectId);
 }
+
+export function registerSessionProjectKernelPort(): void {
+  getKernel().registerProjectRegistry({
+    readSessionProjectMembership: (entries) =>
+      readSessionProjectMembership(entries as readonly Record<string, unknown>[]),
+  });
+}
+
+registerSessionProjectKernelPort();

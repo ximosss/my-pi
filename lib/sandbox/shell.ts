@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { getShellConfig } from "@earendil-works/pi-coding-agent";
-import type { BashOperations } from "@earendil-works/pi-coding-agent";
+import { getShellConfig } from "../pi-sdk/env";
+import type { BashOperations } from "../pi-sdk/types";
 import { wrapSandboxedCommand } from "./command";
 import type { SandboxPolicy, WrappedCommand } from "./types";
 
@@ -19,7 +19,11 @@ function killProcessGroup(pid: number | undefined): void {
   try {
     process.kill(-pid, "SIGTERM");
   } catch {
-    try { process.kill(pid, "SIGTERM"); } catch { /* Process already exited. */ }
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      /* Process already exited. */
+    }
   }
 }
 

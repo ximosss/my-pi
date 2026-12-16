@@ -7,7 +7,7 @@ import { readdir, stat } from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./pi-sdk/env";
 import { getKernel } from "./kernel";
 import { SessionIndexDb, type SessionIndexRecord } from "./storage/session-index-db";
 import { PROJECT_MEMBERSHIP_TYPE } from "./session-project";
@@ -51,6 +51,7 @@ interface ScanIndexState {
   db: SessionIndexDb;
   entries: Map<string, IndexEntry>;
   loaded: boolean;
+  inFlight: Promise<ScannedSessionInfo[]> | null;
 }
 
 const SCAN_INDEX_STATE_KEY = "session-scan-index";
@@ -250,6 +251,7 @@ function getScanIndexState(): ScanIndexState {
     db: new SessionIndexDb(dbPath),
     entries: new Map(),
     loaded: false,
+    inFlight: null,
   };
   kernel.setState(SCAN_INDEX_STATE_KEY, next, (state) => {
     state.db.close();
@@ -328,6 +330,22 @@ export function lookupIndexedSessionPath(sessionId: string): string | null {
  */
 export async function listSessionsIncremental(): Promise<ScannedSessionInfo[]> {
   const state = getScanIndexState();
+  const previous = state.inFlight;
+  const run = (async () => {
+    if (previous) {
+      await previous.catch(() => {});
+    }
+    return runIncrementalScan(state);
+  })();
+  state.inFlight = run;
+  try {
+    return await run;
+  } finally {
+    if (state.inFlight === run) state.inFlight = null;
+  }
+}
+
+async function runIncrementalScan(state: ScanIndexState): Promise<ScannedSessionInfo[]> {
   loadPersistedIndex(state);
 
   const sessionsDir = join(getAgentDir(), "sessions");
@@ -386,8 +404,15 @@ export async function listSessionsIncremental(): Promise<ScannedSessionInfo[]> {
   });
 
   const deletes = [...stale, ...deletedDuringStat, ...invalidDeletes];
-  if (upserts.length > 0 || deletes.length > 0) {
-    state.db.sync(upserts, deletes);
+  if (state.db.consumeNeedsReseed()) {
+    const allRecords = [...index.values()].map(indexEntryToRecord);
+    state.db.sync(allRecords, []);
+  } else if (upserts.length > 0 || deletes.length > 0) {
+    const ok = state.db.sync(upserts, deletes);
+    if (!ok && state.db.consumeNeedsReseed()) {
+      const allRecords = [...index.values()].map(indexEntryToRecord);
+      state.db.sync(allRecords, []);
+    }
   }
 
   // SDK 0.86 preserves candidate order for equal activity timestamps. Its

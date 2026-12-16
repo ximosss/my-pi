@@ -33,14 +33,129 @@ export interface RuntimeSessionSnapshotPort {
   adoptLiveSessionProject(sessionId: string, projectId: string): LiveSessionAdoptionResult;
 }
 
+export interface SessionStoreListItem {
+  readonly id: string;
+  readonly path: string;
+  readonly cwd?: string;
+  readonly projectRoot?: string;
+  readonly projectId?: string | null;
+  readonly projectKey?: string;
+  readonly relation?: { kind?: string };
+}
+
+export interface SessionContextUsageSnapshot {
+  percent: number | null;
+  contextWindow: number;
+  tokens: number | null;
+}
+
+/**
+ * Layer-0 port for read-model session persistence operations, registered by
+ * `lib/session-reader.ts` and `lib/session-context-usage.ts` so lower layers
+ * (Security, Projects, Runtime, Workflows) never import upward into DP2.
+ */
+export interface SessionStorePort {
+  resolveSessionPath(sessionId: string): Promise<string | null>;
+  readSessionHeader(filePath: string): { id?: string; cwd?: string } | null;
+  getSessionEntries(filePath: string): readonly unknown[];
+  listAllSessions(options?: { force?: boolean }): Promise<readonly SessionStoreListItem[]>;
+  cacheSessionPath(sessionId: string, filePath: string): void;
+  invalidateSessionListCache(): void;
+  getSessionListVersion(): number;
+  getLatestModelChange(entries: readonly unknown[]): { provider: string; modelId: string } | null;
+  computeSessionContextUsage(
+    entries: readonly unknown[],
+    leafId: string | null,
+    contextWindow: number,
+  ): SessionContextUsageSnapshot | null;
+}
+
+export interface ProjectSandboxConfigSnapshot {
+  mode: "off" | "read-only" | "workspace-write";
+  network: boolean;
+}
+
+export interface ProjectRegistryEntry {
+  id: string;
+  primaryRoot: string;
+  additionalRoots: string[];
+  sandbox: ProjectSandboxConfigSnapshot;
+}
+
+/**
+ * Layer-0 port for project/workspace lookup, registered by DP6 modules
+ * (`projects`, `worktree`, `chat-workspace`, `session-project`) so DP3
+ * security/sandbox modules never import upward into DP6.
+ */
+export interface ProjectRegistryPort {
+  listProjects(): readonly ProjectRegistryEntry[];
+  getProject(projectId: string): ProjectRegistryEntry | undefined;
+  isPathInProject(cwd: string, project: ProjectRegistryEntry): Promise<boolean>;
+  resolveProject(cwd: string): Promise<{ projectRoot: string; isWorktree: boolean }>;
+  chatWorkspaceRootForPath(target: string): string | null;
+  isChatWorkspace(target: string): boolean;
+  readSessionProjectMembership(entries: readonly unknown[]): {
+    projectId: string | null;
+    explicit: boolean;
+  };
+}
+
+export type ApprovalModeSnapshot = "ask" | "approve-for-me" | "full-access";
+
+export interface ApprovalModeControllerSnapshot {
+  mode: ApprovalModeSnapshot;
+}
+
+export interface RegisterSubagentSessionOptions {
+  exactSystemPrompt?: string;
+  chatOnly?: boolean;
+  sandboxPolicy?: SandboxPolicySnapshot;
+  approvalController?: ApprovalModeControllerSnapshot;
+}
+
+/**
+ * Minimal handle to a live RPC session wrapper exposed across the Layer-0
+ * `SessionHostPort` boundary so Layer-3 workflows (e.g. SubagentOrchestrator)
+ * do not import `lib/rpc-manager.ts` directly.
+ */
+export interface LiveSessionHostHandle {
+  readonly sessionId: string;
+  readonly cwd: string;
+  readonly sessionFile: string;
+  readonly inner: unknown;
+  readonly sandboxPolicy?: SandboxPolicySnapshot;
+  readonly approvalMode: ApprovalModeSnapshot;
+  isAlive(): boolean;
+  isRunning(): boolean;
+  waitUntilReady(): Promise<void>;
+  send(command: Record<string, unknown>): Promise<unknown>;
+}
+
+export interface SessionHostPort {
+  getSession(sessionId: string): LiveSessionHostHandle | undefined;
+  startSession(
+    sessionId: string,
+    sessionPath: string,
+    cwd?: string,
+    options?: Record<string, unknown>,
+  ): Promise<{ session: LiveSessionHostHandle; sessionId: string }>;
+  registerSubagentSession(
+    inner: unknown,
+    options?: RegisterSubagentSessionOptions,
+  ): LiveSessionHostHandle;
+}
+
 /**
  * Declarative extension contribution registered by Layer-3 workflows (e.g.
- * built-in subagents) and consumed by Layer-2 SessionExtensionPipeline without
- * upward imports.
+ * built-in subagents) and consumed by Layer-2 SessionExtensionPipeline and
+ * Layer-4 tool catalog discovery without upward imports.
  */
 export interface SessionExtensionContribution {
   readonly key: string;
-  readonly createExtensionFactory?: (context: { cwd: string }) => unknown;
+  readonly createExtensionFactory?: (context: {
+    cwd: string;
+    readOnlyCatalog?: boolean;
+  }) => unknown;
   readonly overrideExtensions?: (base: unknown) => unknown;
 }
 
@@ -83,13 +198,83 @@ const DEFAULT_SESSION_SNAPSHOTS: RuntimeSessionSnapshotPort = {
   adoptLiveSessionProject: () => "not_live",
 };
 
+function unregisteredPortError(port: string, method: string): Error {
+  return new Error(
+    `${port}.${method} is not registered on MyPiKernel (ensure lib/bootstrap.ts has initialized)`,
+  );
+}
+
+const DEFAULT_SESSION_STORE: SessionStorePort = {
+  resolveSessionPath: async () => {
+    throw unregisteredPortError("SessionStorePort", "resolveSessionPath");
+  },
+  readSessionHeader: () => {
+    throw unregisteredPortError("SessionStorePort", "readSessionHeader");
+  },
+  getSessionEntries: () => {
+    throw unregisteredPortError("SessionStorePort", "getSessionEntries");
+  },
+  listAllSessions: async () => {
+    throw unregisteredPortError("SessionStorePort", "listAllSessions");
+  },
+  cacheSessionPath: () => {},
+  invalidateSessionListCache: () => {},
+  getSessionListVersion: () => 0,
+  getLatestModelChange: () => {
+    throw unregisteredPortError("SessionStorePort", "getLatestModelChange");
+  },
+  computeSessionContextUsage: () => {
+    throw unregisteredPortError("SessionStorePort", "computeSessionContextUsage");
+  },
+};
+
+const DEFAULT_PROJECT_REGISTRY: ProjectRegistryPort = {
+  listProjects: () => {
+    throw unregisteredPortError("ProjectRegistryPort", "listProjects");
+  },
+  getProject: () => {
+    throw unregisteredPortError("ProjectRegistryPort", "getProject");
+  },
+  isPathInProject: async () => {
+    throw unregisteredPortError("ProjectRegistryPort", "isPathInProject");
+  },
+  resolveProject: async () => {
+    throw unregisteredPortError("ProjectRegistryPort", "resolveProject");
+  },
+  chatWorkspaceRootForPath: () => {
+    throw unregisteredPortError("ProjectRegistryPort", "chatWorkspaceRootForPath");
+  },
+  isChatWorkspace: () => {
+    throw unregisteredPortError("ProjectRegistryPort", "isChatWorkspace");
+  },
+  readSessionProjectMembership: () => {
+    throw unregisteredPortError("ProjectRegistryPort", "readSessionProjectMembership");
+  },
+};
+
+const DEFAULT_SESSION_HOST: SessionHostPort = {
+  getSession: () => undefined,
+  startSession: async () => {
+    throw new Error("Session host port is not registered");
+  },
+  registerSubagentSession: () => {
+    throw new Error("Session host port is not registered");
+  },
+};
+
 export interface MyPiKernel {
   readonly eventBus: KernelEventBus;
   runtimeGuard: RuntimeGuardPort;
   sessionSnapshots: RuntimeSessionSnapshotPort;
+  sessionStore: SessionStorePort;
+  projectRegistry: ProjectRegistryPort;
+  sessionHost: SessionHostPort;
   workflowHooks: SessionWorkflowHooks;
   registerRuntimeGuard(port: RuntimeGuardPort): void;
   registerSessionSnapshots(port: RuntimeSessionSnapshotPort): void;
+  registerSessionStore(port: Partial<SessionStorePort>): void;
+  registerProjectRegistry(port: Partial<ProjectRegistryPort>): void;
+  registerSessionHost(port: SessionHostPort): void;
   registerExtensionContributor(contribution: SessionExtensionContribution): void;
   getExtensionContributors(): readonly SessionExtensionContribution[];
   registerWorkflowHooks(hooks: Partial<SessionWorkflowHooks>): void;
@@ -132,12 +317,24 @@ function createKernel(): MyPiKernel {
     eventBus,
     runtimeGuard: DEFAULT_RUNTIME_GUARD,
     sessionSnapshots: DEFAULT_SESSION_SNAPSHOTS,
+    sessionStore: { ...DEFAULT_SESSION_STORE },
+    projectRegistry: { ...DEFAULT_PROJECT_REGISTRY },
+    sessionHost: DEFAULT_SESSION_HOST,
     workflowHooks: {},
     registerRuntimeGuard(port: RuntimeGuardPort) {
       kernel.runtimeGuard = port;
     },
     registerSessionSnapshots(port: RuntimeSessionSnapshotPort) {
       kernel.sessionSnapshots = port;
+    },
+    registerSessionStore(port: Partial<SessionStorePort>) {
+      kernel.sessionStore = { ...kernel.sessionStore, ...port };
+    },
+    registerProjectRegistry(port: Partial<ProjectRegistryPort>) {
+      kernel.projectRegistry = { ...kernel.projectRegistry, ...port };
+    },
+    registerSessionHost(port: SessionHostPort) {
+      kernel.sessionHost = port;
     },
     registerExtensionContributor(contribution: SessionExtensionContribution) {
       extensionContributors.set(contribution.key, contribution);
@@ -185,6 +382,9 @@ function createKernel(): MyPiKernel {
       stateSlots.clear();
       kernel.runtimeGuard = DEFAULT_RUNTIME_GUARD;
       kernel.sessionSnapshots = DEFAULT_SESSION_SNAPSHOTS;
+      kernel.sessionStore = { ...DEFAULT_SESSION_STORE };
+      kernel.projectRegistry = { ...DEFAULT_PROJECT_REGISTRY };
+      kernel.sessionHost = DEFAULT_SESSION_HOST;
       kernel.workflowHooks = {};
     },
   };
@@ -204,4 +404,34 @@ export function getKernel(): MyPiKernel {
 
 export function resetKernelForTest(): void {
   globalThis.__myPiKernel?.resetForTest();
+}
+
+/**
+ * Strongly-typed handle for a process-scoped `MyPiKernel` state slot.
+ * Prevents string-key typos and mismatched generic types across modules.
+ */
+export interface KernelStateSlot<T> {
+  readonly key: string;
+  get(init: () => T, dispose?: (value: T) => void): T;
+  peek(): T | undefined;
+  set(value: T, dispose?: (value: T) => void): void;
+  delete(): void;
+}
+
+export function createStateSlot<T>(key: string): KernelStateSlot<T> {
+  return {
+    key,
+    get(init, dispose) {
+      return getKernel().getState<T>(key, init, dispose);
+    },
+    peek() {
+      return getKernel().peekState<T>(key);
+    },
+    set(value, dispose) {
+      getKernel().setState<T>(key, value, dispose);
+    },
+    delete() {
+      getKernel().deleteState(key);
+    },
+  };
 }

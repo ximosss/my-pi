@@ -1,7 +1,9 @@
+import { createStateSlot } from "./kernel";
+
 const SESSION_LIVENESS_PROTOCOL_VERSION = 1;
 export const SESSION_LIVENESS_REGISTRY_KEY = "@agegr/pi-web/session-liveness/v1";
 export const SESSION_LIVENESS_LEASE_TTL_MS = 90_000;
-const SESSION_LIVENESS_LEASES_KEY = "@agegr/pi-web/session-liveness-leases/v1";
+const sessionLivenessLeasesSlot = createStateSlot<LeaseStore>("session-liveness-leases");
 
 export interface SessionLivenessProvider {
   name: string;
@@ -72,9 +74,14 @@ function createRegistry(): SessionLivenessRegistry {
       };
     },
     hasActiveProvider(session) {
-      const identities = new Set([session.sessionId, session.sessionFile].filter((value): value is string => Boolean(value)));
+      const identities = new Set(
+        [session.sessionId, session.sessionFile].filter((value): value is string => Boolean(value)),
+      );
       for (const provider of providers.values()) {
-        if (!identities.has(provider.sessionId) && (!provider.sessionFile || !identities.has(provider.sessionFile))) {
+        if (
+          !identities.has(provider.sessionId) &&
+          (!provider.sessionFile || !identities.has(provider.sessionFile))
+        ) {
           continue;
         }
         try {
@@ -84,7 +91,10 @@ function createRegistry(): SessionLivenessRegistry {
           }
           if (active) return true;
         } catch (error) {
-          console.error(`[pi-web] Session liveness provider '${provider.name}' failed; preserving the session:`, error);
+          console.error(
+            `[pi-web] Session liveness provider '${provider.name}' failed; preserving the session:`,
+            error,
+          );
           return true;
         }
       }
@@ -96,9 +106,11 @@ function createRegistry(): SessionLivenessRegistry {
 function isCompatibleRegistry(value: unknown): value is SessionLivenessRegistry {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<SessionLivenessRegistry>;
-  return candidate.version === SESSION_LIVENESS_PROTOCOL_VERSION
-    && typeof candidate.register === "function"
-    && typeof candidate.hasActiveProvider === "function";
+  return (
+    candidate.version === SESSION_LIVENESS_PROTOCOL_VERSION &&
+    typeof candidate.register === "function" &&
+    typeof candidate.hasActiveProvider === "function"
+  );
 }
 
 function getRegistry(): SessionLivenessRegistry {
@@ -114,21 +126,26 @@ function getRegistry(): SessionLivenessRegistry {
 const registry = getRegistry();
 
 function getLeaseStore(): LeaseStore {
-  const store = globalThis as Record<PropertyKey, unknown>;
-  const key = Symbol.for(SESSION_LIVENESS_LEASES_KEY);
-  const existing = store[key];
-  if (existing instanceof Map) return existing as LeaseStore;
-  const leases: LeaseStore = new Map();
-  store[key] = leases;
-  return leases;
+  return sessionLivenessLeasesSlot.get(
+    () => new Map(),
+    (leases) => {
+      for (const sessionLeases of [...leases.values()]) {
+        for (const lease of [...sessionLeases]) lease.release();
+      }
+      leases.clear();
+    },
+  );
 }
 
 function scheduleLeaseExpiry(lease: LeaseRecord): void {
   if (lease.timer) clearTimeout(lease.timer);
-  lease.timer = setTimeout(() => {
-    if (!lease.released && lease.expiresAt <= Date.now()) lease.release();
-    else if (!lease.released) scheduleLeaseExpiry(lease);
-  }, Math.max(1, lease.expiresAt - Date.now()));
+  lease.timer = setTimeout(
+    () => {
+      if (!lease.released && lease.expiresAt <= Date.now()) lease.release();
+      else if (!lease.released) scheduleLeaseExpiry(lease);
+    },
+    Math.max(1, lease.expiresAt - Date.now()),
+  );
   const unref = (lease.timer as unknown as { unref?: () => void }).unref;
   unref?.call(lease.timer);
 }

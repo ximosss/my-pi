@@ -1,13 +1,10 @@
 import { EventEmitter } from "node:events";
 import * as undici from "undici";
+import { createStateSlot } from "./kernel";
 
 export const DEFAULT_HTTP_IDLE_TIMEOUT_MS = 300_000;
 
-type DispatcherGlobal = typeof globalThis & {
-  __piWebHttpDispatcherConfigured?: boolean;
-};
-
-const dispatcherGlobal = globalThis as DispatcherGlobal;
+const httpDispatcherConfiguredSlot = createStateSlot<boolean>("http-dispatcher-configured");
 const originalGlobalFetch = globalThis.fetch;
 const ignoreUndiciDispatcherError = (): void => {};
 
@@ -36,9 +33,7 @@ function withUndiciErrorListener<T extends undici.Dispatcher>(dispatcher: T): T 
 }
 
 function createUndiciClient(origin: string | URL, options: object): undici.Dispatcher {
-  return withUndiciErrorListener(
-    new undici.Client(origin, options as undici.Client.Options),
-  );
+  return withUndiciErrorListener(new undici.Client(origin, options as undici.Client.Options));
 }
 
 function createUndiciOriginDispatcher(origin: string | URL, options: object): undici.Dispatcher {
@@ -55,10 +50,8 @@ function createUndiciOriginDispatcher(origin: string | URL, options: object): un
   );
 }
 
-export function configureHttpDispatcher(
-  timeoutMs: number = DEFAULT_HTTP_IDLE_TIMEOUT_MS,
-): void {
-  if (dispatcherGlobal.__piWebHttpDispatcherConfigured) return;
+export function configureHttpDispatcher(timeoutMs: number = DEFAULT_HTTP_IDLE_TIMEOUT_MS): void {
+  if (httpDispatcherConfiguredSlot.peek()) return;
 
   const normalizedTimeoutMs = parseHttpIdleTimeoutMs(timeoutMs);
   if (normalizedTimeoutMs === undefined) {
@@ -82,5 +75,5 @@ export function configureHttpDispatcher(
     undici.install?.();
   }
 
-  dispatcherGlobal.__piWebHttpDispatcherConfigured = true;
+  httpDispatcherConfiguredSlot.set(true);
 }

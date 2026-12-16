@@ -1,5 +1,5 @@
 import { getKernel } from "../kernel";
-import { getSessionEntries, readSessionHeader, resolveSessionPath } from "../session-reader";
+import type { SessionEntry } from "../types";
 import { isResolvedPathWithinRoots } from "../path-security";
 import { resolveProjectSandboxForCwd, resolveSessionSandbox } from "./effective-policy";
 import { sandboxReadRoots } from "./policy";
@@ -23,16 +23,18 @@ export async function resolveRequestSandboxPolicy({
 }: RequestSandboxPolicyOptions): Promise<SandboxPolicy> {
   if (!sessionId) return resolveProjectSandboxForCwd(scopePath);
 
-  const live = getKernel().sessionSnapshots.getLiveSessionPolicy(sessionId);
+  const kernel = getKernel();
+  const live = kernel.sessionSnapshots.getLiveSessionPolicy(sessionId);
   let policy: SandboxPolicy;
   if (live) {
     policy = live.sandboxPolicy ?? (await resolveProjectSandboxForCwd(live.cwd));
   } else {
-    const sessionFile = await resolveSessionPath(sessionId);
+    const sessionFile = await kernel.sessionStore.resolveSessionPath(sessionId);
     if (!sessionFile) throw new SandboxPathError("read", scopePath);
-    const header = readSessionHeader(sessionFile);
+    const header = kernel.sessionStore.readSessionHeader(sessionFile);
     if (!header?.cwd) throw new SandboxPathError("read", scopePath);
-    policy = (await resolveSessionSandbox(header.cwd, getSessionEntries(sessionFile))).policy;
+    const entries = kernel.sessionStore.getSessionEntries(sessionFile) as readonly SessionEntry[];
+    policy = (await resolveSessionSandbox(header.cwd, entries)).policy;
   }
 
   if (requireWorkspaceMatch && !isResolvedPathWithinRoots(scopePath, sandboxReadRoots(policy))) {

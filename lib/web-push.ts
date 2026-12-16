@@ -1,4 +1,5 @@
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./pi-sdk/env";
+import { SessionManager } from "./pi-sdk/sessions";
 import { existsSync, mkdirSync, readFileSync } from "fs";
 import { dirname, join } from "path";
 import webpush from "web-push";
@@ -6,7 +7,6 @@ import { writePrivateFileAtomicSync } from "./atomic-file";
 import { getKernel } from "./kernel";
 import { enLocale } from "./i18n/messages/en";
 import { zhCNLocale } from "./i18n/messages/zh-CN";
-import { getAgentDir } from "./session-reader";
 
 export interface PushSubscriptionRecord {
   endpoint: string;
@@ -51,7 +51,7 @@ function stateFilePath(): string {
 export function vapidSubject(): string {
   const configured = process.env.PI_WEB_PUSH_SUBJECT?.trim();
   if (configured) return configured;
-  return "https://github.com/agegr/pi-web";
+  return "https://github.com/ximosss/my-pi";
 }
 
 // Ask the push service to deliver immediately. Lower urgencies let idle

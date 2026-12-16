@@ -1,7 +1,10 @@
-import { Agent, type AgentMessage } from "@earendil-works/pi-agent-core";
-import type { SessionManager } from "@earendil-works/pi-coding-agent";
-import { existsSync, writeFileSync } from "fs";
-import { buildSessionTitleAgentOptions } from "./session-title";
+import { Agent } from "./pi-sdk/runtime";
+import type { AgentMessage } from "./pi-sdk/types";
+import type { SessionManager } from "./pi-sdk/types";
+import { existsSync, mkdirSync, writeFileSync } from "fs";
+import { dirname } from "path";
+import { buildSessionTitleAgentOptions } from "./shadow-agent-options";
+import { TranscriptMetaCodec } from "./storage";
 import type { SessionEntry } from "./types";
 
 export const HANDOFF_RELATION_TYPE = "my-pi:handoff-relation";
@@ -19,23 +22,31 @@ function parseHandoffRelationData(value: unknown): HandoffRelationData | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const data = value as Partial<HandoffRelationData>;
   if (
-    data.version !== 1
-    || (data.role !== "source" && data.role !== "successor")
-    || typeof data.peerSessionId !== "string"
-    || !data.peerSessionId
-    || typeof data.createdAt !== "string"
-  ) return null;
+    data.version !== 1 ||
+    (data.role !== "source" && data.role !== "successor") ||
+    typeof data.peerSessionId !== "string" ||
+    !data.peerSessionId ||
+    typeof data.createdAt !== "string"
+  )
+    return null;
   return data as HandoffRelationData;
 }
 
-export function readHandoffRelation(entries: readonly SessionEntry[], role?: HandoffRelationData["role"]): HandoffRelationData | null {
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index];
-    if (entry.type !== "custom" || entry.customType !== HANDOFF_RELATION_TYPE) continue;
-    const relation = parseHandoffRelationData(entry.data);
-    if (relation && (!role || relation.role === role)) return relation;
-  }
-  return null;
+const handoffRelationCodec = new TranscriptMetaCodec<HandoffRelationData>({
+  customType: HANDOFF_RELATION_TYPE,
+  version: 1,
+  parse: (data) => parseHandoffRelationData(data) ?? undefined,
+  serialize: (relation) => relation as unknown as Record<string, unknown>,
+});
+
+export function readHandoffRelation(
+  entries: readonly SessionEntry[],
+  role?: HandoffRelationData["role"],
+): HandoffRelationData | null {
+  return (
+    handoffRelationCodec.readMatching(entries, role ? (item) => item.role === role : undefined) ??
+    null
+  );
 }
 
 export function appendHandoffRelation(
@@ -44,7 +55,7 @@ export function appendHandoffRelation(
   peerSessionId: string,
   createdAt: string,
 ): void {
-  sessionManager.appendCustomEntry(HANDOFF_RELATION_TYPE, {
+  handoffRelationCodec.append(sessionManager, {
     version: 1,
     role,
     peerSessionId,
@@ -101,16 +112,25 @@ export async function generateHandoffSummary(
   throw new Error("The agent did not produce a handoff summary");
 }
 
-export function materializeHandoffSession(sessionManager: SessionManager, sessionPath: string): void {
+export function materializeHandoffSession(
+  sessionManager: SessionManager,
+  sessionPath: string,
+): void {
   if (existsSync(sessionPath)) return;
-  const contents = [sessionManager.getHeader(), ...sessionManager.getEntries()]
-    .filter(Boolean)
-    .map((entry) => JSON.stringify(entry))
-    .join("\n") + "\n";
+  const contents =
+    [sessionManager.getHeader(), ...sessionManager.getEntries()]
+      .filter(Boolean)
+      .map((entry) => JSON.stringify(entry))
+      .join("\n") + "\n";
+  mkdirSync(dirname(sessionPath), { recursive: true, mode: 0o700 });
   writeFileSync(sessionPath, contents, { encoding: "utf8", flag: "wx", mode: 0o600 });
 }
 
-export function appendHandoffContext(sessionManager: SessionManager, sourceSessionId: string, summary: string): void {
+export function appendHandoffContext(
+  sessionManager: SessionManager,
+  sourceSessionId: string,
+  summary: string,
+): void {
   sessionManager.appendCustomMessageEntry(
     HANDOFF_CONTEXT_TYPE,
     `This session continues work handed off from session ${sourceSessionId}.\n\n<handoff>\n${summary}\n</handoff>`,
