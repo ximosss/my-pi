@@ -21,6 +21,7 @@
 </p>
 
 <p align="center">
+  <a href="#design--walkthroughs">Design &amp; Demos</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#capabilities">Capabilities</a> ·
   <a href="#architecture">Architecture</a> ·
@@ -35,17 +36,40 @@
 
 `my-pi` is a refactor and extension built on top of `pi-web`, shaped around Codex App and Claude Code workflows while keeping `pi`'s biggest advantage: **open-source transparency and full hackability** without opaque black-box agent behavior.
 
-- **Structured history, zero lock-in.** Codex-style **Projects + Recents**, tree branching, forks, and Git worktree grouping backed by a rebuildable SQLite WAL index (`node:sqlite`) — 100% compatible with `~/.pi/agent` `.jsonl` transcripts.
-- **Host & OS guardrails.** Catastrophic-deletion hard blocks, fail-closed host approvals, and optional OS sandboxes (macOS Seatbelt / Linux Bubblewrap) to constrain smaller models to `workspace-write`.
-- **First-class context control.** Ephemeral side conversations (`/side`), background handoffs (`/handoff`), persistent goals (`/goal`), profile-scoped sub-agents (`/subagent`), and unified Global / Project / Session tool & skill controls.
-- **Layered local workbench.** Strict 11-layer lower-triangular architecture (`npm run arch:check`), single HMR-safe kernel, scheduled project tasks, allow-listed files/diffs/terminals, and strict-tunnel SSH multi-host federation.
+## Design & Walkthroughs
+
+Where `pi-web` stays a thin UI wrapper around the `pi` CLI, `my-pi` is built around four concrete motivations from daily agent engineering — all demonstrated below on real local repositories and sessions:
+
+### 1. Structured history, zero lock-in
+
+Instead of a flat chronological session list, `my-pi` organizes work with Codex-style **Projects + Recents**, automatic **Git worktree grouping** (e.g., 30 branches & 13 linked worktrees unified under one repo), instant **SQLite WAL search (`⌘K`)**, and in-session **tree branching** — while remaining 100% compatible with `~/.pi/agent` `.jsonl` transcripts.
 
 <p align="center">
-  <img src="./assets/screenshot-side-conversation.png" width="100%" alt="my-pi Projects sidebar and side conversation" />
+  <img src="./assets/demo-01-structured-history.gif" width="100%" alt="my-pi structured history: Projects + Recents, Git worktrees grouping, SQLite WAL search, in-session tree branching, and ~/.pi/agent .jsonl transparency" />
 </p>
+
+### 2. Host & OS guardrails
+
+Safety boundaries belong in the host and OS layers rather than prompt instructions alone: fail-closed **host approvals** intersected with optional **OS sandboxes** (Linux Bubblewrap / macOS Seatbelt) across Project defaults and per-session overrides (`off` / `read-only` / `workspace-write` to constrain smaller models while protecting `.git/hooks`, `.git/config`, `.pi`, and `.mcp.json`), paired with **opt-in plugin tool policies**.
+
 <p align="center">
-  <img src="./assets/screenshot-slash-commands.png" width="49%" alt="my-pi slash commands and skills palette" />
-  <img src="./assets/screenshot-settings.png" width="49%" alt="my-pi settings and workspace controls" />
+  <img src="./assets/demo-02-guardrails-sandbox.gif" width="100%" alt="my-pi host and OS guardrails: fail-closed approvals, Bubblewrap Project Sandbox workspace-write, per-session override, and opt-in plugin tool policy" />
+</p>
+
+### 3. First-class context control & open transparency
+
+Rather than hiding prompts and tool bloat in a black box, `my-pi` treats context as a first-class resource: ephemeral **side conversations (`/side`)**, background **handoffs (`/handoff`)**, persistent **goals (`/goal`)**, **profile-scoped sub-agents (`/subagent`)** with isolated contexts and read-only tool allowlists, plus live inspection of **tool schema token budgets** (toggleable in place down to 0 tools) and the **exact live System Prompt**.
+
+<p align="center">
+  <img src="./assets/demo-03-context-control.gif" width="100%" alt="my-pi context control and transparency: slash commands, ephemeral /side conversation, isolated sub-agent runs, tool token budget inspector, and live System Prompt" />
+</p>
+
+### 4. Layered local workbench & control plane
+
+Beyond chat, `my-pi` turns `pi` into a layered local engineering workbench: an allow-listed **file explorer** with inline **Git diffs**, a workspace-scoped **PTY terminal (`Ctrl+J`)**, scoped **Skills** (toggled without editing `SKILL.md`), shared Markdown **Sub-agent profiles**, **Scheduled project tasks** with multi-model fan-out, and strict-tunnel **OpenSSH multi-host federation** — backed by an 11-layer lower-triangular architecture (`npm run arch:check`).
+
+<p align="center">
+  <img src="./assets/demo-04-workbench-control-plane.gif" width="100%" alt="my-pi layered local workbench: file explorer, inline Git diff, workspace PTY terminal, scoped Skills, Sub-agent profiles, Scheduled tasks, and OpenSSH Connections" />
 </p>
 
 ## Quick start

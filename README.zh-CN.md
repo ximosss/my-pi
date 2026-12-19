@@ -21,6 +21,7 @@
 </p>
 
 <p align="center">
+  <a href="#设计思路与实机演示">设计思路与演示</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#核心能力">核心能力</a> ·
   <a href="#架构与验证">架构</a> ·
@@ -35,17 +36,40 @@
 
 `my-pi` 是在 `pi-web` 基础上的重构和拓展。参考 Codex App 和 Claude Code 融入日常工作流，同时保留 `pi` 最大的优势——**开源透明、细节可控、易于二次开发**，而不是把逻辑塞进黑盒。
 
-- **历史对话有序收纳，零格式锁定。** 借鉴 Codex App 的 **Projects + Recents**、会话内树状分支、Fork 与 Git Worktree 聚合，底层由可重建 SQLite WAL 索引（`node:sqlite`）加速，100% 兼容 `~/.pi/agent` `.jsonl`。
-- **宿主与操作系统级安全护栏。** 灾难级删除硬拦截、高危操作 fail-closed 审批，以及可选 OS 沙箱（macOS Seatbelt / Linux Bubblewrap），方便把小模型限制在 `workspace-write`。
-- **一等公民的 Context 控制。** 旁路对话（`/side`）、后台交接（`/handoff`）、持久化目标（`/goal`）、独立 Sub-agent（`/subagent`）以及 Global / Project / Session 三级工具与 Skills 开关。
-- **清晰分层的本地工作台。** 严格 11 层下三角架构门禁（`npm run arch:check`）、单一内核容器、项目级定时任务、文件/Diff/终端工作台以及严格 OpenSSH 隧道多主机联邦。
+## 设计思路与实机演示
+
+相比作为 `pi` CLI 薄前端的 `pi-web`，`my-pi` 围绕日常 Agent 工程实践中的四条核心动机重构演进——以下全部使用真实本地仓库与真实会话录制：
+
+### 1. 历史对话有序收纳，零格式锁定
+
+告别扁平时间线列表，借鉴 Codex App 实现 **Projects + Recents** 分层，自动聚合同一仓库下的 **Git Worktrees 与分支**（如 30 个分支与 13 个 worktree 统一收口），配合可重建 **SQLite WAL 索引（`⌘K` 秒搜）** 与会话内 **树状分支切换**，底层 100% 兼容 `~/.pi/agent` `.jsonl` 原始记录。
 
 <p align="center">
-  <img src="./assets/screenshot-side-conversation.png" width="100%" alt="my-pi Projects 侧边栏与旁路对话" />
+  <img src="./assets/demo-01-structured-history.gif" width="100%" alt="my-pi 历史对话组织：Projects + Recents、Git Worktree 聚合、SQLite WAL 秒搜、会话内树状分支与 .jsonl 透明兼容" />
 </p>
+
+### 2. 宿主与操作系统级安全护栏
+
+把安全边界放在宿主层与操作系统层，而不是只靠提示词约束：提供 fail-closed **宿主审批守卫**，并与可选 **OS 沙箱**（Linux Bubblewrap / macOS Seatbelt）做硬交集——支持 Project 默认策略与单会话覆盖（`off` / `read-only` / `workspace-write`，方便给小模型收紧写权限并保护 `.git/hooks`、`.git/config`、`.pi`、`.mcp.json`），同时插件工具默认 **opt-in** 按需放开。
+
 <p align="center">
-  <img src="./assets/screenshot-slash-commands.png" width="49%" alt="my-pi 斜杠命令与 Skills 面板" />
-  <img src="./assets/screenshot-settings.png" width="49%" alt="my-pi 设置与工作区控制面板" />
+  <img src="./assets/demo-02-guardrails-sandbox.gif" width="100%" alt="my-pi 宿主与 OS 沙箱护栏：fail-closed 审批、Bubblewrap 项目级 workspace-write 沙箱、单会话覆盖与插件工具 opt-in 策略" />
+</p>
+
+### 3. 一等公民的 Context 控制与开源透明检视
+
+拒绝把提示词和工具开销藏进黑盒，`my-pi` 将上下文预算与多线协作做成一等原语：右侧临时**旁路对话（`/side`）**、后台交接（`/handoff`）、持久化目标（`/goal`）、独立上下文与只读工具白名单的 **Profile 隔离 Sub-agent（`/subagent`）**，并可随时透明检视**工具 schema 的 Token 开销**（支持原地开关直至 0 工具）以及**实际生效的 System Prompt**。
+
+<p align="center">
+  <img src="./assets/demo-03-context-control.gif" width="100%" alt="my-pi Context 控制与透明检视：斜杠命令面板、/side 旁路对话、隔离 Sub-agent 检视、工具 Token 预算与实时 System Prompt" />
+</p>
+
+### 4. 清晰分层的本地工作台与控制面
+
+不止于聊天窗口，而是完整的日常工程工作台：白名单**文件浏览器**与内联 **Git Diff 视图**、工作区隔离的 **PTY 终端（`Ctrl+J`）**、不改写 `SKILL.md` 的**分级 Skills 开关**、跨运行时共享的 Markdown **Sub-agent Profile**、支持多模型并行扇出的**项目定时任务**，以及严格回环 **OpenSSH 隧道多主机联邦**——底层由 11 层下三角架构门禁（`npm run arch:check`）守护。
+
+<p align="center">
+  <img src="./assets/demo-04-workbench-control-plane.gif" width="100%" alt="my-pi 分层本地工作台：文件浏览器、内联 Git Diff、工作区 PTY 终端、分级 Skills、Sub-agent Profile、定时任务与 SSH 多主机联邦" />
 </p>
 
 ## 快速开始
